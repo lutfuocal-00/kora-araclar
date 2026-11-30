@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Coins,
   RefreshCw,
   ArrowLeftRight,
   Plus,

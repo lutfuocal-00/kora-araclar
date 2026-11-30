@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { checkRateLimit, getClientIp, getRedis, hashIp, readJsonBody } from './_lib/store.js';
+import { checkRateLimit, getClientIp, getRedisClient, hashIp, readJsonBody } from './_lib/store.js';
 
 const NOTE_PREFIX = 'kora:secret-note:v1:';
 const TTL_SECONDS = 24 * 60 * 60; // 24 saat
@@ -7,7 +7,7 @@ const TTL_SECONDS = 24 * 60 * 60; // 24 saat
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
-  const redis = getRedis();
+  const redis = getRedisClient();
   if (!redis) {
     return res.status(503).json({ ok: false, error: 'Depolama servisi hazır değil.' });
   }
