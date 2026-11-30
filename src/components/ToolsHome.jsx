@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Gauge,
   Lightbulb,
+  FileText,
+  FileLock2,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 
@@ -21,6 +23,8 @@ const TOOL_ICONS = {
   hashjwt: Lock,
   phishing: Link2,
   exif: EyeOff,
+  stego: FileLock2,
+  pdf: FileText,
   qr: QrCode,
   image: ImageDown,
   color: Palette,

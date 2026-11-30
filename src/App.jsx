@@ -18,6 +18,8 @@ import QrTool from './tools/QrTool';
 import ImageTool from './tools/ImageTool';
 import ColorTool from './tools/ColorTool';
 import SpeedTestTool from './tools/SpeedTestTool';
+import PdfTool from './tools/PdfTool';
+import SteganographyTool from './tools/SteganographyTool';
 
 const DEFAULT_THEME = THEME_PRESETS[0];
 const THEME_STORAGE_KEY = 'kora-araclar-theme-v1';
@@ -63,6 +65,8 @@ const TOOL_COMPONENTS = {
   hashjwt: SecurityHashJwtTool,
   phishing: PhishingUrlTool,
   exif: ExifPrivacyTool,
+  stego: SteganographyTool,
+  pdf: PdfTool,
   qr: QrTool,
   image: ImageTool,
   color: ColorTool,

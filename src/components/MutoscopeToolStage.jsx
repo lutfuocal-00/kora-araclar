@@ -10,6 +10,8 @@ import {
   Link2,
   EyeOff,
   Gauge,
+  FileText,
+  FileLock2,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 
@@ -18,19 +20,25 @@ const TOOL_ICONS = {
   hashjwt: Lock,
   phishing: Link2,
   exif: EyeOff,
+  stego: FileLock2,
+  pdf: FileText,
   qr: QrCode,
   image: ImageDown,
   color: Palette,
   speedtest: Gauge,
 };
 
-function ToolDrumCard({ tool, control = {} }) {
+function ToolDrumCard({ tool, control = {}, isBackground = false }) {
   const Icon = TOOL_ICONS[tool.id] || ShieldAlert;
   const accent = 'var(--horizon-color, #1153FA)';
   const isMaintenance = control.visibility === 'maintenance';
 
   return (
-    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-4 text-[var(--ink-primary)] backdrop-blur-2xl select-none sm:p-8 lg:p-10">
+    <div
+      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-4 text-[var(--ink-primary)] select-none sm:p-8 lg:p-10 ${
+        isBackground ? '' : 'backdrop-blur-md sm:backdrop-blur-2xl'
+      }`}
+    >
       <div
         aria-hidden="true"
         style={{
@@ -214,12 +222,15 @@ export default function MutoscopeToolStage({
             key={`prev-${prevTool.id}`}
             onClick={() => stepDrum(-1)}
             initial={{ y: -yOffset - 30, scale: 0.78, rotateX: 25, opacity: 0.15 }}
-            animate={{ y: -yOffset, scale: 0.8, rotateX: 24, opacity: 0.28 }}
+            animate={{ y: -yOffset, scale: 0.8, rotateX: 24, opacity: isMobile ? 0.24 : 0.28 }}
             transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-            style={{ filter: 'blur(2.5px)' }}
-            className="absolute z-10 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-2xl sm:aspect-[16/10] sm:rounded-3xl md:w-[78%] lg:w-[86%]"
+            style={{
+              filter: isMobile ? 'none' : 'blur(2px)',
+              willChange: 'transform, opacity',
+            }}
+            className="absolute z-10 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-lg sm:aspect-[16/10] sm:rounded-3xl sm:shadow-2xl md:w-[78%] lg:w-[86%]"
           >
-            <ToolDrumCard tool={prevTool} control={toolControls[prevTool.id]} />
+            <ToolDrumCard tool={prevTool} control={toolControls[prevTool.id]} isBackground />
           </motion.div>
 
           {/* Next Blurred Card */}
@@ -227,12 +238,15 @@ export default function MutoscopeToolStage({
             key={`next-${nextTool.id}`}
             onClick={() => stepDrum(1)}
             initial={{ y: yOffset + 30, scale: 0.78, rotateX: -25, opacity: 0.15 }}
-            animate={{ y: yOffset, scale: 0.8, rotateX: -24, opacity: 0.28 }}
+            animate={{ y: yOffset, scale: 0.8, rotateX: -24, opacity: isMobile ? 0.24 : 0.28 }}
             transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-            style={{ filter: 'blur(2.5px)' }}
-            className="absolute z-10 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-2xl sm:aspect-[16/10] sm:rounded-3xl md:w-[78%] lg:w-[86%]"
+            style={{
+              filter: isMobile ? 'none' : 'blur(2px)',
+              willChange: 'transform, opacity',
+            }}
+            className="absolute z-10 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-lg sm:aspect-[16/10] sm:rounded-3xl sm:shadow-2xl md:w-[78%] lg:w-[86%]"
           >
-            <ToolDrumCard tool={nextTool} control={toolControls[nextTool.id]} />
+            <ToolDrumCard tool={nextTool} control={toolControls[nextTool.id]} isBackground />
           </motion.div>
 
           {/* Active Card */}
@@ -259,8 +273,9 @@ export default function MutoscopeToolStage({
               animate="center"
               exit="exit"
               transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+              style={{ willChange: 'transform, opacity' }}
               onClick={() => onSelectTool(activeTool.id)}
-              className="group absolute z-20 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-[0_32px_90px_rgba(0,0,0,0.5)] sm:aspect-[16/10] sm:rounded-3xl md:w-[78%] lg:w-[86%]"
+              className="group absolute z-20 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl sm:aspect-[16/10] sm:rounded-3xl sm:shadow-[0_32px_90px_rgba(0,0,0,0.5)] md:w-[78%] lg:w-[86%]"
             >
               <ToolDrumCard tool={activeTool} control={toolControls[activeTool.id]} />
             </motion.div>

@@ -4,6 +4,8 @@
     { "source": "/hash-jwt", "destination": "/index.html" },
     { "source": "/url-inceleme", "destination": "/index.html" },
     { "source": "/exif-silici", "destination": "/index.html" },
+    { "source": "/steganografi", "destination": "/index.html" },
+    { "source": "/pdf-araci", "destination": "/index.html" },
     { "source": "/qr-kod", "destination": "/index.html" },
     { "source": "/gorsel-sikistirici", "destination": "/index.html" },
     { "source": "/renk-paleti", "destination": "/index.html" },
