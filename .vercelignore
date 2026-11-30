@@ -1,0 +1,5 @@
+android
+*.apk
+capacitor.config.json
+.env
+.env.*

@@ -1,0 +1,17 @@
+{
+  "appId": "com.kora.admin",
+  "appName": "Kora Yönetici",
+  "webDir": "dist",
+  "server": {
+    "url": "https://kora-araclar.vercel.app/admin.html",
+    "cleartext": false,
+    "allowNavigation": [
+      "kora-araclar.vercel.app"
+    ]
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

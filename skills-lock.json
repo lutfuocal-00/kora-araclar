@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "media-use": {
+      "source": "heygen-com/hyperframes",
+      "commit": "29b84deed0e89808beb34b0ddf26e2eb1967d55a",
+      "sourceType": "github",
+      "skillPath": "skills/media-use/SKILL.md",
+      "computedHash": "792b13481ada03ec83a2be66f6c616ce46ad3fb82cead048019e98350efc8eb0"
+    }
+  }
+}

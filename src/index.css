@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-script: "Caveat", cursive;
+}
+
+:root,
+[data-theme="light"] {
+  --bg-primary: #F0F0EE;
+  --bg-secondary: #E4E4E2;
+  --bg-card: #FFFFFF;
+  --ink-primary: #121212;
+  --ink-muted: #6B6B6B;
+  --ink-faint: rgba(18, 18, 18, 0.24);
+  --border-subtle: rgba(18, 18, 18, 0.12);
+  --nav-glass: rgba(240, 240, 238, 0.82);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg-primary: #111111;
+  --bg-secondary: #191919;
+  --bg-card: #161618;
+  --ink-primary: #F4F4F3;
+  --ink-muted: #959595;
+  --ink-faint: rgba(244, 244, 243, 0.12);
+  --border-subtle: rgba(244, 244, 243, 0.10);
+  --nav-glass: rgba(17, 17, 17, 0.82);
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-primary);
+    color: var(--ink-primary);
+    overscroll-behavior-y: none;
+    transition: background-color 0.35s ease, color 0.35s ease;
+  }
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.font-script-mark {
+  font-family: var(--font-script);
+}
+
+@keyframes slow-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-slow-spin {
+  animation: slow-spin 18s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-slow-spin {
+    animation: none;
+  }
+}
+
+/* Custom thin scrollbar for horizontal case study gallery */
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

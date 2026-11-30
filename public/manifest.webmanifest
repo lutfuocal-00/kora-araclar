@@ -1,0 +1,26 @@
+{
+  "name": "Kora Araçlar — Reklamsız Günlük Araçlar Stüdyosu",
+  "short_name": "Kora Araçlar",
+  "description": "QR kod üretici, görsel sıkıştırıcı, EXIF silici, renk paleti, Siber Şef, hız testi ve canlı URL inceleyici. Reklamsız, hızlı ve tamamen tarayıcı içi.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0A0B10",
+  "theme_color": "#0A0B10",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

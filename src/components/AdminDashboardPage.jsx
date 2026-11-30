@@ -1,0 +1,1606 @@
+import { useCallback, useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ArrowLeft,
+  BarChart3,
+  Bell,
+  BellOff,
+  Bug,
+  Check,
+  Download,
+  Edit3,
+  EyeOff,
+  Inbox,
+  Lightbulb,
+  Lock,
+  LogOut,
+  Megaphone,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Smartphone,
+  Trash2,
+} from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { TOOLS_LIST } from './StudioHeader';
+
+const ADMIN_PASS_SESSION_KEY = 'kora-admin-pass-session';
+const ADMIN_PASS_PERSIST_KEY = 'kora-admin-pass-persist-v1';
+const ADMIN_FCM_TOKEN_KEY = 'kora-admin-fcm-token-v1';
+
+function getSavedAdminPassword() {
+  try {
+    const raw = localStorage.getItem(ADMIN_PASS_PERSIST_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.password && Number(parsed?.expiresAt) > Date.now()) {
+        return parsed.password;
+      }
+      localStorage.removeItem(ADMIN_PASS_PERSIST_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    return sessionStorage.getItem(ADMIN_PASS_SESSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveAdminPassword(pwd, rememberDays) {
+  try {
+    if (rememberDays > 0) {
+      const expiresAt = Date.now() + rememberDays * 24 * 60 * 60 * 1000;
+      localStorage.setItem(
+        ADMIN_PASS_PERSIST_KEY,
+        JSON.stringify({ password: pwd, expiresAt, days: rememberDays })
+      );
+      sessionStorage.removeItem(ADMIN_PASS_SESSION_KEY);
+    } else {
+      localStorage.removeItem(ADMIN_PASS_PERSIST_KEY);
+      sessionStorage.setItem(ADMIN_PASS_SESSION_KEY, pwd);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearSavedAdminPassword() {
+  try {
+    localStorage.removeItem(ADMIN_PASS_PERSIST_KEY);
+    sessionStorage.removeItem(ADMIN_PASS_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+const STATUS_OPTIONS = [
+  { value: 'incelemede', label: 'İnceleniyor' },
+  { value: 'planlandi', label: 'Planlandı' },
+  { value: 'yapiliyor', label: 'Yapılıyor' },
+  { value: 'yayinda', label: 'Yayında' },
+];
+
+const CATEGORIES = [
+  'Günlük Araç',
+  'Siber Güvenlik',
+  'Geliştirici',
+  'Tasarım',
+  'Ağ & Performans',
+  'Diğer',
+];
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export default function AdminDashboardPage({ onExit, onConfigSaved }) {
+  const [password, setPassword] = useState(() => getSavedAdminPassword());
+  const [rememberDays, setRememberDays] = useState(14);
+  const [unlocked, setUnlocked] = useState(false);
+  const [tab, setTab] = useState('overview'); // 'overview' | 'suggestions' | 'feedback' | 'controls' | 'notifications' | 'security'
+
+  const [items, setItems] = useState([]);
+  const [feedbackItems, setFeedbackItems] = useState([]);
+  const [stats, setStats] = useState({});
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [storageMode, setStorageMode] = useState('');
+
+  const [announcement, setAnnouncement] = useState({
+    enabled: false,
+    text: '',
+    tone: 'info',
+  });
+  const [toolControls, setToolControls] = useState({});
+  const [adminNotifications, setAdminNotifications] = useState({
+    onNewVote: true,
+    onNewSuggestion: true,
+    onNewFeedback: true,
+    onVisitorMilestone: true,
+    onAdminLogin: true,
+    milestoneStep: 10,
+  });
+  const [pushSupported] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window
+  );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushSubCount, setPushSubCount] = useState(0);
+  const [fcmCount, setFcmCount] = useState(0);
+  const isNativeApp = Capacitor.isNativePlatform();
+  const [adminInstallPrompt, setAdminInstallPrompt] = useState(null);
+  const [showAdminInstallHint, setShowAdminInstallHint] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true
+      : false
+  );
+  const isOnAdminPage =
+    typeof window !== 'undefined' && window.location.pathname.includes('/admin');
+
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  // Suggestions tab filters & edit/create states
+  const [filter, setFilter] = useState('pending');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState({
+    title: '',
+    description: '',
+    category: CATEGORIES[0],
+    adminNote: '',
+  });
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createDraft, setCreateDraft] = useState({
+    title: '',
+    description: '',
+    category: CATEGORIES[0],
+    status: 'incelemede',
+    adminNote: '',
+  });
+
+  const loadAll = useCallback(
+    async (pwd, persistDays = 14, { isRefresh = false, isManualLogin = false } = {}) => {
+      if (!pwd) return;
+      setLoading(true);
+      setError('');
+      try {
+        const res = await fetch('/api/admin-suggestions', {
+          headers: {
+            'x-admin-password': pwd,
+            ...(isManualLogin ? { 'x-admin-login': '1' } : { 'x-admin-session': '1' }),
+            ...(isRefresh ? { 'x-admin-refresh': '1' } : {}),
+          },
+        });
+      const data = await res.json();
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          clearSavedAdminPassword();
+        }
+        setUnlocked(false);
+        setError(data.error || 'Yetkisiz erişim.');
+        return;
+      }
+      if (!isRefresh) {
+        saveAdminPassword(pwd, persistDays);
+      }
+      setUnlocked(true);
+      setItems(Array.isArray(data.items) ? data.items : []);
+      setFeedbackItems(Array.isArray(data.feedbackItems) ? data.feedbackItems : []);
+      setStats(data.stats && typeof data.stats === 'object' ? data.stats : {});
+      setAuditLogs(Array.isArray(data.auditLogs) ? data.auditLogs : []);
+      setStorageMode(data.storageMode || '');
+      if (data.config) {
+        setAnnouncement({
+          enabled: Boolean(data.config.announcement?.enabled),
+          text: data.config.announcement?.text || '',
+          tone: data.config.announcement?.tone || 'info',
+        });
+        setToolControls(data.config.toolControls || {});
+        if (data.config.adminNotifications) {
+          setAdminNotifications((prev) => ({ ...prev, ...data.config.adminNotifications }));
+        }
+      }
+      // Check push status silently
+      fetch('/api/admin-push', { headers: { 'x-admin-password': pwd } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((p) => {
+          if (p?.ok) {
+            setPushSubCount(Number(p.subCount) || 0);
+            setFcmCount(Number(p.fcmCount) || 0);
+          }
+        })
+        .catch(() => {});
+      if (isNativeApp) {
+        try {
+          setPushSubscribed(Boolean(localStorage.getItem(ADMIN_FCM_TOKEN_KEY)));
+        } catch {
+          // ignore
+        }
+      } else if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready
+          .then((reg) => reg.pushManager?.getSubscription())
+          .then((sub) => setPushSubscribed(Boolean(sub)))
+          .catch(() => {});
+      }
+    } catch {
+      setError('Yönetici API bağlantısı kurulamadı.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      if (window.location.pathname.includes('/admin')) {
+        e.preventDefault();
+        setAdminInstallPrompt(e);
+      }
+    };
+    const onInstalled = () => {
+      setAdminInstallPrompt(null);
+      setIsStandalone(true);
+      setShowAdminInstallHint(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  useEffect(() => {
+    const saved = getSavedAdminPassword();
+    if (saved) {
+      setPassword(saved);
+      // Preserve existing expiration if already persisted in localStorage
+      let existingDays = 14;
+      try {
+        const raw = localStorage.getItem(ADMIN_PASS_PERSIST_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.expiresAt) {
+            const remainingDays = Math.max(
+              1,
+              (Number(parsed.expiresAt) - Date.now()) / (24 * 60 * 60 * 1000)
+            );
+            existingDays = remainingDays;
+          }
+        } else {
+          existingDays = 0;
+        }
+      } catch {
+        existingDays = 14;
+      }
+      loadAll(saved, existingDays);
+    }
+  }, [loadAll]);
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    loadAll(password, rememberDays, { isManualLogin: true });
+  };
+
+  const handleLogout = () => {
+    clearSavedAdminPassword();
+    setUnlocked(false);
+    setPassword('');
+    setNotice('');
+    setError('');
+  };
+
+  const postAdmin = async (payload, successMsg) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/admin-suggestions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-password': password,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'İşlem başarısız.');
+        return null;
+      }
+      if (Array.isArray(data.items)) setItems(data.items);
+      if (Array.isArray(data.feedbackItems)) setFeedbackItems(data.feedbackItems);
+      if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
+      if (data.config) {
+        setAnnouncement(data.config.announcement);
+        setToolControls(data.config.toolControls);
+        if (data.config.adminNotifications) {
+          setAdminNotifications((prev) => ({ ...prev, ...data.config.adminNotifications }));
+        }
+        onConfigSaved?.(data.config);
+      }
+      if (successMsg) setNotice(successMsg);
+      return data;
+    } catch {
+      setError('Sunucu ile iletişim kurulamadı.');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEdit = (item) => {
+    setEditingId(item.id);
+    setEditDraft({
+      title: item.title || '',
+      description: item.description || '',
+      category: item.category || CATEGORIES[0],
+      adminNote: item.adminNote || '',
+    });
+  };
+
+  const saveEdit = async (id) => {
+    const res = await postAdmin({ id, action: 'edit', ...editDraft }, 'Öneri güncellendi.');
+    if (res) setEditingId(null);
+  };
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    const res = await postAdmin(
+      { action: 'create', ...createDraft },
+      'Yeni öneri doğrudan yayına eklendi.'
+    );
+    if (res) {
+      setCreateDraft({
+        title: '',
+        description: '',
+        category: CATEGORIES[0],
+        status: 'incelemede',
+        adminNote: '',
+      });
+      setCreateOpen(false);
+    }
+  };
+
+  const updateToolControl = (toolId, field, value) => {
+    setToolControls((prev) => ({
+      ...prev,
+      [toolId]: {
+        visibility: prev[toolId]?.visibility || 'active',
+        badge: prev[toolId]?.badge || '',
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleAdminInstallClick = async () => {
+    if (!isOnAdminPage) {
+      window.location.href = '/admin.html';
+      return;
+    }
+    if (adminInstallPrompt) {
+      adminInstallPrompt.prompt();
+      const choice = await adminInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        setAdminInstallPrompt(null);
+      }
+      return;
+    }
+    setShowAdminInstallHint((prev) => !prev);
+  };
+
+  const registerNativePush = useCallback(
+    async (pwd) => {
+      if (!isNativeApp || !pwd) return;
+      try {
+        if (PushNotifications.createChannel) {
+          await PushNotifications.createChannel({
+            id: 'kora_admin_alerts',
+            name: 'Kora Yönetici Bildirimleri',
+            description: 'Yeni oy, öneri, hata ve giriş bildirimleri',
+            importance: 5,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+          });
+        }
+        let perm = await PushNotifications.checkPermissions();
+        if (perm.receive === 'prompt') {
+          perm = await PushNotifications.requestPermissions();
+        }
+        if (perm.receive !== 'granted') {
+          setError('Bildirim izni verilmedi. Telefon ayarlarından bildirim iznini aç.');
+          return;
+        }
+        await PushNotifications.removeAllListeners();
+        await PushNotifications.addListener('registration', async (token) => {
+          try {
+            localStorage.setItem(ADMIN_FCM_TOKEN_KEY, token.value);
+            const res = await fetch('/api/admin-push', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-admin-password': pwd,
+              },
+              body: JSON.stringify({ action: 'fcm_subscribe', fcmToken: token.value }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+              setPushSubscribed(true);
+              setFcmCount(Number(data.fcmCount) || 1);
+              setNotice('Android APK bildirimleri aktif! Uygulama kapalıyken bile bildirim gelecek.');
+            }
+          } catch {
+            setError('FCM token sunucuya kaydedilemedi.');
+          }
+        });
+        await PushNotifications.addListener('registrationError', () => {
+          setError('Firebase push kaydı başarısız oldu.');
+        });
+        await PushNotifications.addListener('pushNotificationReceived', (notif) => {
+          if (notif?.title || notif?.body) {
+            setNotice(`${notif.title || 'Bildirim'}: ${notif.body || ''}`);
+          }
+        });
+        await PushNotifications.register();
+      } catch {
+        setError('Native bildirim başlatılamadı.');
+      }
+    },
+    [isNativeApp]
+  );
+
+  useEffect(() => {
+    if (unlocked && isNativeApp && password) {
+      registerNativePush(password);
+    }
+  }, [unlocked, isNativeApp, password, registerNativePush]);
+
+  const enableAdminPush = async () => {
+    if (isNativeApp) {
+      setBusy(true);
+      setError('');
+      setNotice('');
+      await registerNativePush(password);
+      setBusy(false);
+      return;
+    }
+    if (!pushSupported) {
+      setError('Bu tarayıcı Push Bildirimlerini desteklemiyor. iPhone için önce Ana Ekrana Ekle yapmalısın.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        setError('Bildirim izni verilmedi.');
+        return;
+      }
+      const keyRes = await fetch('/api/admin-push', {
+        headers: { 'x-admin-password': password },
+      });
+      const keyData = await keyRes.json();
+      if (!keyData?.vapidPublicKey) {
+        setError('Sunucuda VAPID anahtarı bulunamadı.');
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.vapidPublicKey),
+      });
+      const subRes = await fetch('/api/admin-push', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-password': password,
+        },
+        body: JSON.stringify({ action: 'subscribe', subscription }),
+      });
+      const subData = await subRes.json();
+      if (!subRes.ok) {
+        setError(subData.error || 'Bildirim aboneliği kaydedilemedi.');
+        return;
+      }
+      setPushSubscribed(true);
+      setPushSubCount(Number(subData.subCount) || 1);
+      setNotice('Bu cihaz yönetici bildirimlerine bağlandı!');
+    } catch {
+      setError('Push bildirimi etkinleştirilemedi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disableAdminPush = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (isNativeApp) {
+        const savedToken = localStorage.getItem(ADMIN_FCM_TOKEN_KEY) || '';
+        const res = await fetch('/api/admin-push', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-admin-password': password,
+          },
+          body: JSON.stringify({ action: 'fcm_unsubscribe', fcmToken: savedToken }),
+        });
+        const data = await res.json();
+        localStorage.removeItem(ADMIN_FCM_TOKEN_KEY);
+        setPushSubscribed(false);
+        setFcmCount(Number(data.fcmCount) || 0);
+        setNotice('Bu Android cihazdaki bildirimler kapatıldı.');
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      const endpoint = sub?.endpoint;
+      if (sub) await sub.unsubscribe();
+      const res = await fetch('/api/admin-push', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-password': password,
+        },
+        body: JSON.stringify({ action: 'unsubscribe', subscription: endpoint ? { endpoint } : null }),
+      });
+      const data = await res.json();
+      setPushSubscribed(false);
+      setPushSubCount(Number(data.subCount) || 0);
+      setNotice('Bu cihazdaki bildirimler kapatıldı.');
+    } catch {
+      setError('Bildirim kapatılırken hata oluştu.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendTestPush = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/admin-push', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-password': password,
+        },
+        body: JSON.stringify({ action: 'test' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Test bildirimi gönderilemedi.');
+        return;
+      }
+      setNotice(
+        data.sent > 0
+          ? `Test bildirimi ${data.sent} cihaza gönderildi!`
+          : 'Kayıtlı cihaz bulunamadı. Önce "Bu Cihazda Bildirimleri Aç" butonuna bas.'
+      );
+    } catch {
+      setError('Test bildirimi gönderilemedi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pendingCount = items.filter((i) => !i.approved).length;
+  const unresolvedFeedbackCount = feedbackItems.filter((f) => !f.resolved).length;
+  const approvedCount = items.filter((i) => i.approved).length;
+  const totalVotes = items.reduce((sum, i) => sum + (Number(i.votes) || 0), 0);
+  const totalOpens = Object.values(stats).reduce((sum, v) => sum + (Number(v) || 0), 0);
+
+  const rankedTools = [...TOOLS_LIST]
+    .map((t) => ({ ...t, opens: Number(stats[t.id]) || 0 }))
+    .sort((a, b) => b.opens - a.opens);
+  const maxOpens = Math.max(1, ...rankedTools.map((t) => t.opens));
+  const topTool = rankedTools[0];
+
+  const visibleItems = items.filter((i) => {
+    if (filter === 'pending' && i.approved) return false;
+    if (filter === 'approved' && !i.approved) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLocaleLowerCase('tr-TR');
+      return (
+        (i.title || '').toLocaleLowerCase('tr-TR').includes(q) ||
+        (i.description || '').toLocaleLowerCase('tr-TR').includes(q) ||
+        (i.category || '').toLocaleLowerCase('tr-TR').includes(q)
+      );
+    }
+    return true;
+  });
+
+  return (
+    <motion.main
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="relative z-10 mx-auto min-h-screen max-w-6xl overflow-x-hidden px-3.5 pt-24 pb-16 sm:px-6 sm:pt-28"
+    >
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80 px-5 py-4 backdrop-blur-2xl">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onExit}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-3.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-primary)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Siteye Dön
+          </button>
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
+              Kora Yönetici Merkezi
+            </h1>
+            <p className="text-[11px] text-[var(--ink-muted)]">
+              Tam sayfa yönetim paneli {storageMode ? `· ${storageMode === 'redis' ? 'Upstash Redis' : 'Bellek'}` : ''}
+            </p>
+          </div>
+        </div>
+
+        {unlocked && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!isStandalone && (
+              <button
+                type="button"
+                onClick={handleAdminInstallClick}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {isOnAdminPage ? 'Mobilime Yükle' : 'Admin Uygulamasını Yükle'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => loadAll(password, 14, { isRefresh: true })}
+              disabled={loading}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-3.5 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Yenile
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/10 px-3.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Çıkış Yap
+            </button>
+          </div>
+        )}
+      </div>
+
+      {!unlocked ? (
+        <div className="mx-auto mt-12 max-w-md rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80 p-7 backdrop-blur-2xl sm:p-9">
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div className="text-center">
+              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/15 text-amber-300">
+                <Lock className="h-5 w-5" />
+              </span>
+              <h2 className="mt-3 text-lg font-semibold">Yönetici Girişi</h2>
+              <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                Devam etmek için <code className="rounded bg-white/10 px-1.5 py-0.5">ADMIN_PASSWORD</code> şifresini girin.
+              </p>
+            </div>
+
+            <input
+              type="password"
+              required
+              autoFocus
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Yönetici şifresi..."
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-4 py-3 text-sm text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 px-3.5 py-2.5">
+              <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+                Oturumu hatırla:
+              </span>
+              <div className="flex items-center gap-1.5">
+                {[
+                  { days: 7, label: '7 Gün' },
+                  { days: 14, label: '14 Gün' },
+                  { days: 0, label: 'Sadece Bu Oturum' },
+                ].map((opt) => (
+                  <button
+                    key={opt.days}
+                    type="button"
+                    onClick={() => setRememberDays(opt.days)}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      rememberDays === opt.days
+                        ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                        : 'bg-white/5 text-[var(--ink-muted)] hover:bg-white/10 hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {error && (
+              <p className="rounded-xl border border-rose-400/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full cursor-pointer rounded-xl bg-[var(--ink-primary)] py-3 text-xs font-semibold text-[var(--bg-primary)] transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {loading ? 'Doğrulanıyor...' : 'Yönetim Paneline Gir'}
+            </button>
+          </form>
+        </div>
+      ) : (
+        <div className="mt-6 space-y-6">
+          {/* Navigation Tabs */}
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: 'overview', label: 'Genel Bakış', icon: BarChart3 },
+              { id: 'suggestions', label: `Öneriler (${pendingCount})`, icon: Lightbulb },
+              { id: 'feedback', label: `Gelen Kutusu (${unresolvedFeedbackCount})`, icon: Inbox },
+              { id: 'controls', label: 'Araçlar & Duyuru', icon: Sliders },
+              { id: 'notifications', label: 'Bildirimler & Mobil', icon: Bell },
+              { id: 'security', label: `Güvenlik (${auditLogs.length})`, icon: ShieldCheck },
+            ].map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(t.id);
+                    setNotice('');
+                    setError('');
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition-colors ${
+                    tab === t.id
+                      ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {error && (
+            <div className="rounded-2xl border border-rose-400/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+              {error}
+            </div>
+          )}
+          {notice && (
+            <div className="rounded-2xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
+              {notice}
+            </div>
+          )}
+
+          {/* TAB 1: OVERVIEW & STATS */}
+          {tab === 'overview' && (
+            <div className="space-y-6">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  { label: 'Toplam Araç Açılma', value: totalOpens },
+                  { label: 'Toplam Topluluk Oyu', value: totalVotes },
+                  { label: 'Onay Bekleyen Öneri', value: pendingCount },
+                  { label: 'En Popüler Araç', value: topTool && topTool.opens > 0 ? topTool.short : '—' },
+                ].map((kpi) => (
+                  <div
+                    key={kpi.label}
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-5 backdrop-blur-xl"
+                  >
+                    <p className="font-mono-tech text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                      {kpi.label}
+                    </p>
+                    <p className="mt-2 text-2xl font-semibold tracking-tight">
+                      {kpi.value}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-12">
+                {/* Tool Usage Bars */}
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl lg:col-span-7">
+                  <h2 className="text-sm font-semibold">Araç Kullanım Sıralaması</h2>
+                  <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                    Her aracın canlı sitede kaç kez açıldığı
+                  </p>
+                  <div className="mt-5 space-y-3.5">
+                    {rankedTools.map((t) => {
+                      const pct = Math.round((t.opens / maxOpens) * 100);
+                      return (
+                        <div key={t.id}>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium">{t.name}</span>
+                            <span className="font-mono-tech text-[var(--ink-muted)]">
+                              {t.opens} açılma
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[var(--bg-primary)]/80">
+                            <div
+                              style={{ width: `${pct}%` }}
+                              className="h-full rounded-full bg-[var(--horizon-color,#5B7CFA)] transition-all"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Top Voted Suggestions */}
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl lg:col-span-5">
+                  <h2 className="text-sm font-semibold">Öne Çıkan Öneriler</h2>
+                  <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                    En çok oy alan onaylı fikirler
+                  </p>
+                  <div className="mt-4 space-y-2.5">
+                    {items
+                      .filter((i) => i.approved)
+                      .sort((a, b) => b.votes - a.votes)
+                      .slice(0, 5)
+                      .map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold">{item.title}</p>
+                            <p className="text-[10px] text-[var(--ink-muted)]">{item.category}</p>
+                          </div>
+                          <span className="font-mono-tech shrink-0 rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-xs font-semibold">
+                            {item.votes} oy
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: SUGGESTIONS */}
+          {tab === 'suggestions' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { key: 'pending', label: `Onay Bekleyen (${pendingCount})` },
+                    { key: 'approved', label: `Yayında (${approvedCount})` },
+                    { key: 'all', label: `Tümü (${items.length})` },
+                  ].map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setFilter(f.key)}
+                      className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium ${
+                        filter === f.key
+                          ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                  <div className="relative w-full sm:w-auto">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Öneri ara..."
+                      className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80 py-1.5 pr-3 pl-8 text-xs focus:outline-none sm:w-48"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCreateOpen((v) => !v)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-3.5 py-1.5 text-xs font-semibold text-[var(--bg-primary)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Yeni Öneri Ekle
+                  </button>
+                  {pendingCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        postAdmin(
+                          { action: 'bulk_delete_pending' },
+                          'Onay bekleyen tüm öneriler temizlendi.'
+                        )
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/10 px-3.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Bekleyenleri Temizle
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {createOpen && (
+                <form
+                  onSubmit={handleCreate}
+                  className="grid gap-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80 p-5 sm:grid-cols-2"
+                >
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    placeholder="Araç başlığı..."
+                    value={createDraft.title}
+                    onChange={(e) => setCreateDraft((d) => ({ ...d, title: e.target.value }))}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-3 py-2 text-xs focus:outline-none"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={createDraft.category}
+                      onChange={(e) => setCreateDraft((d) => ({ ...d, category: e.target.value }))}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-3 py-2 text-xs focus:outline-none"
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={createDraft.status}
+                      onChange={(e) => setCreateDraft((d) => ({ ...d, status: e.target.value }))}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-3 py-2 text-xs focus:outline-none"
+                    >
+                      {STATUS_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Kısa açıklama..."
+                    value={createDraft.description}
+                    onChange={(e) => setCreateDraft((d) => ({ ...d, description: e.target.value }))}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-3 py-2 text-xs focus:outline-none"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Yönetici notu (isteğe bağlı)..."
+                      value={createDraft.adminNote}
+                      onChange={(e) => setCreateDraft((d) => ({ ...d, adminNote: e.target.value }))}
+                      className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-3 py-2 text-xs focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-600"
+                    >
+                      Ekle
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="space-y-3">
+                {visibleItems.length === 0 ? (
+                  <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 p-8 text-center text-xs text-[var(--ink-muted)]">
+                    Gösterilecek öneri bulunamadı.
+                  </div>
+                ) : (
+                  visibleItems.map((item) => {
+                    const isEditing = editingId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-4 sm:p-5"
+                      >
+                        {isEditing ? (
+                          <div className="space-y-3">
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <input
+                                type="text"
+                                value={editDraft.title}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
+                                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-3 py-2 text-xs"
+                              />
+                              <select
+                                value={editDraft.category}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, category: e.target.value }))}
+                                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-3 py-2 text-xs"
+                              >
+                                {CATEGORIES.map((c) => (
+                                  <option key={c} value={c}>{c}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={editDraft.description}
+                              onChange={(e) => setEditDraft((d) => ({ ...d, description: e.target.value }))}
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-3 py-2 text-xs"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Yönetici notu / yanıtı..."
+                              value={editDraft.adminNote}
+                              onChange={(e) => setEditDraft((d) => ({ ...d, adminNote: e.target.value }))}
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-3 py-2 text-xs"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => saveEdit(item.id)}
+                                className="cursor-pointer rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white"
+                              >
+                                Kaydet
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingId(null)}
+                                className="cursor-pointer rounded-xl border border-[var(--border-subtle)] px-3.5 py-1.5 text-xs"
+                              >
+                                Vazgeç
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="w-full min-w-0 sm:flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono-tech rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                                  {item.category}
+                                </span>
+                                <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                                  {item.votes} oy
+                                </span>
+                                {!item.approved && (
+                                  <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                                    Onay Bekliyor
+                                  </span>
+                                )}
+                              </div>
+                              <h4 className="mt-1.5 break-words text-sm font-semibold">{item.title}</h4>
+                              {item.description && (
+                                <p className="mt-1 break-words text-xs leading-relaxed text-[var(--ink-muted)]">
+                                  {item.description}
+                                </p>
+                              )}
+                              {item.adminNote && (
+                                <p className="mt-2 break-words rounded-xl border border-sky-400/25 bg-sky-500/10 px-2.5 py-1.5 text-[11px] text-sky-300">
+                                  Yönetici Notu: {item.adminNote}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => startEdit(item)}
+                                title="Düzenle"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Düzenle
+                              </button>
+
+                              {!item.approved ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => postAdmin({ id: item.id, action: 'approve', status: 'incelemede' })}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-300"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  Onayla
+                                </button>
+                              ) : (
+                                <>
+                                  <select
+                                    disabled={busy}
+                                    value={item.status || 'incelemede'}
+                                    onChange={(e) => postAdmin({ id: item.id, action: 'status', status: e.target.value })}
+                                    className="cursor-pointer rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-2.5 py-1.5 text-[11px]"
+                                  >
+                                    {STATUS_OPTIONS.map((opt) => (
+                                      <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => postAdmin({ id: item.id, action: 'unapprove' })}
+                                    title="Yayından Kaldır"
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                                  >
+                                    <EyeOff className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => postAdmin({ id: item.id, action: 'delete' })}
+                                title="Sil"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: INBOX / FEEDBACK */}
+          {tab === 'feedback' && (
+            <div className="space-y-3">
+              {feedbackItems.length === 0 ? (
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-10 text-center text-xs text-[var(--ink-muted)]">
+                  Henüz hata bildirimi veya geliştirme mesajı gelmedi.
+                </div>
+              ) : (
+                feedbackItems.map((fb) => (
+                  <div
+                    key={fb.id}
+                    className={`rounded-2xl border p-4 sm:p-5 ${
+                      fb.resolved
+                        ? 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 opacity-70'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="w-full min-w-0 sm:flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/10 px-2.5 py-0.5 text-[10px] font-medium text-rose-300">
+                            <Bug className="h-3 w-3" />
+                            {fb.type === 'bug' ? 'Hata Bildirimi' : fb.type === 'feature' ? 'Geliştirme İsteği' : 'İletişim'}
+                          </span>
+                          <span className="font-mono-tech rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                            {fb.toolName || fb.toolId}
+                          </span>
+                          <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                            {new Date(fb.createdAt).toLocaleString('tr-TR')}
+                          </span>
+                        </div>
+                        <p className="mt-2 break-words text-sm leading-relaxed">{fb.message}</p>
+                        {fb.contact && (
+                          <p className="mt-1.5 break-words text-xs text-sky-300">
+                            İletişim: {fb.contact}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => postAdmin({ id: fb.id, action: 'toggle_feedback' })}
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-3 py-1.5 text-[11px] font-medium ${
+                            fb.resolved
+                              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                              : 'border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {fb.resolved ? 'Çözüldü' : 'Çözüldü İşaretle'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => postAdmin({ id: fb.id, action: 'delete_feedback' })}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* TAB: NOTIFICATIONS & MOBILE APP */}
+          {tab === 'notifications' && (
+            <div className="space-y-6">
+              {/* Install Admin App Card */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-sky-400/35 bg-sky-500/15 text-sky-300">
+                    <Smartphone className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h2 className="text-sm font-semibold">Telefonuna Admin Uygulaması Olarak Kur</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
+                      Normal ziyaretçilerden bildirim izni istenmez. Aşağıdaki butona basarak{' '}
+                      <strong>Kora Yönetici</strong> uygulamasını telefonunun ana ekranına ayrı bir uygulama olarak kurabilir,
+                      içinden bildirimleri açıp özelleştirebilirsin.
+                    </p>
+                  </div>
+                </div>
+
+                {!isStandalone && (
+                  <div className="mt-4 rounded-2xl border border-sky-400/30 bg-sky-500/10 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-semibold text-sky-200">
+                          {isOnAdminPage
+                            ? 'Admin Uygulaması Kuruluma Hazır'
+                            : 'Ayrı Kurulum Sayfasına Geç (/admin.html)'}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                          {isOnAdminPage
+                            ? 'Tek tıkla yükleyebilir veya tarayıcı menüsünden Ana Ekrana Ekle diyebilirsin.'
+                            : 'Önce ayrı Admin kurulum sayfasına geç, sonra tek tıkla telefonuna yükle.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAdminInstallClick}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-600"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {isOnAdminPage ? 'Admin Panelini Mobilime Yükle' : 'Kurulum Sayfasını Aç (/admin.html)'}
+                      </button>
+                    </div>
+                    {showAdminInstallHint && (
+                      <p className="mt-3 border-t border-sky-400/20 pt-2.5 text-[11px] text-sky-200">
+                        Tarayıcın otomatik kurulum penceresi açmadıysa menüden{' '}
+                        <strong>Paylaş → Ana Ekrana Ekle</strong> (iPhone) veya{' '}
+                        <strong>⋮ → Uygulamayı Yükle / Ana Ekrana Ekle</strong> (Android) seçeneğine dokun.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                  {!pushSubscribed ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={enableAdminPush}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--ink-primary)] px-4 py-2.5 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90 disabled:opacity-50"
+                    >
+                      <Bell className="h-3.5 w-3.5" />
+                      Bu Cihazda Bildirimleri Aç
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={disableAdminPush}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-rose-400/35 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <BellOff className="h-3.5 w-3.5" />
+                      Bu Cihazda Bildirimleri Kapat
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={sendTestPush}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-4 py-2.5 text-xs font-medium hover:border-[var(--ink-primary)]/40"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Test Bildirimi Gönder
+                  </button>
+
+                  <span className="font-mono-tech text-[11px] text-[var(--ink-muted)]">
+                    Kayıtlı cihaz: {fcmCount} APK · {pushSubCount} Web
+                  </span>
+                </div>
+              </div>
+
+              {/* Customizable Notification Toggles */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <h2 className="text-sm font-semibold">Bildirim Tercihlerini Özelleştir</h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                  Hangi olaylarda telefonuna bildirim gelmesini istiyorsun?
+                </p>
+
+                <div className="mt-4 space-y-3">
+                  {[
+                    {
+                      key: 'onNewVote',
+                      title: 'Yeni Oy Geldiğinde',
+                      desc: 'Ziyaretçilerden biri bir öneriye oy verdiğinde anında bildir.',
+                    },
+                    {
+                      key: 'onNewSuggestion',
+                      title: 'Yeni Araç Önerisi Geldiğinde',
+                      desc: 'Onay bekleyen yeni bir araç fikri gönderildiğinde bildir.',
+                    },
+                    {
+                      key: 'onNewFeedback',
+                      title: 'Hata veya Geliştirme Mesajı Geldiğinde',
+                      desc: 'Araç içinden hata bildirimi ya da istek geldiğinde bildir.',
+                    },
+                    {
+                      key: 'onVisitorMilestone',
+                      title: 'Ziyaretçi / Araç Görüntülenme Bildirimi',
+                      desc: 'Araçlar belirlediğin görüntülenme sayısına ulaştığında bildir.',
+                    },
+                    {
+                      key: 'onAdminLogin',
+                      title: 'Admin Paneline Giriş Yapıldığında',
+                      desc: 'Yönetici paneline giriş yapıldığında veya hatalı şifre denendiğinde bildir.',
+                    },
+                  ].map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-4"
+                    >
+                      <div>
+                        <p className="text-xs font-semibold">{item.title}</p>
+                        <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">{item.desc}</p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(adminNotifications[item.key])}
+                        onChange={(e) =>
+                          setAdminNotifications((prev) => ({
+                            ...prev,
+                            [item.key]: e.target.checked,
+                          }))
+                        }
+                        className="h-4 w-4 shrink-0 accent-sky-500"
+                      />
+                    </label>
+                  ))}
+
+                  {adminNotifications.onVisitorMilestone && (
+                    <div className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-4">
+                      <div>
+                        <p className="text-xs font-semibold">Ziyaretçi Bildirim Sıklığı</p>
+                        <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                          Bir araç kaç açılmada bir bildirim göndersin?
+                        </p>
+                      </div>
+                      <select
+                        value={adminNotifications.milestoneStep || 10}
+                        onChange={(e) =>
+                          setAdminNotifications((prev) => ({
+                            ...prev,
+                            milestoneStep: Number(e.target.value),
+                          }))
+                        }
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs focus:outline-none"
+                      >
+                        <option value={1}>Her açılmada (1)</option>
+                        <option value={5}>Her 5 açılmada</option>
+                        <option value={10}>Her 10 açılmada</option>
+                        <option value={25}>Her 25 açılmada</option>
+                        <option value={50}>Her 50 açılmada</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-5 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      postAdmin(
+                        { action: 'update_config', announcement, toolControls, adminNotifications },
+                        'Bildirim tercihleri kaydedildi.'
+                      )
+                    }
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--ink-primary)] px-5 py-2.5 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    Bildirim Tercihlerini Kaydet
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: TOOLS & ANNOUNCEMENT */}
+          {tab === 'controls' && (
+            <div className="space-y-6">
+              {/* Announcement Banner */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Megaphone className="h-5 w-5 text-sky-400" />
+                    <div>
+                      <h2 className="text-sm font-semibold">Canlı Site Duyuru Bandı</h2>
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        Aktif edildiğinde tüm ziyaretçilerin ekranının üstünde görünür.
+                      </p>
+                    </div>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={announcement.enabled}
+                      onChange={(e) => setAnnouncement((a) => ({ ...a, enabled: e.target.checked }))}
+                      className="h-4 w-4 accent-sky-500"
+                    />
+                    Duyuru Aktif
+                  </label>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-12">
+                  <input
+                    type="text"
+                    maxLength={220}
+                    value={announcement.text}
+                    onChange={(e) => setAnnouncement((a) => ({ ...a, text: e.target.value }))}
+                    placeholder="Örn: v1.1 Yayında! Yeni araç önerilerini 'Öner' butonundan paylaşabilirsin."
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-3.5 py-2.5 text-xs sm:col-span-9 focus:outline-none"
+                  />
+                  <select
+                    value={announcement.tone}
+                    onChange={(e) => setAnnouncement((a) => ({ ...a, tone: e.target.value }))}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-3 py-2.5 text-xs sm:col-span-3 focus:outline-none"
+                  >
+                    <option value="info">Mavi (Bilgi)</option>
+                    <option value="amber">Sarı (Duyuru)</option>
+                    <option value="emerald">Yeşil (Yeni Sürüm)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Tool Visibility & Badges */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <h2 className="text-sm font-semibold">Araç Görünürlüğü, Bakım Modu & Rozetler</h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                  Her aracı tek tıkla Aktif, Bakımda veya Gizli yapabilir; üzerine YENİ / BETA etiketi ekleyebilirsin.
+                </p>
+
+                <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                  {TOOLS_LIST.map((tool) => {
+                    const ctrl = toolControls[tool.id] || { visibility: 'active', badge: '' };
+                    return (
+                      <div
+                        key={tool.id}
+                        className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-4"
+                      >
+                        <div>
+                          <p className="text-xs font-semibold">{tool.name}</p>
+                          <p className="text-[11px] text-[var(--ink-muted)]">{tool.category}</p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={ctrl.visibility || 'active'}
+                            onChange={(e) => updateToolControl(tool.id, 'visibility', e.target.value)}
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-xs focus:outline-none"
+                          >
+                            <option value="active">Aktif</option>
+                            <option value="maintenance">Bakımda</option>
+                            <option value="hidden">Gizli</option>
+                          </select>
+                          <select
+                            value={ctrl.badge || ''}
+                            onChange={(e) => updateToolControl(tool.id, 'badge', e.target.value)}
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-xs focus:outline-none"
+                          >
+                            <option value="">Rozet Yok</option>
+                            <option value="YENİ">YENİ</option>
+                            <option value="BETA">BETA</option>
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-5 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      postAdmin(
+                        { action: 'update_config', announcement, toolControls, adminNotifications },
+                        'Duyuru ve araç ayarları canlıya kaydedildi.'
+                      )
+                    }
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--ink-primary)] px-5 py-2.5 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    Tüm Ayarları Kaydet
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: SECURITY AUDIT LOG */}
+          {tab === 'security' && (
+            <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold">Güvenlik & İşlem Günlüğü</h2>
+                  <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                    Hatalı şifre denemeleri ve yönetici işlemleri (son 25 kayıt)
+                  </p>
+                </div>
+                {auditLogs.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => postAdmin({ action: 'clear_audit' }, 'Güvenlik günlüğü temizlendi.')}
+                    className="cursor-pointer rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  >
+                    Günlüğü Temizle
+                  </button>
+                )}
+              </div>
+
+              <div className="mt-4 space-y-2">
+                {auditLogs.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-[var(--ink-muted)]">
+                    Henüz güvenlik kaydı yok.
+                  </p>
+                ) : (
+                  auditLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 px-4 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        {log.type === 'failed_login' ? (
+                          <ShieldAlert className="h-4 w-4 text-rose-400" />
+                        ) : (
+                          <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                        )}
+                        <span>{log.detail}</span>
+                      </div>
+                      <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                        {new Date(log.ts).toLocaleString('tr-TR')} · {log.ipHash}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </motion.main>
+  );
+}

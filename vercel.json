@@ -1,0 +1,23 @@
+{
+  "rewrites": [
+    { "source": "/siber-sef", "destination": "/index.html" },
+    { "source": "/hash-jwt", "destination": "/index.html" },
+    { "source": "/url-inceleme", "destination": "/index.html" },
+    { "source": "/exif-silici", "destination": "/index.html" },
+    { "source": "/qr-kod", "destination": "/index.html" },
+    { "source": "/gorsel-sikistirici", "destination": "/index.html" },
+    { "source": "/renk-paleti", "destination": "/index.html" },
+    { "source": "/hiz-testi", "destination": "/index.html" },
+    { "source": "/araclar", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    }
+  ]
+}

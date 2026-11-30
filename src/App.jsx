@@ -1,0 +1,395 @@
+import { useEffect, useMemo, useState } from 'react';
+import { MotionConfig, motion } from 'framer-motion';
+import { ArrowLeft, Bug, Megaphone, Wrench, X } from 'lucide-react';
+import AtmosBackground from './components/AtmosBackground';
+import StudioHeader, { TOOLS_LIST } from './components/StudioHeader';
+import ThemeCustomizer, { THEME_PRESETS } from './components/ThemeCustomizer';
+import SealModal from './components/SealModal';
+import SuggestionBoardModal from './components/SuggestionBoardModal';
+import ToolFeedbackModal from './components/ToolFeedbackModal';
+import AdminDashboardPage from './components/AdminDashboardPage';
+import MutoscopeToolStage from './components/MutoscopeToolStage';
+import ToolsHome from './components/ToolsHome';
+import CyberChefTool from './tools/CyberChefTool';
+import SecurityHashJwtTool from './tools/SecurityHashJwtTool';
+import PhishingUrlTool from './tools/PhishingUrlTool';
+import ExifPrivacyTool from './tools/ExifPrivacyTool';
+import QrTool from './tools/QrTool';
+import ImageTool from './tools/ImageTool';
+import ColorTool from './tools/ColorTool';
+import SpeedTestTool from './tools/SpeedTestTool';
+
+const DEFAULT_THEME = THEME_PRESETS[0];
+const THEME_STORAGE_KEY = 'kora-araclar-theme-v1';
+const SITE_ORIGIN = 'https://kora-araclar.vercel.app';
+const DEFAULT_TITLE = 'Kora Araçlar — Reklamsız Siber Güvenlik ve Günlük Web Araçları';
+const DEFAULT_DESC =
+  'Siber Şef (CyberChef), Hash & JWT çözücü, şüpheli URL inceleme, EXIF silici, QR kod oluşturucu, görsel sıkıştırıcı, renk paleti ve internet hız testi. Ücretsiz, reklamsız ve tamamen tarayıcı içi.';
+
+function resolveViewFromLocation() {
+  if (typeof window === 'undefined') return 'drum';
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (path.includes('/admin') || window.location.hash === '#admin') {
+    return 'admin';
+  }
+  if (path === '/araclar') return 'all';
+  const matched = TOOLS_LIST.find((t) => t.slug === path);
+  return matched ? matched.id : 'drum';
+}
+
+function getPathForView(view) {
+  if (view === 'all') return '/araclar';
+  const tool = TOOLS_LIST.find((t) => t.id === view);
+  if (tool) return tool.slug;
+  return '/';
+}
+
+function loadSavedTheme() {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (!raw) return DEFAULT_THEME;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.bgColor && parsed.horizonColor && parsed.inkColor) {
+      return { ...DEFAULT_THEME, ...parsed };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return DEFAULT_THEME;
+}
+
+const TOOL_COMPONENTS = {
+  cyberchef: CyberChefTool,
+  hashjwt: SecurityHashJwtTool,
+  phishing: PhishingUrlTool,
+  exif: ExifPrivacyTool,
+  qr: QrTool,
+  image: ImageTool,
+  color: ColorTool,
+  speedtest: SpeedTestTool,
+};
+
+export default function App() {
+  const [themeConfig, setThemeConfig] = useState(loadSavedTheme);
+  const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [sealOpen, setSealOpen] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+  const [siteConfig, setSiteConfig] = useState({
+    announcement: { enabled: false, text: '', tone: 'info' },
+    toolControls: {},
+  });
+  const [activeView, setActiveView] = useState(resolveViewFromLocation); // 'drum' | 'all' | 'admin' | toolId
+  const [drumIndex, setDrumIndex] = useState(0);
+
+  useEffect(() => {
+    fetch('/api/site-state')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.ok && data.config) {
+          setSiteConfig(data.config);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash === '#admin') {
+        setActiveView('admin');
+      }
+    };
+    const onPopState = () => {
+      setActiveView(resolveViewFromLocation());
+    };
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setActiveView((prev) => (prev === 'admin' ? 'drum' : 'admin'));
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const mode = themeConfig.isLight ? 'light' : 'dark';
+    root.setAttribute('data-theme', mode);
+    root.style.setProperty('--bg-primary', themeConfig.bgColor);
+    root.style.setProperty('--ink-primary', themeConfig.inkColor);
+    root.style.setProperty('--horizon-color', themeConfig.horizonColor);
+    root.style.setProperty(
+      '--bg-secondary',
+      themeConfig.isLight ? '#E4E4E2' : 'rgba(22, 24, 34, 0.78)'
+    );
+    root.style.setProperty(
+      '--ink-muted',
+      themeConfig.isLight ? '#5E5E66' : 'rgba(244, 244, 246, 0.65)'
+    );
+    root.style.setProperty(
+      '--ink-faint',
+      themeConfig.isLight ? 'rgba(18, 18, 18, 0.24)' : 'rgba(244, 244, 246, 0.16)'
+    );
+    root.style.setProperty(
+      '--border-subtle',
+      themeConfig.isLight ? 'rgba(18, 18, 18, 0.12)' : 'rgba(244, 244, 246, 0.12)'
+    );
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(themeConfig));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [themeConfig]);
+
+  const toggleLightDark = () => {
+    setThemeConfig((prev) =>
+      prev.isLight ? THEME_PRESETS[0] : THEME_PRESETS[4]
+    );
+  };
+
+  const openView = (view) => {
+    setActiveView(view);
+    if (view !== 'admin' && typeof window !== 'undefined') {
+      const targetPath = getPathForView(view);
+      if (window.location.pathname !== targetPath || window.location.hash === '#admin') {
+        history.pushState(null, '', targetPath);
+      }
+    }
+    if (TOOL_COMPONENTS[view]) {
+      fetch('/api/site-state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toolId: view }),
+      }).catch(() => {});
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const visibleTools = useMemo(
+    () =>
+      TOOLS_LIST.filter(
+        (t) => siteConfig.toolControls?.[t.id]?.visibility !== 'hidden'
+      ),
+    [siteConfig.toolControls]
+  );
+
+  const currentMeta = visibleTools.find((t) => t.id === activeView);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || activeView === 'admin') return;
+    let title = DEFAULT_TITLE;
+    let desc = DEFAULT_DESC;
+    let path = '/';
+    if (currentMeta) {
+      title = `${currentMeta.name} — Kora Araçlar`;
+      desc = `${currentMeta.desc} Reklamsız, ücretsiz ve tamamen tarayıcı içi.`;
+      path = currentMeta.slug;
+    } else if (activeView === 'all') {
+      title = 'Tüm Araçlar — Kora Araçlar';
+      desc = 'Siber Şef, Hash & JWT, URL İncele, EXIF Silici, QR Kod, Görsel Sıkıştırıcı, Renk ve Hız Testi araçlarının tamamı.';
+      path = '/araclar';
+    }
+    document.title = title;
+    const setMeta = (selector, attr, value) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute(attr, value);
+    };
+    setMeta('meta[name="description"]', 'content', desc);
+    setMeta('meta[property="og:title"]', 'content', title);
+    setMeta('meta[property="og:description"]', 'content', desc);
+    setMeta('meta[property="og:url"]', 'content', `${SITE_ORIGIN}${path}`);
+    setMeta('link[rel="canonical"]', 'href', `${SITE_ORIGIN}${path}`);
+  }, [activeView, currentMeta]);
+  const currentControl = siteConfig.toolControls?.[activeView] || {};
+  const ActiveToolComponent =
+    currentMeta && currentControl.visibility !== 'hidden'
+      ? TOOL_COMPONENTS[activeView]
+      : null;
+
+  const announcement = siteConfig.announcement;
+  const showAnnouncement =
+    activeView !== 'admin' &&
+    !announcementDismissed &&
+    announcement?.enabled &&
+    announcement?.text;
+
+  const toneCls =
+    announcement?.tone === 'emerald'
+      ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+      : announcement?.tone === 'amber'
+        ? 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+        : 'border-sky-400/35 bg-sky-500/15 text-sky-200';
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="relative min-h-screen text-[var(--ink-primary)] transition-colors duration-300">
+        <AtmosBackground themeConfig={themeConfig} />
+
+        <StudioHeader
+          tools={visibleTools}
+          activeView={activeView}
+          onSelectView={openView}
+          theme={themeConfig.isLight ? 'light' : 'dark'}
+          onToggleTheme={toggleLightDark}
+          customizerOpen={customizerOpen}
+          onToggleCustomizer={() => setCustomizerOpen((o) => !o)}
+          onOpenSeal={() => setSealOpen(true)}
+          onOpenSuggestions={() => setSuggestionsOpen(true)}
+        />
+
+        {showAnnouncement && (
+          <div className="pointer-events-none fixed inset-x-0 top-18 z-30 flex justify-center px-3 sm:top-22">
+            <div
+              className={`pointer-events-auto flex max-w-2xl items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-medium backdrop-blur-xl shadow-lg ${toneCls}`}
+            >
+              <Megaphone className="h-3.5 w-3.5 shrink-0" />
+              <span>{announcement.text}</span>
+              <button
+                type="button"
+                onClick={() => setAnnouncementDismissed(true)}
+                aria-label="Duyuruyu kapat"
+                className="ml-1 cursor-pointer rounded-full p-0.5 opacity-75 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <SealModal
+          open={sealOpen}
+          onClose={() => setSealOpen(false)}
+          themeConfig={themeConfig}
+        />
+
+        <SuggestionBoardModal
+          open={suggestionsOpen}
+          onClose={() => setSuggestionsOpen(false)}
+        />
+
+        <ToolFeedbackModal
+          open={feedbackOpen}
+          onClose={() => setFeedbackOpen(false)}
+          tool={currentMeta}
+        />
+
+        <ThemeCustomizer
+          open={customizerOpen}
+          onClose={() => setCustomizerOpen(false)}
+          themeConfig={themeConfig}
+          onChangeThemeConfig={setThemeConfig}
+          onReset={() => setThemeConfig(DEFAULT_THEME)}
+        />
+
+        {activeView === 'admin' && (
+          <AdminDashboardPage
+            onExit={() => openView('drum')}
+            onConfigSaved={(cfg) => {
+              setSiteConfig(cfg);
+              setAnnouncementDismissed(false);
+            }}
+          />
+        )}
+
+        {activeView === 'drum' && (
+          <MutoscopeToolStage
+            tools={visibleTools}
+            toolControls={siteConfig.toolControls}
+            activeIndex={drumIndex}
+            onChangeIndex={setDrumIndex}
+            onSelectTool={openView}
+            onShowAllGrid={() => openView('all')}
+          />
+        )}
+
+        {activeView === 'all' && (
+          <ToolsHome
+            tools={visibleTools}
+            toolControls={siteConfig.toolControls}
+            onSelectTool={openView}
+            onOpenSuggestions={() => setSuggestionsOpen(true)}
+          />
+        )}
+
+        {ActiveToolComponent && (
+          <motion.main
+            key={activeView}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 mx-auto max-w-6xl px-4 pt-26 pb-12 sm:px-6 sm:pt-32 sm:pb-14"
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => openView('drum')}
+                className="font-mono-tech inline-flex cursor-pointer items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-4 py-1.5 text-[11px] text-[var(--ink-primary)] backdrop-blur-md hover:bg-[var(--ink-primary)] hover:text-[var(--bg-primary)]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                3D VİTRİN
+              </button>
+              <button
+                type="button"
+                onClick={() => openView('all')}
+                className="font-mono-tech cursor-pointer rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-4 py-1.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                TÜM ARAÇLAR
+              </button>
+            </div>
+
+            <div className="mt-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+              <div>
+                <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                  {currentMeta?.category}
+                </span>
+                <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
+                  {currentMeta?.name}
+                </h1>
+                <p className="mt-1.5 text-sm text-[var(--ink-muted)]">
+                  {currentMeta?.desc}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFeedbackOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/10 px-3.5 py-1.5 text-[11px] font-medium text-rose-200 transition-colors hover:bg-rose-500/20"
+                >
+                  <Bug className="h-3.5 w-3.5" />
+                  <span>Hata / Fikir Bildir</span>
+                </button>
+                <span className="font-mono-tech w-fit rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[10px] text-[var(--ink-muted)]">
+                  {currentMeta?.tag}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-8 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-5 shadow-2xl backdrop-blur-2xl sm:p-8">
+              {currentControl.visibility === 'maintenance' ? (
+                <div className="py-12 text-center">
+                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/15 text-amber-300">
+                    <Wrench className="h-5 w-5" />
+                  </span>
+                  <h2 className="mt-3 text-lg font-semibold">Bu Araç Şu An Bakımda</h2>
+                  <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                    Güncelleme veya iyileştirme çalışması yapılıyor. Kısa süre sonra tekrar aktif olacaktır.
+                  </p>
+                </div>
+              ) : (
+                <ActiveToolComponent />
+              )}
+            </div>
+          </motion.main>
+        )}
+      </div>
+    </MotionConfig>
+  );
+}

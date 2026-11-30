@@ -1,0 +1,606 @@
+import crypto from 'node:crypto';
+import { Redis } from '@upstash/redis';
+import * as webpush from 'web-push';
+
+const SUGGESTIONS_KEY = 'kora:suggestions:v1';
+const INIT_KEY = 'kora:suggestions:initialized:v1';
+const ZEROED_KEY = 'kora:suggestions:zeroed:v1';
+const SITE_CONFIG_KEY = 'kora:site-config:v1';
+const TOOL_STATS_KEY = 'kora:tool-stats:v1';
+const AUDIT_LOG_KEY = 'kora:admin:audit:v1';
+const FEEDBACK_KEY = 'kora:feedback:v1';
+const PUSH_SUBS_KEY = 'kora:admin:push-subs:v1';
+const FCM_TOKENS_KEY = 'kora:admin:fcm-tokens:v1';
+
+export const VALID_TOOL_IDS = new Set([
+  'cyberchef',
+  'hashjwt',
+  'phishing',
+  'exif',
+  'qr',
+  'image',
+  'color',
+  'speedtest',
+]);
+
+const DEFAULT_SITE_CONFIG = {
+  announcement: {
+    enabled: false,
+    text: '',
+    tone: 'info', // 'info' | 'amber' | 'emerald'
+  },
+  toolControls: {},
+  adminNotifications: {
+    onNewVote: true,
+    onNewSuggestion: true,
+    onNewFeedback: true,
+    onVisitorMilestone: true,
+    onAdminLogin: true,
+    milestoneStep: 10,
+  },
+};
+
+const SEED_SUGGESTIONS = [
+  {
+    id: 'seed-pdf-studio',
+    title: 'PDF Birleştirme & Sıkıştırma',
+    description: 'Dosyaları sunucuya yüklemeden tarayıcı içinde PDF birleştirme, sayfa ayırma ve boyut küçültme.',
+    category: 'Günlük Araç',
+    votes: 0,
+    approved: true,
+    status: 'planlandi',
+    createdAt: 1795900000000,
+  },
+  {
+    id: 'seed-json-diff',
+    title: 'JSON Biçimlendirici & Diff',
+    description: 'İki JSON/metin arasındaki farkları yan yana renkli gösterme ve anında doğrulama.',
+    category: 'Geliştirici',
+    votes: 0,
+    approved: true,
+    status: 'incelemede',
+    createdAt: 1795910000000,
+  },
+  {
+    id: 'seed-steganography',
+    title: 'Görsel İçi Gizli Mesaj (Steganografi)',
+    description: 'PNG görsellerinin piksellerine şifreli metin gizleme ve okuma aracı.',
+    category: 'Siber Güvenlik',
+    votes: 0,
+    approved: true,
+    status: 'incelemede',
+    createdAt: 1795920000000,
+  },
+  {
+    id: 'seed-ocr',
+    title: 'Görselden Metin Okuma (OCR)',
+    description: 'Ekran görüntüsü veya fotoğraftaki yazıları tamamen cihaz içinde metne çevirme.',
+    category: 'Günlük Araç',
+    votes: 0,
+    approved: true,
+    status: 'incelemede',
+    createdAt: 1795930000000,
+  },
+];
+
+function getMemoryStore() {
+  if (!globalThis.__koraMemoryStore) {
+    globalThis.__koraMemoryStore = {
+      suggestions: [...SEED_SUGGESTIONS],
+      rateLimits: new Map(),
+      votedSets: new Map(),
+      siteConfig: {
+        ...DEFAULT_SITE_CONFIG,
+        announcement: { ...DEFAULT_SITE_CONFIG.announcement },
+        toolControls: {},
+        adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
+      },
+      toolStats: {},
+      auditLogs: [],
+      feedback: [],
+      pushSubs: [],
+      fcmTokens: [],
+    };
+  }
+  return globalThis.__koraMemoryStore;
+}
+
+export function getRedisClient() {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  if (!url || !token) return null;
+  return new Redis({ url, token });
+}
+
+export function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  const realIp = req.headers['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim()) {
+    return realIp.trim();
+  }
+  return 'unknown-ip';
+}
+
+export function hashIp(ip) {
+  const salt = process.env.ADMIN_PASSWORD || 'kora-araclar-ip-salt';
+  return crypto.createHash('sha256').update(`${salt}:${ip}`).digest('hex').slice(0, 24);
+}
+
+export async function checkRateLimit(bucketKey, maxRequests, windowSeconds) {
+  const redis = getRedisClient();
+  if (redis) {
+    const key = `kora:rl:${bucketKey}`;
+    const count = await redis.incr(key);
+    if (count === 1) {
+      await redis.expire(key, windowSeconds);
+    }
+    return { allowed: count <= maxRequests, remaining: Math.max(0, maxRequests - count) };
+  }
+
+  const mem = getMemoryStore();
+  const now = Date.now();
+  const entry = mem.rateLimits.get(bucketKey);
+  if (!entry || now > entry.expiresAt) {
+    mem.rateLimits.set(bucketKey, { count: 1, expiresAt: now + windowSeconds * 1000 });
+    return { allowed: true, remaining: maxRequests - 1 };
+  }
+  entry.count += 1;
+  return { allowed: entry.count <= maxRequests, remaining: Math.max(0, maxRequests - entry.count) };
+}
+
+export async function hasIpVoted(suggestionId, ipHash) {
+  const redis = getRedisClient();
+  if (redis) {
+    const isMember = await redis.sismember(`kora:voted:${suggestionId}`, ipHash);
+    return Number(isMember) === 1;
+  }
+  const mem = getMemoryStore();
+  const set = mem.votedSets.get(suggestionId);
+  return set ? set.has(ipHash) : false;
+}
+
+export async function markIpVoted(suggestionId, ipHash) {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.sadd(`kora:voted:${suggestionId}`, ipHash);
+    return;
+  }
+  const mem = getMemoryStore();
+  if (!mem.votedSets.has(suggestionId)) {
+    mem.votedSets.set(suggestionId, new Set());
+  }
+  mem.votedSets.get(suggestionId).add(ipHash);
+}
+
+export async function getAllSuggestions() {
+  const redis = getRedisClient();
+  if (redis) {
+    const [raw, initialized, zeroed] = await Promise.all([
+      redis.get(SUGGESTIONS_KEY),
+      redis.get(INIT_KEY),
+      redis.get(ZEROED_KEY),
+    ]);
+    if (!initialized && !raw) {
+      await Promise.all([
+        redis.set(SUGGESTIONS_KEY, SEED_SUGGESTIONS),
+        redis.set(INIT_KEY, '1'),
+        redis.set(ZEROED_KEY, '1'),
+      ]);
+      return { items: [...SEED_SUGGESTIONS], storageMode: 'redis' };
+    }
+    let items = Array.isArray(raw) ? raw : [];
+    if (!zeroed) {
+      items = items.map((item) =>
+        item.id?.startsWith('seed-') ? { ...item, votes: 0 } : item
+      );
+      await Promise.all([
+        redis.set(SUGGESTIONS_KEY, items),
+        redis.set(ZEROED_KEY, '1'),
+        redis.del(
+          'kora:voted:seed-pdf-studio',
+          'kora:voted:seed-json-diff',
+          'kora:voted:seed-steganography',
+          'kora:voted:seed-ocr'
+        ),
+      ]);
+    }
+    return { items, storageMode: 'redis' };
+  }
+
+  const mem = getMemoryStore();
+  return { items: [...mem.suggestions], storageMode: 'memory' };
+}
+
+export async function saveAllSuggestions(items) {
+  const redis = getRedisClient();
+  if (redis) {
+    await Promise.all([
+      redis.set(SUGGESTIONS_KEY, items),
+      redis.set(INIT_KEY, '1'),
+    ]);
+    return;
+  }
+  const mem = getMemoryStore();
+  mem.suggestions = items;
+}
+
+export async function getSiteConfig() {
+  const redis = getRedisClient();
+  if (redis) {
+    const raw = await redis.get(SITE_CONFIG_KEY);
+    if (raw && typeof raw === 'object') {
+      return {
+        announcement: { ...DEFAULT_SITE_CONFIG.announcement, ...(raw.announcement || {}) },
+        toolControls: raw.toolControls && typeof raw.toolControls === 'object' ? raw.toolControls : {},
+        adminNotifications: {
+          ...DEFAULT_SITE_CONFIG.adminNotifications,
+          ...(raw.adminNotifications || {}),
+        },
+      };
+    }
+    return {
+      announcement: { ...DEFAULT_SITE_CONFIG.announcement },
+      toolControls: {},
+      adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
+    };
+  }
+  const mem = getMemoryStore();
+  return mem.siteConfig;
+}
+
+export async function saveSiteConfig(config) {
+  const prev = await getSiteConfig();
+  const normalized = {
+    announcement: {
+      enabled: Boolean(config?.announcement?.enabled ?? prev.announcement.enabled),
+      text:
+        typeof config?.announcement?.text === 'string'
+          ? config.announcement.text.trim().slice(0, 220)
+          : prev.announcement.text,
+      tone: ['info', 'amber', 'emerald'].includes(config?.announcement?.tone)
+        ? config.announcement.tone
+        : prev.announcement.tone,
+    },
+    toolControls:
+      config?.toolControls && typeof config.toolControls === 'object'
+        ? config.toolControls
+        : prev.toolControls,
+    adminNotifications: {
+      ...DEFAULT_SITE_CONFIG.adminNotifications,
+      ...prev.adminNotifications,
+      ...(config?.adminNotifications && typeof config.adminNotifications === 'object'
+        ? config.adminNotifications
+        : {}),
+    },
+  };
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(SITE_CONFIG_KEY, normalized);
+    return normalized;
+  }
+  const mem = getMemoryStore();
+  mem.siteConfig = normalized;
+  return normalized;
+}
+
+export async function incrementToolStat(toolId) {
+  if (!VALID_TOOL_IDS.has(toolId)) return 0;
+  const redis = getRedisClient();
+  if (redis) {
+    const next = await redis.hincrby(TOOL_STATS_KEY, toolId, 1);
+    return Number(next) || 0;
+  }
+  const mem = getMemoryStore();
+  mem.toolStats[toolId] = (Number(mem.toolStats[toolId]) || 0) + 1;
+  return mem.toolStats[toolId];
+}
+
+export async function getToolStats() {
+  const redis = getRedisClient();
+  if (redis) {
+    const raw = await redis.hgetall(TOOL_STATS_KEY);
+    const out = {};
+    for (const id of VALID_TOOL_IDS) {
+      out[id] = Number(raw?.[id]) || 0;
+    }
+    return out;
+  }
+  const mem = getMemoryStore();
+  const out = {};
+  for (const id of VALID_TOOL_IDS) {
+    out[id] = Number(mem.toolStats[id]) || 0;
+  }
+  return out;
+}
+
+export async function getAuditLogs() {
+  const redis = getRedisClient();
+  if (redis) {
+    const raw = await redis.get(AUDIT_LOG_KEY);
+    return Array.isArray(raw) ? raw : [];
+  }
+  const mem = getMemoryStore();
+  return [...mem.auditLogs];
+}
+
+export async function appendAuditLog(entry) {
+  const nextEntry = {
+    id: crypto.randomUUID().slice(0, 8),
+    type: entry.type || 'info',
+    detail: entry.detail || '',
+    ipHash: entry.ipHash || '',
+    ts: Date.now(),
+  };
+  const redis = getRedisClient();
+  if (redis) {
+    const prev = await getAuditLogs();
+    const updated = [nextEntry, ...prev].slice(0, 25);
+    await redis.set(AUDIT_LOG_KEY, updated);
+    return updated;
+  }
+  const mem = getMemoryStore();
+  mem.auditLogs = [nextEntry, ...mem.auditLogs].slice(0, 25);
+  return mem.auditLogs;
+}
+
+export async function clearAuditLogs() {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(AUDIT_LOG_KEY, []);
+    return [];
+  }
+  const mem = getMemoryStore();
+  mem.auditLogs = [];
+  return [];
+}
+
+export async function getFeedbackItems() {
+  const redis = getRedisClient();
+  if (redis) {
+    const raw = await redis.get(FEEDBACK_KEY);
+    return Array.isArray(raw) ? raw : [];
+  }
+  const mem = getMemoryStore();
+  return [...mem.feedback];
+}
+
+export async function saveFeedbackItems(items) {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(FEEDBACK_KEY, items);
+    return items;
+  }
+  const mem = getMemoryStore();
+  mem.feedback = items;
+  return items;
+}
+
+export async function getAdminPushSubs() {
+  const redis = getRedisClient();
+  if (redis) {
+    const raw = await redis.get(PUSH_SUBS_KEY);
+    return Array.isArray(raw) ? raw : [];
+  }
+  const mem = getMemoryStore();
+  return [...mem.pushSubs];
+}
+
+export async function saveAdminPushSubs(subs) {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(PUSH_SUBS_KEY, subs);
+    return subs;
+  }
+  const mem = getMemoryStore();
+  mem.pushSubs = subs;
+  return subs;
+}
+
+export async function getAdminFcmTokens() {
+  const redis = getRedisClient();
+  if (redis) {
+    const raw = await redis.get(FCM_TOKENS_KEY);
+    return Array.isArray(raw) ? raw : [];
+  }
+  const mem = getMemoryStore();
+  return [...mem.fcmTokens];
+}
+
+export async function saveAdminFcmTokens(tokens) {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(FCM_TOKENS_KEY, tokens);
+    return tokens;
+  }
+  const mem = getMemoryStore();
+  mem.fcmTokens = tokens;
+  return tokens;
+}
+
+async function getFcmAccessToken(serviceAccount) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const claim = Buffer.from(
+    JSON.stringify({
+      iss: serviceAccount.client_email,
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: now,
+      exp: now + 3600,
+    })
+  ).toString('base64url');
+  const unsigned = `${header}.${claim}`;
+  const signature = crypto
+    .createSign('RSA-SHA256')
+    .update(unsigned)
+    .sign(serviceAccount.private_key, 'base64url');
+
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: `${unsigned}.${signature}`,
+    }),
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.access_token || null;
+}
+
+async function sendFcmMessages({ title, body, url }) {
+  const rawSa = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (!rawSa) return 0;
+
+  const tokens = await getAdminFcmTokens();
+  if (!tokens.length) return 0;
+
+  let sa;
+  try {
+    sa = JSON.parse(rawSa);
+  } catch {
+    return 0;
+  }
+  if (!sa?.project_id || !sa?.client_email || !sa?.private_key) return 0;
+
+  const accessToken = await getFcmAccessToken(sa);
+  if (!accessToken) return 0;
+
+  const endpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
+  const alive = [];
+  let sent = 0;
+
+  await Promise.all(
+    tokens.map(async (token) => {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            message: {
+              token,
+              notification: { title, body },
+              data: { url: url || '/admin.html' },
+              android: {
+                priority: 'HIGH',
+                notification: {
+                  channel_id: 'kora_admin_alerts',
+                  sound: 'default',
+                },
+              },
+            },
+          }),
+        });
+        if (res.ok) {
+          alive.push(token);
+          sent += 1;
+        } else if (res.status !== 404 && res.status !== 400) {
+          alive.push(token);
+        }
+      } catch {
+        alive.push(token);
+      }
+    })
+  );
+
+  if (alive.length !== tokens.length) {
+    await saveAdminFcmTokens(alive);
+  }
+  return sent;
+}
+
+export async function sendAdminPush(eventType, { title, body, url = '/admin.html', force = false }) {
+  try {
+    if (!force && eventType) {
+      const cfg = await getSiteConfig();
+      if (!cfg.adminNotifications?.[eventType]) {
+        return { sent: 0, skipped: 'disabled' };
+      }
+    }
+
+    let sent = 0;
+
+    // 1) Native Android FCM
+    sent += await sendFcmMessages({ title, body, url });
+
+    // 2) Web Push (browser / PWA)
+    const pub = process.env.VAPID_PUBLIC_KEY;
+    const priv = process.env.VAPID_PRIVATE_KEY;
+    if (pub && priv) {
+      const subs = await getAdminPushSubs();
+      if (subs.length) {
+        webpush.setVapidDetails('mailto:admin@kora-araclar.vercel.app', pub, priv);
+        const payload = JSON.stringify({ title, body, url });
+        const alive = [];
+        await Promise.all(
+          subs.map(async (sub) => {
+            try {
+              await webpush.sendNotification(sub, payload, { urgency: 'high', TTL: 86400 });
+              alive.push(sub);
+              sent += 1;
+            } catch (err) {
+              const code = err?.statusCode;
+              if (code !== 404 && code !== 410) {
+                alive.push(sub);
+              }
+            }
+          })
+        );
+        if (alive.length !== subs.length) {
+          await saveAdminPushSubs(alive);
+        }
+      }
+    }
+
+    return { sent };
+  } catch {
+    return { sent: 0, error: true };
+  }
+}
+
+export function verifyAdminPassword(req) {
+  const expected = process.env.ADMIN_PASSWORD;
+  if (!expected) {
+    return { ok: false, notConfigured: true };
+  }
+  const provided = req.headers['x-admin-password'];
+  if (typeof provided !== 'string' || !provided) {
+    return { ok: false, notConfigured: false };
+  }
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) {
+    return { ok: false, notConfigured: false };
+  }
+  return { ok: crypto.timingSafeEqual(a, b), notConfigured: false };
+}
+
+export function readJsonBody(req) {
+  if (req.body && typeof req.body === 'object') {
+    return Promise.resolve(req.body);
+  }
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (chunk) => {
+      data += chunk;
+      if (data.length > 32 * 1024) {
+        reject(new Error('Body too large'));
+      }
+    });
+    req.on('end', () => {
+      if (!data) return resolve({});
+      try {
+        resolve(JSON.parse(data));
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
