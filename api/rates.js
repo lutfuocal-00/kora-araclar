@@ -38,50 +38,109 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  res.setHeader('Cache-Control', 's-maxage=120, stale-while-revalidate=300');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
 
-  try {
-    const resp = await fetch('https://finans.truncgil.com/today.json', {
+  const [truncgilRes, binanceRes] = await Promise.allSettled([
+    fetch('https://finans.truncgil.com/today.json', {
       headers: { Accept: 'application/json', 'User-Agent': 'KoraAraclar/1.0' },
-    });
-    if (resp.ok) {
-      const data = await resp.json();
-      const currencies = CURRENCY_DEFS.map((def) => {
-        const entry = data[def.key];
-        if (!entry) return null;
-        return {
-          ...def,
-          type: 'currency',
-          buy: parseTrNumber(entry['Alış']),
-          sell: parseTrNumber(entry['Satış']),
-          change: parseTrNumber(entry['Değişim']),
-        };
-      }).filter((x) => x && x.sell > 0);
+    }).then((r) => (r.ok ? r.json() : null)),
+    fetch(
+      'https://api.binance.com/api/v3/ticker/24hr?symbols=%5B%22USDTTRY%22,%22EURUSDT%22,%22PAXGUSDT%22%5D'
+    ).then((r) => (r.ok ? r.json() : null)),
+  ]);
 
-      const metals = METAL_DEFS.map((def) => {
-        const entry = data[def.key];
-        if (!entry) return null;
-        return {
-          ...def,
-          type: 'metal',
-          buy: parseTrNumber(entry['Alış']),
-          sell: parseTrNumber(entry['Satış']),
-          change: parseTrNumber(entry['Değişim']),
-        };
-      }).filter((x) => x && x.sell > 0);
+  const truncgil = truncgilRes.status === 'fulfilled' ? truncgilRes.value : null;
+  const binanceArr = binanceRes.status === 'fulfilled' ? binanceRes.value : null;
 
-      if (currencies.length > 0) {
-        return res.status(200).json({
-          ok: true,
-          source: 'Truncgil Finans',
-          updatedAt: data.Update_Date || new Date().toISOString(),
-          currencies,
-          metals,
-        });
+  const liveMap = {};
+  if (Array.isArray(binanceArr)) {
+    for (const item of binanceArr) {
+      liveMap[item.symbol] = {
+        bid: parseFloat(item.bidPrice) || parseFloat(item.lastPrice) || 0,
+        ask: parseFloat(item.askPrice) || parseFloat(item.lastPrice) || 0,
+        last: parseFloat(item.lastPrice) || 0,
+        change: parseFloat(item.priceChangePercent) || 0,
+      };
+    }
+  }
+
+  const nowTr = new Date().toLocaleTimeString('tr-TR', {
+    timeZone: 'Europe/Istanbul',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
+  if (truncgil) {
+    const currencies = CURRENCY_DEFS.map((def) => {
+      const entry = truncgil[def.key];
+      if (!entry) return null;
+      return {
+        ...def,
+        type: 'currency',
+        buy: parseTrNumber(entry['Alış']),
+        sell: parseTrNumber(entry['Satış']),
+        change: parseTrNumber(entry['Değişim']),
+      };
+    }).filter((x) => x && x.sell > 0);
+
+    const metals = METAL_DEFS.map((def) => {
+      const entry = truncgil[def.key];
+      if (!entry) return null;
+      return {
+        ...def,
+        type: 'metal',
+        buy: parseTrNumber(entry['Alış']),
+        sell: parseTrNumber(entry['Satış']),
+        change: parseTrNumber(entry['Değişim']),
+      };
+    }).filter((x) => x && x.sell > 0);
+
+    // Overlay real-time second-by-second ticks from Binance for USD, EUR, ONS, and Gram Gold
+    const usdtTry = liveMap.USDTTRY;
+    const eurUsdt = liveMap.EURUSDT;
+    const paxgUsdt = liveMap.PAXGUSDT;
+
+    if (usdtTry?.ask > 0) {
+      const usdItem = currencies.find((c) => c.code === 'USD');
+      if (usdItem) {
+        usdItem.buy = usdtTry.bid;
+        usdItem.sell = usdtTry.ask;
+        usdItem.change = usdtTry.change;
+      }
+      if (eurUsdt?.ask > 0) {
+        const eurItem = currencies.find((c) => c.code === 'EUR');
+        if (eurItem) {
+          eurItem.buy = Number((eurUsdt.bid * usdtTry.bid).toFixed(4));
+          eurItem.sell = Number((eurUsdt.ask * usdtTry.ask).toFixed(4));
+          eurItem.change = Number((eurUsdt.change + usdtTry.change).toFixed(2));
+        }
+      }
+      if (paxgUsdt?.ask > 0) {
+        const onsItem = metals.find((m) => m.code === 'ONS');
+        if (onsItem) {
+          onsItem.buy = paxgUsdt.bid;
+          onsItem.sell = paxgUsdt.ask;
+          onsItem.change = paxgUsdt.change;
+        }
+        const gaItem = metals.find((m) => m.code === 'GA');
+        if (gaItem) {
+          gaItem.buy = Number(((paxgUsdt.bid * usdtTry.bid) / 31.1034768).toFixed(2));
+          gaItem.sell = Number(((paxgUsdt.ask * usdtTry.ask) / 31.1034768).toFixed(2));
+          gaItem.change = Number((paxgUsdt.change + usdtTry.change).toFixed(2));
+        }
       }
     }
-  } catch {
-    // Fall through to backup provider
+
+    if (currencies.length > 0) {
+      return res.status(200).json({
+        ok: true,
+        source: usdtTry?.ask > 0 ? 'Canlı Piyasa + Truncgil' : 'Truncgil Finans',
+        updatedAt: nowTr,
+        currencies,
+        metals,
+      });
+    }
   }
 
   try {
@@ -105,7 +164,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: true,
         source: 'ExchangeRate-API',
-        updatedAt: data.time_last_update_utc || new Date().toISOString(),
+        updatedAt: nowTr,
         currencies,
         metals: [],
       });

@@ -62,10 +62,11 @@ function generateRandomPassword({ length, upper, lower, digits, symbols, noAmbig
   return chars.join('');
 }
 
-function generatePassphrase(wordCount, separator) {
+function generatePassphrase(wordCount, separator, capitalize = true) {
   const picked = [];
   for (let i = 0; i < wordCount; i++) {
-    picked.push(TR_WORDS[secureRandomInt(TR_WORDS.length)]);
+    const w = TR_WORDS[secureRandomInt(TR_WORDS.length)];
+    picked.push(capitalize ? w.charAt(0).toUpperCase() + w.slice(1) : w);
   }
   const num = secureRandomInt(90) + 10;
   return `${picked.join(separator)}${separator}${num}`;
@@ -122,6 +123,7 @@ export default function PasswordBreachTool() {
 
   const [wordCount, setWordCount] = useState(4);
   const [separator, setSeparator] = useState('-');
+  const [capWords, setCapWords] = useState(true);
 
   const [password, setPassword] = useState(() =>
     generateRandomPassword({
@@ -149,7 +151,7 @@ export default function PasswordBreachTool() {
         generateRandomPassword({ length, upper, lower, digits, symbols, noAmbiguous })
       );
     } else {
-      setPassword(generatePassphrase(wordCount, separator));
+      setPassword(generatePassphrase(wordCount, separator, capWords));
     }
   };
 
@@ -222,7 +224,7 @@ export default function PasswordBreachTool() {
             onClick={() => {
               setMode('passphrase');
               setBreachResult(null);
-              setPassword(generatePassphrase(wordCount, separator));
+              setPassword(generatePassphrase(wordCount, separator, capWords));
             }}
             className={`cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors ${
               mode === 'passphrase'
@@ -336,11 +338,11 @@ export default function PasswordBreachTool() {
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
             {[
-              { label: 'Büyük Harf (A-Z)', val: upper, set: setUpper },
-              { label: 'Küçük Harf (a-z)', val: lower, set: setLower },
-              { label: 'Rakam (0-9)', val: digits, set: setDigits },
-              { label: 'Sembol (!@#)', val: symbols, set: setSymbols },
-              { label: 'Benzerleri Hariç (0/O, 1/l)', val: noAmbiguous, set: setNoAmbiguous },
+              { key: 'upper', label: 'Büyük Harf (A-Z)', val: upper },
+              { key: 'lower', label: 'Küçük Harf (a-z)', val: lower },
+              { key: 'digits', label: 'Rakam (0-9)', val: digits },
+              { key: 'symbols', label: 'Sembol (!@#)', val: symbols },
+              { key: 'noAmbiguous', label: 'Benzerleri Hariç (0/O, 1/l)', val: noAmbiguous },
             ].map((opt) => (
               <label
                 key={opt.label}
@@ -349,7 +351,27 @@ export default function PasswordBreachTool() {
                 <input
                   type="checkbox"
                   checked={opt.val}
-                  onChange={(e) => opt.set(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    const nextOpts = {
+                      length,
+                      upper: opt.key === 'upper' ? checked : upper,
+                      lower: opt.key === 'lower' ? checked : lower,
+                      digits: opt.key === 'digits' ? checked : digits,
+                      symbols: opt.key === 'symbols' ? checked : symbols,
+                      noAmbiguous: opt.key === 'noAmbiguous' ? checked : noAmbiguous,
+                    };
+                    if (!nextOpts.upper && !nextOpts.lower && !nextOpts.digits && !nextOpts.symbols) {
+                      return;
+                    }
+                    if (opt.key === 'upper') setUpper(checked);
+                    if (opt.key === 'lower') setLower(checked);
+                    if (opt.key === 'digits') setDigits(checked);
+                    if (opt.key === 'symbols') setSymbols(checked);
+                    if (opt.key === 'noAmbiguous') setNoAmbiguous(checked);
+                    setBreachResult(null);
+                    setPassword(generateRandomPassword(nextOpts));
+                  }}
                   className="accent-[var(--horizon-color,#1153FA)]"
                 />
                 <span>{opt.label}</span>
@@ -358,7 +380,7 @@ export default function PasswordBreachTool() {
           </div>
         </div>
       ) : (
-        <div className="grid gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/35 p-4 sm:grid-cols-2">
+        <div className="grid gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/35 p-4 sm:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-[var(--ink-primary)]">
               Kelime Sayısı ({wordCount})
@@ -371,7 +393,7 @@ export default function PasswordBreachTool() {
               onChange={(e) => {
                 const n = Number(e.target.value);
                 setWordCount(n);
-                setPassword(generatePassphrase(n, separator));
+                setPassword(generatePassphrase(n, separator, capWords));
               }}
               className="w-full accent-[var(--horizon-color,#1153FA)]"
             />
@@ -387,7 +409,7 @@ export default function PasswordBreachTool() {
                   type="button"
                   onClick={() => {
                     setSeparator(sep);
-                    setPassword(generatePassphrase(wordCount, sep));
+                    setPassword(generatePassphrase(wordCount, sep, capWords));
                   }}
                   className={`flex-1 cursor-pointer rounded-xl border py-2 font-mono-tech text-xs ${
                     separator === sep
@@ -399,6 +421,26 @@ export default function PasswordBreachTool() {
                 </button>
               ))}
             </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[var(--ink-primary)]">
+              Harf Biçimi
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !capWords;
+                setCapWords(next);
+                setPassword(generatePassphrase(wordCount, separator, next));
+              }}
+              className={`w-full cursor-pointer rounded-xl border py-2 text-xs font-medium ${
+                capWords
+                  ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                  : 'border-[var(--border-subtle)] text-[var(--ink-primary)]'
+              }`}
+            >
+              {capWords ? 'Büyük + Küçük Harf' : 'Sadece Küçük Harf'}
+            </button>
           </div>
         </div>
       )}

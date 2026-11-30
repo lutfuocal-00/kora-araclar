@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Coins,
   RefreshCw,
@@ -26,6 +26,9 @@ export default function CurrencyGoldTool() {
     source: '',
   });
   const [loading, setLoading] = useState(true);
+  const [liveStream, setLiveStream] = useState(true);
+  const [ticks, setTicks] = useState({}); // { [code]: 'up' | 'down' }
+  const prevSellRef = useRef({});
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all'); // 'all' | 'currency' | 'metal'
   const [search, setSearch] = useState('');
@@ -42,31 +45,57 @@ export default function CurrencyGoldTool() {
     { id: 'b2', qty: '1', code: 'CEYREK' },
   ]);
 
-  const loadRates = useCallback(async () => {
-    setLoading(true);
+  const loadRates = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/rates');
+      const res = await fetch('/api/rates', { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok || !json.ok) {
         throw new Error(json?.error || 'Kurlar alınamadı.');
       }
+      const nextCurrencies = json.currencies || [];
+      const nextMetals = json.metals || [];
+      const nextTicks = {};
+      const nextPrev = { ...prevSellRef.current };
+
+      for (const item of [...nextCurrencies, ...nextMetals]) {
+        const oldVal = nextPrev[item.code];
+        if (oldVal !== undefined && item.sell !== oldVal) {
+          nextTicks[item.code] = item.sell > oldVal ? 'up' : 'down';
+        }
+        nextPrev[item.code] = item.sell;
+      }
+      prevSellRef.current = nextPrev;
+      if (Object.keys(nextTicks).length > 0) {
+        setTicks(nextTicks);
+        setTimeout(() => setTicks({}), 1200);
+      }
+
       setData({
-        currencies: json.currencies || [],
-        metals: json.metals || [],
+        currencies: nextCurrencies,
+        metals: nextMetals,
         updatedAt: json.updatedAt || '',
         source: json.source || '',
       });
     } catch (err) {
-      setError(err?.message || 'Canlı kur verisi alınamadı.');
+      if (!silent) setError(err?.message || 'Canlı kur verisi alınamadı.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadRates();
+    loadRates(false);
   }, [loadRates]);
+
+  useEffect(() => {
+    if (!liveStream) return;
+    const id = setInterval(() => {
+      loadRates(true);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [liveStream, loadRates]);
 
   // All convertible items in TRY terms (exclude USD-quoted ONS from direct TRY map unless converted)
   const unitMap = useMemo(() => {
@@ -132,13 +161,25 @@ export default function CurrencyGoldTool() {
       {/* Top Status + Refresh */}
       <div className="flex flex-col justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-center">
         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-emerald-400">
-            <Coins className="h-3.5 w-3.5" />
-            <span>Canlı Piyasa ({data.source || 'Yükleniyor'})</span>
-          </span>
+          <button
+            type="button"
+            onClick={() => setLiveStream((v) => !v)}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 transition-colors ${
+              liveStream
+                ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-400'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 text-[var(--ink-muted)]'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                liveStream ? 'animate-pulse bg-emerald-400' : 'bg-neutral-500'
+              }`}
+            />
+            <span>{liveStream ? 'Canlı Akış (5 sn)' : 'Canlı Akış Duraklatıldı'}</span>
+          </button>
           {data.updatedAt && (
             <span className="font-mono-tech text-[11px]">
-              Güncelleme: {data.updatedAt}
+              Son: {data.updatedAt} ({data.source || '—'})
             </span>
           )}
         </div>
@@ -364,12 +405,19 @@ export default function CurrencyGoldTool() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {displayedCards.map((item) => {
           const isUp = item.change >= 0;
+          const tick = ticks[item.code];
           const prefix = item.isUsd ? '$' : '';
           const suffix = item.isUsd ? '' : ' ₺';
           return (
             <div
               key={item.code}
-              className="flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 transition-colors hover:border-[var(--ink-primary)]/30"
+              className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors duration-300 ${
+                tick === 'up'
+                  ? 'border-emerald-400/60 bg-emerald-500/12'
+                  : tick === 'down'
+                    ? 'border-rose-400/60 bg-rose-500/12'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 hover:border-[var(--ink-primary)]/30'
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>

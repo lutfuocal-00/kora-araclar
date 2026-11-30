@@ -76,34 +76,25 @@ async function decryptPayload(token, password) {
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
-function compressPhotoForUrl(file) {
+function optimizePhoto(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
-      let maxDim = 720;
-      let quality = 0.72;
-      let dataUrl = '';
-
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-        const w = Math.max(1, Math.round(img.naturalWidth * scale));
-        const h = Math.max(1, Math.round(img.naturalHeight * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        dataUrl = canvas.toDataURL('image/webp', quality);
-        if (!dataUrl.startsWith('data:image/webp')) {
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
-        }
-        if (dataUrl.length <= 28000) break;
-        maxDim = Math.round(maxDim * 0.76);
-        quality = Math.max(0.42, quality - 0.1);
+      const maxDim = 1280;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const h = Math.max(1, Math.round(img.naturalHeight * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      let dataUrl = canvas.toDataURL('image/webp', 0.84);
+      if (!dataUrl.startsWith('data:image/webp')) {
+        dataUrl = canvas.toDataURL('image/jpeg', 0.84);
       }
-
       resolve({
         dataUrl,
         sizeKb: Math.round((dataUrl.length * 3) / 4 / 1024),
@@ -117,12 +108,25 @@ function compressPhotoForUrl(file) {
   });
 }
 
-function extractTokenFromInput(val) {
+function parseLinkOrToken(val) {
   const trimmed = val.trim();
-  if (!trimmed) return '';
+  if (!trimmed) return { kind: 'none', value: '' };
+  try {
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      const u = new URL(trimmed);
+      const id = u.searchParams.get('id');
+      if (id) return { kind: 'id', value: id };
+      if (u.hash.startsWith(HASH_PREFIX)) {
+        return { kind: 'token', value: u.hash.slice(HASH_PREFIX.length) };
+      }
+    }
+  } catch {
+    // fallback
+  }
   const idx = trimmed.indexOf(HASH_PREFIX);
-  if (idx !== -1) return trimmed.slice(idx + HASH_PREFIX.length).trim();
-  return trimmed;
+  if (idx !== -1) return { kind: 'token', value: trimmed.slice(idx + HASH_PREFIX.length).trim() };
+  if (/^[A-Za-z0-9_-]{6,20}$/.test(trimmed)) return { kind: 'id', value: trimmed };
+  return { kind: 'token', value: trimmed };
 }
 
 export default function SecretNoteTool() {
@@ -137,6 +141,7 @@ export default function SecretNoteTool() {
   const [photo, setPhoto] = useState(null); // { dataUrl, name, sizeKb }
   const [createPass, setCreatePass] = useState('');
   const [shareUrl, setShareUrl] = useState('');
+  const [linkModeInfo, setLinkModeInfo] = useState('');
 
   // Open state
   const [tokenInput, setTokenInput] = useState('');
@@ -144,7 +149,14 @@ export default function SecretNoteTool() {
   const [openedNote, setOpenedNote] = useState(null);
 
   useEffect(() => {
-    const readHash = () => {
+    const syncFromLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      const noteId = params.get('id');
+      if (noteId) {
+        setTokenInput(window.location.href);
+        setTab('open');
+        return;
+      }
       if (window.location.hash.startsWith(HASH_PREFIX)) {
         const tok = window.location.hash.slice(HASH_PREFIX.length);
         if (tok) {
@@ -153,9 +165,9 @@ export default function SecretNoteTool() {
         }
       }
     };
-    readHash();
-    window.addEventListener('hashchange', readHash);
-    return () => window.removeEventListener('hashchange', readHash);
+    syncFromLocation();
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => window.removeEventListener('hashchange', syncFromLocation);
   }, []);
 
   const handlePhotoSelect = async (file) => {
@@ -166,14 +178,14 @@ export default function SecretNoteTool() {
     setError('');
     setBusy(true);
     try {
-      const compressed = await compressPhotoForUrl(file);
+      const compressed = await optimizePhoto(file);
       setPhoto({
         dataUrl: compressed.dataUrl,
         name: file.name.replace(/\.[^.]+$/, '') + '.webp',
         sizeKb: compressed.sizeKb,
       });
     } catch {
-      setError('Fotoğraf sıkıştırılırken hata oluştu.');
+      setError('Fotoğraf işlenirken hata oluştu.');
     } finally {
       setBusy(false);
     }
@@ -189,7 +201,10 @@ export default function SecretNoteTool() {
       return;
     }
     setError('');
+    setShareUrl('');
+    setLinkModeInfo('');
     setBusy(true);
+
     try {
       const token = await encryptPayload(
         {
@@ -201,9 +216,29 @@ export default function SecretNoteTool() {
         createPass
       );
       const origin = window.location.origin;
-      setShareUrl(`${origin}/sifreli-not${HASH_PREFIX}${token}`);
-    } catch {
-      setError('Şifreli link oluşturulurken hata oluştu.');
+
+      // WhatsApp / mobil linkler ~1200 karakter üstünde kesildiği için fotoğraf veya uzun notlarda
+      // yalnızca tarayıcıda şifrelenmiş (zero-knowledge) veriyi kısa linkle (?id=...) paylaşıyoruz.
+      if (photo || token.length > 1000) {
+        const res = await fetch('/api/secret-note', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok || !json.id) {
+          throw new Error(json?.error || 'Kısa link oluşturulamadı.');
+        }
+        setShareUrl(`${origin}/sifreli-not?id=${json.id}`);
+        setLinkModeInfo(
+          'Fotoğraflı/uzun notlar WhatsApp’ta kesilmemesi için 24 saatlik kısa şifreli link olarak oluşturuldu (sunucu içeriği göremez).'
+        );
+      } else {
+        setShareUrl(`${origin}/sifreli-not${HASH_PREFIX}${token}`);
+        setLinkModeInfo('Kısa metin notu doğrudan linkin #kısmına gömüldü (sunucuya gönderilmedi).');
+      }
+    } catch (err) {
+      setError(err?.message || 'Şifreli link oluşturulurken hata oluştu.');
     } finally {
       setBusy(false);
     }
@@ -217,8 +252,8 @@ export default function SecretNoteTool() {
   };
 
   const handleDecrypt = async () => {
-    const token = extractTokenFromInput(tokenInput);
-    if (!token) {
+    const parsed = parseLinkOrToken(tokenInput);
+    if (parsed.kind === 'none' || !parsed.value) {
       setError('Lütfen şifreli linki veya kodu yapıştırın.');
       return;
     }
@@ -229,11 +264,24 @@ export default function SecretNoteTool() {
     setError('');
     setOpenedNote(null);
     setBusy(true);
+
     try {
+      let token = parsed.value;
+      if (parsed.kind === 'id') {
+        const res = await fetch(`/api/secret-note?id=${encodeURIComponent(parsed.value)}`);
+        const json = await res.json();
+        if (!res.ok || !json.ok || !json.token) {
+          setError(json?.error || 'Şifreli not bulunamadı veya süresi doldu.');
+          setBusy(false);
+          return;
+        }
+        token = json.token;
+      }
+
       const data = await decryptPayload(token, openPass);
       setOpenedNote(data);
     } catch {
-      setError('Parola yanlış veya link bozulmuş.');
+      setError('Parola yanlış veya şifreli veri bozulmuş.');
     } finally {
       setBusy(false);
     }
@@ -245,7 +293,7 @@ export default function SecretNoteTool() {
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-subtle)] pb-5 sm:flex-row sm:items-center">
         <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs text-emerald-400">
           <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>Sunucuda saklanmaz · Veri yalnızca linkin #kısmında AES-256 ile taşınır</span>
+          <span>Uçtan Uca AES-256-GCM · Parola ve içerik yalnızca tarayıcıda çözülür</span>
         </div>
 
         <div className="flex gap-2">
@@ -307,7 +355,7 @@ export default function SecretNoteTool() {
 
             <div className="space-y-3 lg:col-span-5">
               <label className="block text-xs font-medium text-[var(--ink-primary)]">
-                Fotoğraf Ekle (İsteğe Bağlı · Otomatik Optimize Edilir)
+                Fotoğraf Ekle (İsteğe Bağlı · Kısa Link ile WhatsApp Uyumlu)
               </label>
               <input
                 ref={fileRef}
@@ -349,7 +397,7 @@ export default function SecretNoteTool() {
                     Nota Fotoğraf Ekle
                   </span>
                   <span className="mt-1 text-[11px] text-[var(--ink-muted)]">
-                    Link içine sığacak şekilde sıkıştırılır
+                    Şifrelenip kısa link olarak paylaşılır
                   </span>
                 </button>
               )}
@@ -386,7 +434,7 @@ export default function SecretNoteTool() {
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                   <Link2 className="h-4 w-4" />
-                  <span>Şifreli Linkiniz Hazır ({shareUrl.length} karakter)</span>
+                  <span>Şifreli Linkiniz Hazır</span>
                 </span>
                 <button
                   type="button"
@@ -402,8 +450,11 @@ export default function SecretNoteTool() {
                 readOnly
                 value={shareUrl}
                 onClick={(e) => e.target.select()}
-                className="font-mono-tech w-full rounded-xl border border-emerald-500/25 bg-black/25 px-3 py-2 text-[11px] text-[var(--ink-primary)] focus:outline-none"
+                className="font-mono-tech w-full rounded-xl border border-emerald-500/25 bg-black/25 px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
               />
+              {linkModeInfo && (
+                <p className="text-[11px] text-emerald-200/80">{linkModeInfo}</p>
+              )}
             </div>
           )}
         </div>
@@ -413,13 +464,13 @@ export default function SecretNoteTool() {
         <div className="space-y-4">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-[var(--ink-primary)]">
-              Şifreli Link (veya #kora= sonrası kod)
+              Şifreli Link (veya ?id= / #kora= kodu)
             </label>
             <textarea
-              rows={3}
+              rows={2}
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="https://kora-araclar.vercel.app/sifreli-not#kora=..."
+              placeholder="https://kora-araclar.vercel.app/sifreli-not?id=..."
               className="font-mono-tech w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-3 text-xs text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none"
             />
           </div>
