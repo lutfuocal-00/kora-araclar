@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Moon, Sun, Palette, Menu, X, Download, Lightbulb } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Moon, Sun, Palette, Menu, X, Download, Lightbulb, ChevronDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export const TOOLS_LIST = [
@@ -107,6 +107,8 @@ export default function StudioHeader({
   onOpenSuggestions,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [showInstallHint, setShowInstallHint] = useState(false);
@@ -150,80 +152,165 @@ export default function StudioHeader({
 
   const handleSelect = (view) => {
     setMobileOpen(false);
+    setToolsMenuOpen(false);
     onSelectView(view);
   };
 
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onPointerDown = (e) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setToolsMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [toolsMenuOpen]);
+
+  const activeTool = tools.find((t) => t.id === activeView);
+
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-3 pt-3 sm:px-5 sm:pt-5">
-      {/* Outer Floating Liquid Glass Pill (BreatheCalm style) */}
+      {/* Outer Floating Liquid Glass Pill */}
       <nav
         aria-label="Ana araç çubuğu"
-        className={`pointer-events-auto mx-auto flex max-w-[1360px] items-center justify-between gap-3 rounded-full border px-3 py-2 backdrop-blur-xl transition-all duration-300 sm:px-3 sm:pl-5 ${
+        className={`pointer-events-auto mx-auto flex max-w-[1160px] items-center justify-between gap-2 rounded-full border px-2.5 py-2 backdrop-blur-xl transition-all duration-300 sm:gap-3 sm:px-3 sm:pl-4 ${
           theme === 'dark'
-            ? 'border-white/15 bg-[#11141C]/48 shadow-[0_12px_40px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.16)]'
-            : 'border-black/10 bg-white/58 shadow-[0_12px_36px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.85)]'
+            ? 'border-white/15 bg-[#11141C]/55 shadow-[0_12px_40px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.16)]'
+            : 'border-black/10 bg-white/65 shadow-[0_12px_36px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.85)]'
         }`}
       >
         {/* Left: Brand Mark */}
         <button
           type="button"
           onClick={() => handleSelect('drum')}
-          className="flex shrink-0 cursor-pointer items-center gap-2 text-left"
+          className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2 text-left"
         >
           <img
             src="/kora-logo.png"
             alt="Kora Araçlar"
-            className="h-8 w-8 shrink-0 object-contain drop-shadow-[0_0_10px_rgba(255,255,255,0.22)]"
+            className="h-7 w-7 shrink-0 object-contain drop-shadow-[0_0_10px_rgba(255,255,255,0.22)] sm:h-8 sm:w-8"
           />
-          <span className="text-sm font-semibold tracking-tight text-[var(--ink-primary)]">
+          <span className="truncate text-xs font-semibold tracking-tight text-[var(--ink-primary)] sm:text-sm">
             Kora Araçlar
           </span>
         </button>
 
-        {/* Center: Nested Inner Glass Pill Container */}
-        <div
-          className={`hide-scrollbar hidden items-center gap-0.5 overflow-x-auto rounded-full border p-1 lg:flex ${
-            theme === 'dark'
-              ? 'border-white/15 bg-white/[0.08]'
-              : 'border-black/10 bg-black/[0.05]'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => handleSelect('drum')}
-            className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              activeView === 'drum'
-                ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
-                : 'text-[var(--ink-primary)]/80 hover:bg-white/15 hover:text-[var(--ink-primary)]'
+        {/* Center: Compact Aesthetic Pill + Tools Popover */}
+        <div ref={toolsMenuRef} className="relative hidden lg:block">
+          <div
+            className={`flex items-center gap-1 rounded-full border p-1 ${
+              theme === 'dark'
+                ? 'border-white/15 bg-white/[0.08]'
+                : 'border-black/10 bg-black/[0.05]'
             }`}
           >
-            3D Vitrin
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelect('all')}
-            className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              activeView === 'all'
-                ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
-                : 'text-[var(--ink-primary)]/80 hover:bg-white/15 hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            Tümü ({tools.length})
-          </button>
-          {tools.map((tool) => (
             <button
-              key={tool.id}
               type="button"
-              onClick={() => handleSelect(tool.id)}
-              className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                activeView === tool.id
+              onClick={() => handleSelect('drum')}
+              className={`cursor-pointer whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+                activeView === 'drum'
                   ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
                   : 'text-[var(--ink-primary)]/80 hover:bg-white/15 hover:text-[var(--ink-primary)]'
               }`}
             >
-              {tool.short}
+              3D Vitrin
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => handleSelect('all')}
+              className={`cursor-pointer whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+                activeView === 'all'
+                  ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                  : 'text-[var(--ink-primary)]/80 hover:bg-white/15 hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              Tümü ({tools.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setToolsMenuOpen((o) => !o)}
+              aria-expanded={toolsMenuOpen}
+              className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+                activeTool
+                  ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                  : toolsMenuOpen
+                    ? 'bg-white/20 text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-primary)]/85 hover:bg-white/15 hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <span>{activeTool ? activeTool.short : 'Araçlar'}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                  toolsMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          </div>
+
+          <AnimatePresence>
+            {toolsMenuOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                transition={{ duration: 0.16 }}
+                className={`absolute top-full left-1/2 mt-3 w-[540px] -translate-x-1/2 rounded-3xl border p-3.5 backdrop-blur-2xl shadow-2xl ${
+                  theme === 'dark'
+                    ? 'border-white/15 bg-[#11141C]/92 text-white'
+                    : 'border-black/10 bg-white/92 text-[#121212]'
+                }`}
+              >
+                <div className="mb-2.5 flex items-center justify-between px-1.5">
+                  <span className="font-mono-tech text-[10px] tracking-[0.14em] text-[var(--ink-muted)] uppercase">
+                    Tüm Stüdyo Araçları ({tools.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelect('all')}
+                    className="cursor-pointer text-[11px] font-medium text-[var(--ink-primary)] underline underline-offset-4"
+                  >
+                    Hepsini Gör ↗
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {tools.map((tool) => {
+                    const isCurrent = activeView === tool.id;
+                    return (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => handleSelect(tool.id)}
+                        className={`flex cursor-pointer flex-col items-start rounded-2xl border px-3.5 py-2.5 text-left transition-colors ${
+                          isCurrent
+                            ? 'border-[var(--ink-primary)]/40 bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                            : theme === 'dark'
+                              ? 'border-white/8 bg-white/[0.04] hover:bg-white/[0.1]'
+                              : 'border-black/8 bg-black/[0.03] hover:bg-black/[0.07]'
+                        }`}
+                      >
+                        <span className="text-xs font-semibold">{tool.short}</span>
+                        <span
+                          className={`mt-0.5 text-[10px] ${
+                            isCurrent ? 'opacity-80' : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {tool.tag}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Right: Solid CTA Pill + Theme, Seal & Mobile Menu */}
@@ -233,14 +320,14 @@ export default function StudioHeader({
             onClick={onOpenSuggestions}
             aria-label="Sonraki Aracı Sen Seç"
             title="Sonraki Aracı Sen Seç / Öneri Kutusu"
-            className={`flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors sm:px-3.5 ${
+            className={`hidden h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors sm:flex ${
               theme === 'dark'
                 ? 'border-amber-400/30 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20'
                 : 'border-amber-600/25 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20'
             }`}
           >
             <Lightbulb className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">Öner</span>
+            <span>Öner</span>
           </button>
 
           <button
@@ -328,7 +415,7 @@ export default function StudioHeader({
             initial={{ opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.98 }}
-            className={`pointer-events-auto mx-auto mt-2.5 max-w-[1360px] rounded-3xl border p-4 backdrop-blur-xl lg:hidden ${
+            className={`pointer-events-auto mx-auto mt-2.5 max-h-[75dvh] max-w-[1160px] overflow-y-auto rounded-3xl border p-4 backdrop-blur-xl lg:hidden ${
               theme === 'dark'
                 ? 'border-white/15 bg-[#11141C]/85 text-white'
                 : 'border-black/10 bg-white/85 text-[#121212]'

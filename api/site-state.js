@@ -14,6 +14,8 @@ const TOOL_NAMES = {
   hashjwt: 'Hash & JWT',
   phishing: 'URL İnceleyici',
   exif: 'EXIF Silici',
+  stego: 'Steganografi',
+  pdf: 'PDF Aracı',
   qr: 'QR Kod',
   image: 'Görsel Sıkıştırıcı',
   color: 'Renk & Kontrast',

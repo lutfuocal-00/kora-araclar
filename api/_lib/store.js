@@ -17,6 +17,8 @@ export const VALID_TOOL_IDS = new Set([
   'hashjwt',
   'phishing',
   'exif',
+  'stego',
+  'pdf',
   'qr',
   'image',
   'color',

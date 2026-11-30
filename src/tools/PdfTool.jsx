@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   FileText,
   Upload,
@@ -13,7 +15,39 @@ import {
   ShieldCheck,
   AlertCircle,
   Check,
+  ZoomIn,
+  X,
 } from 'lucide-react';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+async function renderPdfThumbnails(bytes, onThumb) {
+  try {
+    const loadingTask = pdfjsLib.getDocument({ data: bytes.slice() });
+    const pdf = await loadingTask.promise;
+    const limit = Math.min(pdf.numPages, 60);
+
+    for (let pageNum = 1; pageNum <= limit; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(0.45, 220 / Math.max(baseViewport.width, 1));
+      const viewport = page.getViewport({ scale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      onThumb(pageNum, dataUrl);
+    }
+  } catch {
+    // Fallback gracefully to numbered cards if thumbnail rendering fails
+  }
+}
 
 function formatBytes(bytes) {
   if (!bytes) return '0 KB';
@@ -67,6 +101,8 @@ export default function PdfTool() {
 
   // Single PDF state (pages & split)
   const [singlePdf, setSinglePdf] = useState(null); // { name, size, pageCount, bytes }
+  const [thumbs, setThumbs] = useState({}); // { [pageNum]: dataUrl }
+  const [previewPage, setPreviewPage] = useState(null); // { pageNum, src }
   const [removedPages, setRemovedPages] = useState(new Set()); // 1-based page numbers to remove
   const [rangeText, setRangeText] = useState('1-2');
   const [splitChunkSize, setSplitChunkSize] = useState(1);
@@ -165,8 +201,14 @@ export default function PdfTool() {
         pageCount: count,
         bytes,
       });
+      setThumbs({});
+      setPreviewPage(null);
       setRemovedPages(new Set());
       setRangeText(count >= 2 ? `1-${Math.min(2, count)}` : '1');
+
+      renderPdfThumbnails(bytes, (pageNum, dataUrl) => {
+        setThumbs((prev) => ({ ...prev, [pageNum]: dataUrl }));
+      });
     } catch {
       setError('PDF açılamadı (şifreli veya bozuk olabilir).');
     } finally {
@@ -517,25 +559,76 @@ export default function PdfTool() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {Array.from({ length: singlePdf.pageCount }, (_, i) => i + 1).map((pageNum) => {
                   const marked = removedPages.has(pageNum);
+                  const thumb = thumbs[pageNum];
                   return (
-                    <button
+                    <div
                       key={pageNum}
-                      type="button"
-                      onClick={() => toggleRemovePage(pageNum)}
-                      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border py-3 text-xs font-medium transition-all ${
+                      className={`group relative flex flex-col overflow-hidden rounded-2xl border transition-all ${
                         marked
-                          ? 'border-rose-500/60 bg-rose-500/15 text-rose-300 line-through'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 text-[var(--ink-primary)] hover:border-[var(--ink-primary)]/40'
+                          ? 'border-rose-500/60 bg-rose-500/12'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 hover:border-[var(--ink-primary)]/40'
                       }`}
                     >
-                      <span className="font-mono-tech">{pageNum}</span>
-                      <span className="mt-0.5 text-[10px] opacity-70">
-                        {marked ? 'Silinecek' : 'Kalacak'}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleRemovePage(pageNum)}
+                        className="flex flex-1 cursor-pointer flex-col text-left"
+                      >
+                        <div className="relative flex aspect-[3/4] w-full items-center justify-center overflow-hidden bg-white/95">
+                          {thumb ? (
+                            <img
+                              src={thumb}
+                              alt={`Sayfa ${pageNum}`}
+                              className={`h-full w-full object-contain transition-opacity ${
+                                marked ? 'opacity-35 grayscale' : 'opacity-100'
+                              }`}
+                            />
+                          ) : (
+                            <span className="font-mono-tech text-xs text-neutral-400">
+                              {pageNum <= 60 ? 'Yükleniyor...' : `Sayfa ${pageNum}`}
+                            </span>
+                          )}
+                          {marked && (
+                            <span className="absolute inset-0 flex items-center justify-center bg-rose-950/35 text-xs font-semibold text-rose-200">
+                              SİLİNECEK
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between px-2.5 py-2 text-xs">
+                          <span
+                            className={`font-mono-tech font-semibold ${
+                              marked ? 'text-rose-300 line-through' : 'text-[var(--ink-primary)]'
+                            }`}
+                          >
+                            Sayfa {pageNum}
+                          </span>
+                          <span
+                            className={`text-[10px] ${
+                              marked ? 'text-rose-300' : 'text-emerald-400'
+                            }`}
+                          >
+                            {marked ? 'Sil' : 'Kalır'}
+                          </span>
+                        </div>
+                      </button>
+
+                      {thumb && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewPage({ pageNum, src: thumb });
+                          }}
+                          aria-label={`Sayfa ${pageNum} büyüt`}
+                          className="absolute top-2 right-2 cursor-pointer rounded-lg bg-black/65 p-1.5 text-white opacity-85 backdrop-blur-sm transition-opacity hover:opacity-100"
+                        >
+                          <ZoomIn className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -642,6 +735,37 @@ export default function PdfTool() {
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {previewPage && (
+        <div
+          onClick={() => setPreviewPage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-h-[88vh] w-full max-w-lg overflow-hidden rounded-2xl border border-white/15 bg-[#11141C] p-3 shadow-2xl"
+          >
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="font-mono-tech text-xs text-white/80">
+                Sayfa {previewPage.pageNum} Önizleme
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewPage(null)}
+                aria-label="Önizlemeyi kapat"
+                className="cursor-pointer rounded-full p-1 text-white/70 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={previewPage.src}
+              alt={`Sayfa ${previewPage.pageNum}`}
+              className="max-h-[76vh] w-full rounded-xl bg-white object-contain"
+            />
+          </div>
         </div>
       )}
     </div>

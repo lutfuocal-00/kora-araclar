@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { ArrowLeft, Bug, Megaphone, Wrench, X } from 'lucide-react';
 import AtmosBackground from './components/AtmosBackground';
@@ -86,6 +86,20 @@ export default function App() {
   });
   const [activeView, setActiveView] = useState(resolveViewFromLocation); // 'drum' | 'all' | 'admin' | toolId
   const [drumIndex, setDrumIndex] = useState(0);
+  const initialTrackedRef = useRef(false);
+
+  useEffect(() => {
+    if (initialTrackedRef.current) return;
+    initialTrackedRef.current = true;
+    const initialView = resolveViewFromLocation();
+    if (TOOL_COMPONENTS[initialView]) {
+      fetch('/api/site-state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toolId: initialView }),
+      }).catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     fetch('/api/site-state')
