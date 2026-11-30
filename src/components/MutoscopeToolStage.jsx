@@ -12,6 +12,10 @@ import {
   Gauge,
   FileText,
   FileLock2,
+  KeyRound,
+  Coins,
+  StickyNote,
+  Shield,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 
@@ -22,6 +26,10 @@ const TOOL_ICONS = {
   exif: EyeOff,
   stego: FileLock2,
   pdf: FileText,
+  secretnote: StickyNote,
+  password: KeyRound,
+  vault: Shield,
+  currency: Coins,
   qr: QrCode,
   image: ImageDown,
   color: Palette,

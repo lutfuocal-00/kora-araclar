@@ -20,6 +20,10 @@ import ColorTool from './tools/ColorTool';
 import SpeedTestTool from './tools/SpeedTestTool';
 import PdfTool from './tools/PdfTool';
 import SteganographyTool from './tools/SteganographyTool';
+import SecretNoteTool from './tools/SecretNoteTool';
+import PasswordBreachTool from './tools/PasswordBreachTool';
+import FileVaultTool from './tools/FileVaultTool';
+import CurrencyGoldTool from './tools/CurrencyGoldTool';
 
 const DEFAULT_THEME = THEME_PRESETS[0];
 const THEME_STORAGE_KEY = 'kora-araclar-theme-v1';
@@ -67,6 +71,10 @@ const TOOL_COMPONENTS = {
   exif: ExifPrivacyTool,
   stego: SteganographyTool,
   pdf: PdfTool,
+  secretnote: SecretNoteTool,
+  password: PasswordBreachTool,
+  vault: FileVaultTool,
+  currency: CurrencyGoldTool,
   qr: QrTool,
   image: ImageTool,
   color: ColorTool,
