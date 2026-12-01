@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kora-araclar-v7';
+const CACHE_NAME = 'kora-araclar-v8';
 const PRECACHE_URLS = [
   '/',
   '/araclar',
