@@ -1,0 +1,28 @@
+# Kora Araçlar
+
+> Reklamsız, ücretsiz, kayıt gerektirmeyen ve tamamen tarayıcı içinde çalışan Türkçe siber güvenlik ve günlük web araçları stüdyosu. Android ve iOS cihazlara PWA olarak kurulabilir.
+
+Ana Sayfa: https://kora-araclar.vercel.app/
+Tüm Araçlar: https://kora-araclar.vercel.app/araclar
+
+## Temel Özellikler
+- Dosyalar sunucuya yüklenmez; işlemler cihazda (tarayıcı içinde) yapılır.
+- Reklamsız, ücretsiz ve kayıt gerektirmez.
+- Android (Chrome → Uygulamayı Yükle) ve iOS (Safari → Paylaş → Ana Ekrana Ekle) desteği.
+- Topluluk yol haritası ("Sonraki Aracı Sen Seç") ile kullanıcı önerilerine göre sürekli gelişir.
+
+## Araçlar (14 Araç)
+- [Siber Şef (CyberChef)](https://kora-araclar.vercel.app/siber-sef): Base32, Base64, Hex, XOR, ROT13, URL ve IP/URL ayıklama adımlarını zincirleyerek veri çözümleme.
+- [Hash & JWT Çözümleyici](https://kora-araclar.vercel.app/hash-jwt): Web Crypto ile SHA-256/512 özet üretme ve JWT başlık/veri içeriğini düzenleme.
+- [Şüpheli URL / Phishing İnceleyici](https://kora-araclar.vercel.app/url-inceleme): Punycode, "@" tuzağı, canlı DNS/RDAP domain yaşı ve gizli yönlendirmeleri analiz etme.
+- [Görsel EXIF & Gizli Veri Silici](https://kora-araclar.vercel.app/exif-silici): Fotoğraflardaki gizli GPS konumu, cihaz ve EXIF bilgilerini okuyup temizleme.
+- [Görsel İçi Gizli Mesaj (Steganografi)](https://kora-araclar.vercel.app/steganografi): PNG görsellerinin piksellerine şifreli gizli metin gömme ve okuma.
+- [PDF Birleştir / Böl / Sayfa Sil](https://kora-araclar.vercel.app/pdf-araci): PDF dosyalarını sunucuya yüklemeden cihazda birleştirme, bölme veya istemediğiniz sayfaları silme.
+- [Link İçi Şifreli Not](https://kora-araclar.vercel.app/sifreli-not): Not ve fotoğrafı tarayıcıda AES-256 ile şifreleyip sunucusuz paylaşılabilir link üretme.
+- [Parola Üretici & Sızıntı Kontrolü](https://kora-araclar.vercel.app/parola-araci): Güçlü parola üretme, kırılma süresi ölçümü ve k-Anonymity / HIBP ile sızıntı kontrolü.
+- [AES-256 Dosya Şifreleme Kasası](https://kora-araclar.vercel.app/dosya-kasasi): PDF, ZIP veya fotoğrafları paylaşmadan önce cihazda parola ile kilitleme ve çözme.
+- [Canlı Döviz, Altın & Hesaplayıcı](https://kora-araclar.vercel.app/doviz-altin): Dolar, Euro, Gram, Çeyrek ve Tam Altın kurlarını canlı takip edip çoklu sepet hesaplama.
+- [QR Kod Üretici](https://kora-araclar.vercel.app/qr-kod): Bağlantı, metin veya Wi-Fi için özelleştirilebilir yüksek çözünürlüklü PNG/SVG QR kod oluşturma.
+- [Görsel Sıkıştırıcı](https://kora-araclar.vercel.app/gorsel-sikistirici): Görselleri kaliteden ödün vermeden tarayıcıda sıkıştırma ve yeniden boyutlandırma.
+- [Renk & Kontrast](https://kora-araclar.vercel.app/renk-paleti): Otomatik renk paleti üretme ve WCAG AA/AAA erişilebilirlik kontrastını ölçme.
+- [İnternet Hız Testi](https://kora-araclar.vercel.app/hiz-testi): Ping, jitter, indirme ve yükleme hızını tek ekranda reklamsız ölçme.
