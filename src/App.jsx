@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { MotionConfig, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { ArrowLeft, Bug, Megaphone, Wrench, X } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import AtmosBackground from './components/AtmosBackground';
