@@ -43,12 +43,18 @@ export default function AtmosBackground({ themeConfig }) {
 
   const targetRgbRef = useRef(hexToRgb(horizonColor));
   const currentRgbRef = useRef({ ...hexToRgb(horizonColor) });
+  const surgeRef = useRef(0);
+  const prevHorizonRef = useRef(horizonColor);
   const bgColorRef = useRef(bgColor);
   const glowRef = useRef(glowIntensity);
   const isLightRef = useRef(isLight);
 
   useEffect(() => {
     targetRgbRef.current = hexToRgb(horizonColor);
+    if (prevHorizonRef.current !== horizonColor) {
+      prevHorizonRef.current = horizonColor;
+      surgeRef.current = 1.0;
+    }
   }, [horizonColor]);
 
   useEffect(() => {
@@ -176,14 +182,23 @@ export default function AtmosBackground({ themeConfig }) {
       // Smoothly interpolate current RGB toward target card color (Cineflow-style)
       const cur = currentRgbRef.current;
       const tgt = targetRgbRef.current;
-      cur.r += (tgt.r - cur.r) * 0.085;
-      cur.g += (tgt.g - cur.g) * 0.085;
-      cur.b += (tgt.b - cur.b) * 0.085;
+      cur.r += (tgt.r - cur.r) * 0.09;
+      cur.g += (tgt.g - cur.g) * 0.09;
+      cur.b += (tgt.b - cur.b) * 0.09;
+
+      // Decay transition glow surge smoothly (~400ms cinematic pulse)
+      if (surgeRef.current > 0.004) {
+        surgeRef.current *= 0.92;
+      } else {
+        surgeRef.current = 0;
+      }
+      const surge = surgeRef.current;
+
       const rr = Math.round(cur.r);
       const gg = Math.round(cur.g);
       const bb = Math.round(cur.b);
       const lightMode = isLightRef.current;
-      const intensity = glowRef.current / 100;
+      const intensity = Math.min(1, glowRef.current / 100 + surge * 0.24);
       const baseBg = bgColorRef.current;
       const particleColor = lightMode
         ? '18, 18, 18'
@@ -191,13 +206,15 @@ export default function AtmosBackground({ themeConfig }) {
 
       if (horizonLayerRef.current) {
         horizonLayerRef.current.style.opacity = String(intensity);
-        horizonLayerRef.current.style.background = `linear-gradient(180deg, rgba(${rr}, ${gg}, ${bb}, 0) 0%, rgba(${rr}, ${gg}, ${bb}, 0.30) 28%, rgba(${rr}, ${gg}, ${bb}, 0.64) 52%, rgba(${Math.min(255, rr + 45)}, ${Math.min(255, gg + 45)}, ${Math.min(255, bb + 45)}, 0.88) 76%, rgba(${Math.min(255, rr + 90)}, ${Math.min(255, gg + 90)}, ${Math.min(255, bb + 90)}, 1) 100%)`;
+        horizonLayerRef.current.style.background = `linear-gradient(180deg, rgba(${rr}, ${gg}, ${bb}, 0) 0%, rgba(${rr}, ${gg}, ${bb}, ${(0.30 + surge * 0.12).toFixed(3)}) 28%, rgba(${rr}, ${gg}, ${bb}, ${(0.64 + surge * 0.14).toFixed(3)}) 52%, rgba(${Math.min(255, rr + 45)}, ${Math.min(255, gg + 45)}, ${Math.min(255, bb + 45)}, 0.88) 76%, rgba(${Math.min(255, rr + 90)}, ${Math.min(255, gg + 90)}, ${Math.min(255, bb + 90)}, 1) 100%)`;
       }
       if (ambientLayerRef.current) {
-        ambientLayerRef.current.style.background = `linear-gradient(180deg, ${baseBg} 36%, rgba(${rr}, ${gg}, ${bb}, 0.24) 100%)`;
+        ambientLayerRef.current.style.background = `linear-gradient(180deg, ${baseBg} 36%, rgba(${rr}, ${gg}, ${bb}, ${(0.24 + surge * 0.16).toFixed(3)}) 100%)`;
       }
       if (bloomLayerRef.current) {
-        bloomLayerRef.current.style.background = `radial-gradient(circle at 50% 48%, rgba(${rr}, ${gg}, ${bb}, ${lightMode ? 0.14 : 0.22}) 0%, transparent 64%)`;
+        const bloomAlpha = (lightMode ? 0.14 + surge * 0.14 : 0.22 + surge * 0.24).toFixed(3);
+        const bloomSize = Math.round(64 + surge * 14);
+        bloomLayerRef.current.style.background = `radial-gradient(circle at 50% 48%, rgba(${rr}, ${gg}, ${bb}, ${bloomAlpha}) 0%, transparent ${bloomSize}%)`;
       }
 
       angle += 0.0028;
