@@ -156,6 +156,8 @@ export default function StudioHeader({
   onOpenSeal,
   onOpenSuggestions,
   onOpenSearch,
+  specialBadge = '',
+  specialAccent = null,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
@@ -252,6 +254,22 @@ export default function StudioHeader({
           <span className="truncate text-xs font-semibold tracking-tight text-[var(--ink-primary)] sm:text-sm">
             Kora Araçlar
           </span>
+          {specialBadge && (
+            <span
+              style={
+                specialAccent
+                  ? {
+                      borderColor: `${specialAccent}66`,
+                      backgroundColor: `${specialAccent}22`,
+                      color: specialAccent,
+                    }
+                  : undefined
+              }
+              className="hidden rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-tight sm:inline-block"
+            >
+              {specialBadge}
+            </span>
+          )}
         </button>
 
         {/* Center: Compact Aesthetic Pill + Tools Popover */}

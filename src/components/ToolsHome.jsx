@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   QrCode,
@@ -48,6 +48,21 @@ export default function ToolsHome({
 }) {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('all'); // 'all' | 'security' | 'daily' | 'other'
+  const lastLoggedQueryRef = useRef('');
+
+  useEffect(() => {
+    const q = query.trim().toLocaleLowerCase('tr-TR');
+    if (q.length < 2 || q === lastLoggedQueryRef.current) return undefined;
+    const t = setTimeout(() => {
+      lastLoggedQueryRef.current = q;
+      fetch('/api/site-state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'search', query: q }),
+      }).catch(() => {});
+    }, 900);
+    return () => clearTimeout(t);
+  }, [query]);
 
   const recentTools = recentToolIds
     .map((id) => tools.find((t) => t.id === id))

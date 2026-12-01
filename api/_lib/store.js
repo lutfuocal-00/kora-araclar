@@ -11,6 +11,8 @@ const DAILY_VISITS_KEY = 'kora:visits:daily:v1';
 const DAILY_UNIQUE_PREFIX = 'kora:visitors:unique:';
 const GEO_DAILY_PREFIX = 'kora:geo:daily:';
 const DEVICE_STATS_KEY = 'kora:device:stats:v1';
+const ACTIVE_VISITORS_KEY = 'kora:visitors:active:v1';
+const SEARCH_QUERIES_KEY = 'kora:search:queries:v1';
 const AUDIT_LOG_KEY = 'kora:admin:audit:v1';
 const FEEDBACK_KEY = 'kora:feedback:v1';
 const PUSH_SUBS_KEY = 'kora:admin:push-subs:v1';
@@ -40,6 +42,11 @@ const DEFAULT_SITE_CONFIG = {
     tone: 'info', // 'info' | 'amber' | 'emerald'
     autoHideSeconds: 8,
     expiresAt: null,
+  },
+  specialTheme: {
+    enabled: false,
+    label: '',
+    accentColor: '#F59E0B',
   },
   toolControls: {},
   adminNotifications: {
@@ -112,6 +119,8 @@ function getMemoryStore() {
       dailyUnique: {},
       geoDaily: {},
       deviceStats: { mobile: 0, desktop: 0, pwa: 0, browser: 0 },
+      activeVisitors: {},
+      searchQueries: {},
       auditLogs: [],
       feedback: [],
       pushSubs: [],
@@ -250,6 +259,7 @@ export async function getSiteConfig() {
     if (raw && typeof raw === 'object') {
       return {
         announcement: { ...DEFAULT_SITE_CONFIG.announcement, ...(raw.announcement || {}) },
+        specialTheme: { ...DEFAULT_SITE_CONFIG.specialTheme, ...(raw.specialTheme || {}) },
         toolControls: raw.toolControls && typeof raw.toolControls === 'object' ? raw.toolControls : {},
         adminNotifications: {
           ...DEFAULT_SITE_CONFIG.adminNotifications,
@@ -259,6 +269,7 @@ export async function getSiteConfig() {
     }
     return {
       announcement: { ...DEFAULT_SITE_CONFIG.announcement },
+      specialTheme: { ...DEFAULT_SITE_CONFIG.specialTheme },
       toolControls: {},
       adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
     };
@@ -289,6 +300,16 @@ export async function saveSiteConfig(config) {
           : Number(config?.announcement?.expiresAt) > 0
             ? Number(config.announcement.expiresAt)
             : (prev.announcement.expiresAt ?? null),
+    },
+    specialTheme: {
+      enabled: Boolean(config?.specialTheme?.enabled ?? prev.specialTheme?.enabled),
+      label:
+        typeof config?.specialTheme?.label === 'string'
+          ? config.specialTheme.label.trim().slice(0, 48)
+          : (prev.specialTheme?.label || ''),
+      accentColor: /^#[0-9a-fA-F]{6}$/.test(String(config?.specialTheme?.accentColor || ''))
+        ? config.specialTheme.accentColor
+        : (prev.specialTheme?.accentColor || '#F59E0B'),
     },
     toolControls:
       config?.toolControls && typeof config.toolControls === 'object'
@@ -409,10 +430,11 @@ export async function getVisitorStats(days = 7) {
       .slice(0, 8);
 
   if (redis) {
-    const [visitsRaw, geoTodayRaw, deviceRaw, ...uniqueCounts] = await Promise.all([
+    const [visitsRaw, geoTodayRaw, deviceRaw, activeNow, ...uniqueCounts] = await Promise.all([
       redis.hgetall(DAILY_VISITS_KEY),
       redis.hgetall(`${GEO_DAILY_PREFIX}${todayDate}`),
       redis.hgetall(DEVICE_STATS_KEY),
+      getActiveVisitorCount(),
       ...dateKeys.map((d) => redis.scard(`${DAILY_UNIQUE_PREFIX}${d}`)),
     ]);
     const dailyHistory = dateKeys.map((d, idx) => ({
@@ -428,6 +450,7 @@ export async function getVisitorStats(days = 7) {
       todayVisits: today.visits,
       yesterdayUnique: yesterday.unique,
       yesterdayVisits: yesterday.visits,
+      activeNow,
       dailyHistory,
       topGeoToday: sortGeo(geoTodayRaw),
       deviceStats: {
@@ -447,12 +470,14 @@ export async function getVisitorStats(days = 7) {
   }));
   const today = dailyHistory[dailyHistory.length - 1];
   const yesterday = dailyHistory[dailyHistory.length - 2] || today;
+  const activeNow = await getActiveVisitorCount();
   return {
     todayDate,
     todayUnique: today.unique,
     todayVisits: today.visits,
     yesterdayUnique: yesterday.unique,
     yesterdayVisits: yesterday.visits,
+    activeNow,
     dailyHistory,
     topGeoToday: sortGeo(mem.geoDaily[todayDate]),
     deviceStats: {
@@ -462,6 +487,67 @@ export async function getVisitorStats(days = 7) {
       browser: Number(mem.deviceStats?.browser) || 0,
     },
   };
+}
+
+export async function recordActiveVisitor(ipHash) {
+  if (!ipHash) return;
+  const now = Date.now();
+  const cutoff = now - 5 * 60 * 1000;
+  const redis = getRedisClient();
+  if (redis) {
+    await Promise.all([
+      redis.zadd(ACTIVE_VISITORS_KEY, { score: now, member: ipHash }),
+      redis.zremrangebyscore(ACTIVE_VISITORS_KEY, 0, cutoff),
+    ]);
+    return;
+  }
+  const mem = getMemoryStore();
+  mem.activeVisitors[ipHash] = now;
+  for (const [k, ts] of Object.entries(mem.activeVisitors)) {
+    if (ts < cutoff) delete mem.activeVisitors[k];
+  }
+}
+
+export async function getActiveVisitorCount() {
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.zremrangebyscore(ACTIVE_VISITORS_KEY, 0, cutoff);
+    return Number(await redis.zcard(ACTIVE_VISITORS_KEY)) || 0;
+  }
+  const mem = getMemoryStore();
+  let count = 0;
+  for (const [k, ts] of Object.entries(mem.activeVisitors)) {
+    if (ts >= cutoff) count += 1;
+    else delete mem.activeVisitors[k];
+  }
+  return count;
+}
+
+export async function recordSearchQuery(rawQuery) {
+  const q = String(rawQuery || '')
+    .trim()
+    .toLocaleLowerCase('tr-TR')
+    .replace(/\s+/g, ' ')
+    .slice(0, 48);
+  if (q.length < 2) return;
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.hincrby(SEARCH_QUERIES_KEY, q, 1);
+    return;
+  }
+  const mem = getMemoryStore();
+  mem.searchQueries[q] = (Number(mem.searchQueries[q]) || 0) + 1;
+}
+
+export async function getTopSearchQueries(limit = 12) {
+  const redis = getRedisClient();
+  const raw = redis ? await redis.hgetall(SEARCH_QUERIES_KEY) : getMemoryStore().searchQueries;
+  return Object.entries(raw || {})
+    .map(([query, count]) => ({ query, count: Number(count) || 0 }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
 }
 
 export async function getAuditLogs() {

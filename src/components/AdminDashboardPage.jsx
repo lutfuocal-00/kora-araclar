@@ -118,6 +118,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
   const [feedbackItems, setFeedbackItems] = useState([]);
   const [stats, setStats] = useState({});
   const [visitorStats, setVisitorStats] = useState(null);
+  const [searchQueries, setSearchQueries] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [storageMode, setStorageMode] = useState('');
 
@@ -127,6 +128,11 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
     tone: 'info',
     autoHideSeconds: 8,
     expiresAt: null,
+  });
+  const [specialTheme, setSpecialTheme] = useState({
+    enabled: false,
+    label: '',
+    accentColor: '#F59E0B',
   });
   const [toolControls, setToolControls] = useState({});
   const [adminNotifications, setAdminNotifications] = useState({
@@ -212,6 +218,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
       setFeedbackItems(Array.isArray(data.feedbackItems) ? data.feedbackItems : []);
       setStats(data.stats && typeof data.stats === 'object' ? data.stats : {});
       setVisitorStats(data.visitorStats && typeof data.visitorStats === 'object' ? data.visitorStats : null);
+      setSearchQueries(Array.isArray(data.searchQueries) ? data.searchQueries : []);
       setAuditLogs(Array.isArray(data.auditLogs) ? data.auditLogs : []);
       setStorageMode(data.storageMode || '');
       if (data.config) {
@@ -221,6 +228,11 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
           tone: data.config.announcement?.tone || 'info',
           autoHideSeconds: Number(data.config.announcement?.autoHideSeconds ?? 8),
           expiresAt: data.config.announcement?.expiresAt ?? null,
+        });
+        setSpecialTheme({
+          enabled: Boolean(data.config.specialTheme?.enabled),
+          label: data.config.specialTheme?.label || '',
+          accentColor: data.config.specialTheme?.accentColor || '#F59E0B',
         });
         setToolControls(data.config.toolControls || {});
         if (data.config.adminNotifications) {
@@ -830,6 +842,23 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
           {/* TAB 1: OVERVIEW & STATS */}
           {tab === 'overview' && (
             <div className="space-y-6">
+              {visitorStats && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-2.5 text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <span className="relative flex h-2.5 w-2.5">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                    </span>
+                    <span className="font-semibold text-emerald-200">
+                      Şu an sitede aktif: {visitorStats.activeNow ?? 0} kişi
+                    </span>
+                    <span className="text-[11px] text-emerald-200/75">(Son 5 dakika)</span>
+                  </div>
+                  <span className="text-[11px] text-[var(--ink-muted)]">
+                    Bugün tekil: {visitorStats.todayUnique ?? 0} · Toplam giriş: {visitorStats.todayVisits ?? 0}
+                  </span>
+                </div>
+              )}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                 {[
                   {
@@ -914,6 +943,33 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                   </div>
                 </div>
               )}
+
+              {/* Site Search Queries */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <h2 className="text-sm font-semibold">En Çok Aranan Kelimeler</h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                  Ziyaretçilerin site içi arama kutusuna yazdığı kelimeler
+                </p>
+                {searchQueries.length > 0 ? (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {searchQueries.map((sq) => (
+                      <div
+                        key={sq.query}
+                        className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/55 px-3.5 py-1.5 text-xs"
+                      >
+                        <span className="font-medium text-[var(--ink-primary)]">{sq.query}</span>
+                        <span className="rounded-full bg-sky-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                          {sq.count}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-xs text-[var(--ink-muted)]">
+                    Henüz site içi arama kaydı yok.
+                  </p>
+                )}
+              </div>
 
               {/* Geo & Device Breakdown */}
               {visitorStats && (
@@ -1022,6 +1078,33 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                   </div>
                 </div>
               )}
+
+              {/* Site Search Queries */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <h2 className="text-sm font-semibold">En Çok Aranan Kelimeler</h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                  Ziyaretçilerin site içi arama kutusuna yazdığı kelimeler
+                </p>
+                {searchQueries.length > 0 ? (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {searchQueries.map((sq) => (
+                      <div
+                        key={sq.query}
+                        className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/55 px-3.5 py-1.5 text-xs"
+                      >
+                        <span className="font-medium text-[var(--ink-primary)]">{sq.query}</span>
+                        <span className="rounded-full bg-sky-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                          {sq.count}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-xs text-[var(--ink-muted)]">
+                    Henüz site içi arama kaydı yok.
+                  </p>
+                )}
+              </div>
 
               <div className="grid gap-6 lg:grid-cols-12">
                 {/* Tool Usage Bars */}
@@ -1618,7 +1701,13 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     disabled={busy}
                     onClick={() =>
                       postAdmin(
-                        { action: 'update_config', announcement, toolControls, adminNotifications },
+                        {
+                          action: 'update_config',
+                          announcement,
+                          specialTheme,
+                          toolControls,
+                          adminNotifications,
+                        },
                         'Bildirim tercihleri kaydedildi.'
                       )
                     }
@@ -1743,6 +1832,55 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                 </div>
               </div>
 
+              {/* Special Day / Global Theme Override */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold">Özel Gün / Genel Tema &amp; Rozet</h2>
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      Aktif edildiğinde tüm ziyaretçilerde site vurgu rengi değişir ve logo yanında özel rozet görünür.
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={specialTheme.enabled}
+                      onChange={(e) =>
+                        setSpecialTheme((s) => ({ ...s, enabled: e.target.checked }))
+                      }
+                      className="h-4 w-4 accent-amber-500"
+                    />
+                    Özel Tema Aktif
+                  </label>
+                </div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-12">
+                  <input
+                    type="text"
+                    maxLength={48}
+                    value={specialTheme.label}
+                    onChange={(e) => setSpecialTheme((s) => ({ ...s, label: e.target.value }))}
+                    placeholder="Rozet metni (ör. Yeni Sürüm, 29 Ekim, Bayram)"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-3.5 py-2.5 text-xs sm:col-span-8 focus:outline-none"
+                  />
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/80 px-3.5 py-2 sm:col-span-4">
+                    <span className="text-xs text-[var(--ink-muted)]">Vurgu Rengi</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] uppercase text-[var(--ink-muted)]">
+                        {specialTheme.accentColor}
+                      </span>
+                      <input
+                        type="color"
+                        value={specialTheme.accentColor}
+                        onChange={(e) =>
+                          setSpecialTheme((s) => ({ ...s, accentColor: e.target.value }))
+                        }
+                        className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Tool Visibility & Badges */}
               <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
                 <h2 className="text-sm font-semibold">Araç Görünürlüğü, Bakım Modu & Rozetler</h2>
@@ -1793,7 +1931,13 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     disabled={busy}
                     onClick={() =>
                       postAdmin(
-                        { action: 'update_config', announcement, toolControls, adminNotifications },
+                        {
+                          action: 'update_config',
+                          announcement,
+                          specialTheme,
+                          toolControls,
+                          adminNotifications,
+                        },
                         'Duyuru ve araç ayarları canlıya kaydedildi.'
                       )
                     }

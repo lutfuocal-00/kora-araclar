@@ -10,7 +10,23 @@ export default function CommandPaletteModal({
   onSelectView,
 }) {
   const inputRef = useRef(null);
+  const lastLoggedRef = useRef('');
   const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const q = query.trim().toLocaleLowerCase('tr-TR');
+    if (q.length < 2 || q === lastLoggedRef.current) return undefined;
+    const t = setTimeout(() => {
+      lastLoggedRef.current = q;
+      fetch('/api/site-state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'search', query: q }),
+      }).catch(() => {});
+    }, 900);
+    return () => clearTimeout(t);
+  }, [open, query]);
 
   useEffect(() => {
     if (!open) return;

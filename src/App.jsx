@@ -122,6 +122,7 @@ export default function App() {
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [siteConfig, setSiteConfig] = useState({
     announcement: { enabled: false, text: '', tone: 'info' },
+    specialTheme: { enabled: false, label: '', accentColor: '#F59E0B' },
     toolControls: {},
   });
   const [activeView, setActiveView] = useState(resolveViewFromLocation); // 'drum' | 'all' | 'admin' | toolId
@@ -189,6 +190,21 @@ export default function App() {
         }),
       }).catch(() => {});
     }
+  }, []);
+
+  useEffect(() => {
+    const initialView = resolveViewFromLocation();
+    if (initialView === 'admin') return undefined;
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetch('/api/site-state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'heartbeat' }),
+        }).catch(() => {});
+      }
+    }, 120_000);
+    return () => clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -339,11 +355,18 @@ export default function App() {
 
   const currentMeta = visibleTools.find((t) => t.id === activeView);
   const useDynamicAccent = themeConfig.dynamicAccent !== false;
-  const activeStageAccent = useDynamicAccent
-    ? activeView === 'drum'
-      ? drumTools[drumIndex]?.accent
-      : currentMeta?.accent || null
-    : null;
+  const specialTheme = siteConfig.specialTheme;
+  const specialAccent =
+    specialTheme?.enabled && /^#[0-9a-fA-F]{6}$/.test(specialTheme.accentColor || '')
+      ? specialTheme.accentColor
+      : null;
+  const activeStageAccent =
+    specialAccent ||
+    (useDynamicAccent
+      ? activeView === 'drum'
+        ? drumTools[drumIndex]?.accent
+        : currentMeta?.accent || null
+      : null);
   const effectiveThemeConfig = useMemo(
     () =>
       activeStageAccent
@@ -443,6 +466,8 @@ export default function App() {
             onOpenSeal={() => setSealOpen(true)}
             onOpenSuggestions={() => setSuggestionsOpen(true)}
             onOpenSearch={() => setSearchOpen(true)}
+            specialBadge={specialTheme?.enabled ? specialTheme.label : ''}
+            specialAccent={specialAccent}
           />
         )}
 

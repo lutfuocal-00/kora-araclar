@@ -9,6 +9,7 @@ import {
   getFeedbackItems,
   getSiteConfig,
   getToolStats,
+  getTopSearchQueries,
   getVisitorStats,
   hashIp,
   readJsonBody,
@@ -110,15 +111,23 @@ export default async function handler(req, res) {
           url: '/admin.html',
         });
       }
-      const [{ items, storageMode }, config, stats, visitorStats, auditLogs, feedbackItems] =
-        await Promise.all([
-          getAllSuggestions(),
-          getSiteConfig(),
-          getToolStats(),
-          getVisitorStats(7),
-          getAuditLogs(),
-          getFeedbackItems(),
-        ]);
+      const [
+        { items, storageMode },
+        config,
+        stats,
+        visitorStats,
+        searchQueries,
+        auditLogs,
+        feedbackItems,
+      ] = await Promise.all([
+        getAllSuggestions(),
+        getSiteConfig(),
+        getToolStats(),
+        getVisitorStats(7),
+        getTopSearchQueries(12),
+        getAuditLogs(),
+        getFeedbackItems(),
+      ]);
 
       const sorted = [...items].sort((a, b) => {
         if (a.approved !== b.approved) return a.approved ? 1 : -1;
@@ -132,6 +141,7 @@ export default async function handler(req, res) {
         config,
         stats,
         visitorStats,
+        searchQueries,
         auditLogs,
         feedbackItems,
       });
@@ -148,6 +158,7 @@ export default async function handler(req, res) {
       if (action === 'update_config') {
         const saved = await saveSiteConfig({
           announcement: body.announcement,
+          specialTheme: body.specialTheme,
           toolControls: body.toolControls,
           adminNotifications: body.adminNotifications,
         });
