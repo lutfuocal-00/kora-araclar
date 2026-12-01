@@ -171,12 +171,20 @@ export default function App() {
     }
 
     const toolId = TOOL_COMPONENTS[initialView] ? initialView : '';
+    const isMob =
+      window.innerWidth < 768 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '');
+    const isPwaApp =
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      window.navigator?.standalone === true;
+
     if (shouldTrackVisit || toolId) {
       fetch('/api/site-state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...(shouldTrackVisit ? { type: 'visit' } : {}),
+          ...(shouldTrackVisit
+            ? { type: 'visit', deviceType: isMob ? 'mobile' : 'desktop', isPwa: isPwaApp }
+            : {}),
           ...(toolId ? { toolId } : {}),
         }),
       }).catch(() => {});

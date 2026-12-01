@@ -9,6 +9,8 @@ const SITE_CONFIG_KEY = 'kora:site-config:v1';
 const TOOL_STATS_KEY = 'kora:tool-stats:v1';
 const DAILY_VISITS_KEY = 'kora:visits:daily:v1';
 const DAILY_UNIQUE_PREFIX = 'kora:visitors:unique:';
+const GEO_DAILY_PREFIX = 'kora:geo:daily:';
+const DEVICE_STATS_KEY = 'kora:device:stats:v1';
 const AUDIT_LOG_KEY = 'kora:admin:audit:v1';
 const FEEDBACK_KEY = 'kora:feedback:v1';
 const PUSH_SUBS_KEY = 'kora:admin:push-subs:v1';
@@ -108,6 +110,8 @@ function getMemoryStore() {
       toolStats: {},
       dailyVisits: {},
       dailyUnique: {},
+      geoDaily: {},
+      deviceStats: { mobile: 0, desktop: 0, pwa: 0, browser: 0 },
       auditLogs: [],
       feedback: [],
       pushSubs: [],
@@ -348,15 +352,34 @@ function getTurkeyDateKey(offsetDays = 0) {
   }).format(now);
 }
 
-export async function recordDailyVisit(ipHash) {
+export async function recordDailyVisit(ipHash, { city = '', country = '', deviceType = '', isPwa = false } = {}) {
   const today = getTurkeyDateKey(0);
+  const cleanCountry = String(country || '').trim().toUpperCase().slice(0, 8);
+  let cleanCity = '';
+  try {
+    cleanCity = decodeURIComponent(String(city || '').trim()).slice(0, 48);
+  } catch {
+    cleanCity = String(city || '').trim().slice(0, 48);
+  }
+  const geoLabel =
+    cleanCity && cleanCountry
+      ? `${cleanCity} · ${cleanCountry}`
+      : cleanCity || cleanCountry || 'Bilinmeyen';
+  const devField = deviceType === 'mobile' ? 'mobile' : deviceType === 'desktop' ? 'desktop' : '';
+  const modeField = isPwa ? 'pwa' : 'browser';
+
   const redis = getRedisClient();
   if (redis) {
     const uniqueKey = `${DAILY_UNIQUE_PREFIX}${today}`;
+    const geoKey = `${GEO_DAILY_PREFIX}${today}`;
     await Promise.all([
       redis.hincrby(DAILY_VISITS_KEY, today, 1),
       ipHash ? redis.sadd(uniqueKey, ipHash) : Promise.resolve(),
       ipHash ? redis.expire(uniqueKey, 14 * 86400) : Promise.resolve(),
+      redis.hincrby(geoKey, geoLabel, 1),
+      redis.expire(geoKey, 14 * 86400),
+      devField ? redis.hincrby(DEVICE_STATS_KEY, devField, 1) : Promise.resolve(),
+      redis.hincrby(DEVICE_STATS_KEY, modeField, 1),
     ]);
     return;
   }
@@ -366,6 +389,10 @@ export async function recordDailyVisit(ipHash) {
     if (!mem.dailyUnique[today]) mem.dailyUnique[today] = new Set();
     mem.dailyUnique[today].add(ipHash);
   }
+  if (!mem.geoDaily[today]) mem.geoDaily[today] = {};
+  mem.geoDaily[today][geoLabel] = (Number(mem.geoDaily[today][geoLabel]) || 0) + 1;
+  if (devField) mem.deviceStats[devField] = (Number(mem.deviceStats[devField]) || 0) + 1;
+  mem.deviceStats[modeField] = (Number(mem.deviceStats[modeField]) || 0) + 1;
 }
 
 export async function getVisitorStats(days = 7) {
@@ -374,9 +401,18 @@ export async function getVisitorStats(days = 7) {
   const yesterdayDate = dateKeys[dateKeys.length - 2] || todayDate;
   const redis = getRedisClient();
 
+  const sortGeo = (rawGeo) =>
+    Object.entries(rawGeo || {})
+      .map(([label, count]) => ({ label, count: Number(count) || 0 }))
+      .filter((g) => g.count > 0)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+
   if (redis) {
-    const [visitsRaw, ...uniqueCounts] = await Promise.all([
+    const [visitsRaw, geoTodayRaw, deviceRaw, ...uniqueCounts] = await Promise.all([
       redis.hgetall(DAILY_VISITS_KEY),
+      redis.hgetall(`${GEO_DAILY_PREFIX}${todayDate}`),
+      redis.hgetall(DEVICE_STATS_KEY),
       ...dateKeys.map((d) => redis.scard(`${DAILY_UNIQUE_PREFIX}${d}`)),
     ]);
     const dailyHistory = dateKeys.map((d, idx) => ({
@@ -393,6 +429,13 @@ export async function getVisitorStats(days = 7) {
       yesterdayUnique: yesterday.unique,
       yesterdayVisits: yesterday.visits,
       dailyHistory,
+      topGeoToday: sortGeo(geoTodayRaw),
+      deviceStats: {
+        mobile: Number(deviceRaw?.mobile) || 0,
+        desktop: Number(deviceRaw?.desktop) || 0,
+        pwa: Number(deviceRaw?.pwa) || 0,
+        browser: Number(deviceRaw?.browser) || 0,
+      },
     };
   }
 
@@ -411,6 +454,13 @@ export async function getVisitorStats(days = 7) {
     yesterdayUnique: yesterday.unique,
     yesterdayVisits: yesterday.visits,
     dailyHistory,
+    topGeoToday: sortGeo(mem.geoDaily[todayDate]),
+    deviceStats: {
+      mobile: Number(mem.deviceStats?.mobile) || 0,
+      desktop: Number(mem.deviceStats?.desktop) || 0,
+      pwa: Number(mem.deviceStats?.pwa) || 0,
+      browser: Number(mem.deviceStats?.browser) || 0,
+    },
   };
 }
 

@@ -52,7 +52,11 @@ export default async function handler(req, res) {
       const isVisit = body.type === 'visit' || body.isVisit === true;
 
       if (isVisit) {
-        await recordDailyVisit(ipHash);
+        const city = req.headers['x-vercel-ip-city'] || '';
+        const country = req.headers['x-vercel-ip-country'] || '';
+        const deviceType = body.deviceType === 'mobile' ? 'mobile' : 'desktop';
+        const isPwa = Boolean(body.isPwa);
+        await recordDailyVisit(ipHash, { city, country, deviceType, isPwa });
         if (!toolId) {
           return res.status(200).json({ ok: true });
         }

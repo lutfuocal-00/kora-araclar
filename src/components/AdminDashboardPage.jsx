@@ -915,6 +915,114 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                 </div>
               )}
 
+              {/* Geo & Device Breakdown */}
+              {visitorStats && (
+                <div className="grid gap-6 lg:grid-cols-12">
+                  <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl lg:col-span-6">
+                    <h2 className="text-sm font-semibold">Bugünkü Şehir / Ülke Dağılımı</h2>
+                    <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                      Vercel konum başlıklarından anonim özet (IP saklanmaz)
+                    </p>
+                    {visitorStats.topGeoToday?.length > 0 ? (
+                      <div className="mt-4 space-y-2.5">
+                        {(() => {
+                          const maxG = Math.max(1, ...visitorStats.topGeoToday.map((g) => g.count));
+                          return visitorStats.topGeoToday.map((g) => {
+                            const pct = Math.round((g.count / maxG) * 100);
+                            return (
+                              <div key={g.label}>
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-medium">{g.label}</span>
+                                  <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                                    {g.count}
+                                  </span>
+                                </div>
+                                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--bg-primary)]">
+                                  <div
+                                    style={{ width: `${pct}%` }}
+                                    className="h-full rounded-full bg-emerald-400/80"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    ) : (
+                      <p className="mt-4 text-xs text-[var(--ink-muted)]">
+                        Bugün henüz konum verisi oluşmadı.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl lg:col-span-6">
+                    <h2 className="text-sm font-semibold">Cihaz &amp; Uygulama (PWA) Oranı</h2>
+                    <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                      Mobil / Masaüstü ve kurulu PWA kullanım dağılımı
+                    </p>
+                    {(() => {
+                      const ds = visitorStats.deviceStats || {
+                        mobile: 0,
+                        desktop: 0,
+                        pwa: 0,
+                        browser: 0,
+                      };
+                      const devTotal = Math.max(1, ds.mobile + ds.desktop);
+                      const mobPct = Math.round((ds.mobile / devTotal) * 100);
+                      const deskPct = ds.mobile + ds.desktop > 0 ? 100 - mobPct : 0;
+                      const modeTotal = Math.max(1, ds.pwa + ds.browser);
+                      const pwaPct = Math.round((ds.pwa / modeTotal) * 100);
+                      const brPct = ds.pwa + ds.browser > 0 ? 100 - pwaPct : 0;
+                      return (
+                        <div className="mt-4 space-y-4">
+                          <div>
+                            <div className="flex items-center justify-between text-xs">
+                              <span>Mobil ({ds.mobile})</span>
+                              <span>Masaüstü ({ds.desktop})</span>
+                            </div>
+                            <div className="mt-1.5 flex h-2.5 overflow-hidden rounded-full bg-[var(--bg-primary)]">
+                              <div
+                                style={{ width: `${mobPct}%` }}
+                                className="h-full bg-sky-400/85"
+                              />
+                              <div
+                                style={{ width: `${deskPct}%` }}
+                                className="h-full bg-indigo-400/65"
+                              />
+                            </div>
+                            <div className="mt-1 flex justify-between text-[11px] text-[var(--ink-muted)]">
+                              <span>%{ds.mobile + ds.desktop > 0 ? mobPct : 0} Mobil</span>
+                              <span>%{deskPct} Masaüstü</span>
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between text-xs">
+                              <span>Kurulu PWA ({ds.pwa})</span>
+                              <span>Tarayıcı ({ds.browser})</span>
+                            </div>
+                            <div className="mt-1.5 flex h-2.5 overflow-hidden rounded-full bg-[var(--bg-primary)]">
+                              <div
+                                style={{ width: `${pwaPct}%` }}
+                                className="h-full bg-amber-400/85"
+                              />
+                              <div
+                                style={{ width: `${brPct}%` }}
+                                className="h-full bg-white/25"
+                              />
+                            </div>
+                            <div className="mt-1 flex justify-between text-[11px] text-[var(--ink-muted)]">
+                              <span>%{ds.pwa + ds.browser > 0 ? pwaPct : 0} Kurulu Uygulama</span>
+                              <span>%{brPct} Tarayıcı</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
+              )}
+
               <div className="grid gap-6 lg:grid-cols-12">
                 {/* Tool Usage Bars */}
                 <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl lg:col-span-7">
