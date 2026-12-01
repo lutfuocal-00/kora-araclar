@@ -1,7 +1,5 @@
 import { useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   FileText,
   Upload,
@@ -19,10 +17,13 @@ import {
   X,
 } from 'lucide-react';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
 async function renderPdfThumbnails(bytes, onThumb) {
   try {
+    const [pdfjsLib, workerMod] = await Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    ]);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
     const loadingTask = pdfjsLib.getDocument({ data: bytes.slice() });
     const pdf = await loadingTask.promise;
     const limit = Math.min(pdf.numPages, 60);

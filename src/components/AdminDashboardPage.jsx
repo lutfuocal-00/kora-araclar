@@ -635,29 +635,45 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
     return true;
   });
 
+  const dedicatedAdminApp = isNativeApp || isOnAdminPage;
+
   return (
     <motion.main
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="relative z-10 mx-auto min-h-screen max-w-6xl overflow-x-hidden px-3.5 pt-24 pb-16 sm:px-6 sm:pt-28"
+      className={`relative z-10 mx-auto min-h-screen max-w-6xl overflow-x-hidden px-3.5 pb-16 sm:px-6 ${
+        dedicatedAdminApp
+          ? 'pt-[max(1rem,env(safe-area-inset-top))] sm:pt-8'
+          : 'pt-24 sm:pt-28'
+      }`}
     >
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80 px-5 py-4 backdrop-blur-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/85 px-4 py-3.5 backdrop-blur-2xl sm:px-5 sm:py-4">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onExit}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-3.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Siteye Dön
-          </button>
+          {!dedicatedAdminApp && (
+            <button
+              type="button"
+              onClick={onExit}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 px-3.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-primary)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Siteye Dön
+            </button>
+          )}
+          {dedicatedAdminApp && (
+            <img
+              src="/kora-logo.png"
+              alt="Kora Yönetici"
+              className="h-8 w-8 shrink-0 object-contain"
+            />
+          )}
           <div>
-            <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
+            <h1 className="text-base font-semibold tracking-tight sm:text-xl">
               Kora Yönetici Merkezi
             </h1>
             <p className="text-[11px] text-[var(--ink-muted)]">
-              Tam sayfa yönetim paneli {storageMode ? `· ${storageMode === 'redis' ? 'Upstash Redis' : 'Bellek'}` : ''}
+              {dedicatedAdminApp ? 'Özel Yönetici Uygulaması' : 'Tam sayfa yönetim paneli'}{' '}
+              {storageMode ? `· ${storageMode === 'redis' ? 'Upstash Redis' : 'Bellek'}` : ''}
             </p>
           </div>
         </div>

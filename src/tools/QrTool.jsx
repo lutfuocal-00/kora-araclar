@@ -4,7 +4,7 @@ import { Download, Copy, Check, ImagePlus, X } from 'lucide-react';
 
 export default function QrTool() {
   const logoInputRef = useRef(null);
-  const [text, setText] = useState('https://kora.studio');
+  const [text, setText] = useState('https://kora-araclar.vercel.app');
   const [fgColor, setFgColor] = useState('#111111');
   const [bgColor, setBgColor] = useState('#FFFFFF');
   const [size, setSize] = useState(280);
@@ -36,7 +36,7 @@ export default function QrTool() {
 
   useEffect(() => {
     let cancelled = false;
-    const value = text.trim() || 'https://kora.studio';
+    const value = text.trim() || 'https://kora-araclar.vercel.app';
     const ecLevel = logoDataUrl ? 'H' : 'M';
 
     const generate = async () => {

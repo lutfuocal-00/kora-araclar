@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { ArrowLeft, Bug, Megaphone, Wrench, X } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import AtmosBackground from './components/AtmosBackground';
 import StudioHeader, { TOOLS_LIST } from './components/StudioHeader';
 import ThemeCustomizer, { THEME_PRESETS } from './components/ThemeCustomizer';
@@ -11,20 +12,21 @@ import AdminDashboardPage from './components/AdminDashboardPage';
 import MutoscopeToolStage from './components/MutoscopeToolStage';
 import ToolsHome from './components/ToolsHome';
 import PwaBottomBar from './components/PwaBottomBar';
-import CyberChefTool from './tools/CyberChefTool';
-import SecurityHashJwtTool from './tools/SecurityHashJwtTool';
-import PhishingUrlTool from './tools/PhishingUrlTool';
-import ExifPrivacyTool from './tools/ExifPrivacyTool';
-import QrTool from './tools/QrTool';
-import ImageTool from './tools/ImageTool';
-import ColorTool from './tools/ColorTool';
-import SpeedTestTool from './tools/SpeedTestTool';
-import PdfTool from './tools/PdfTool';
-import SteganographyTool from './tools/SteganographyTool';
-import SecretNoteTool from './tools/SecretNoteTool';
-import PasswordBreachTool from './tools/PasswordBreachTool';
-import FileVaultTool from './tools/FileVaultTool';
-import CurrencyGoldTool from './tools/CurrencyGoldTool';
+
+const CyberChefTool = lazy(() => import('./tools/CyberChefTool'));
+const SecurityHashJwtTool = lazy(() => import('./tools/SecurityHashJwtTool'));
+const PhishingUrlTool = lazy(() => import('./tools/PhishingUrlTool'));
+const ExifPrivacyTool = lazy(() => import('./tools/ExifPrivacyTool'));
+const QrTool = lazy(() => import('./tools/QrTool'));
+const ImageTool = lazy(() => import('./tools/ImageTool'));
+const ColorTool = lazy(() => import('./tools/ColorTool'));
+const SpeedTestTool = lazy(() => import('./tools/SpeedTestTool'));
+const PdfTool = lazy(() => import('./tools/PdfTool'));
+const SteganographyTool = lazy(() => import('./tools/SteganographyTool'));
+const SecretNoteTool = lazy(() => import('./tools/SecretNoteTool'));
+const PasswordBreachTool = lazy(() => import('./tools/PasswordBreachTool'));
+const FileVaultTool = lazy(() => import('./tools/FileVaultTool'));
+const CurrencyGoldTool = lazy(() => import('./tools/CurrencyGoldTool'));
 
 const DEFAULT_THEME = THEME_PRESETS[0];
 const THEME_STORAGE_KEY = 'kora-araclar-theme-v1';
@@ -114,11 +116,20 @@ export default function App() {
   const initialTrackedRef = useRef(false);
   const isStandalone = useMemo(() => {
     if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true
-    );
+    const mq =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(display-mode: standalone)')?.matches
+        : false;
+    return Boolean(mq || window.navigator?.standalone === true);
   }, []);
+
+  const isAdminShell = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const native =
+      typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform();
+    const adminPath = window.location.pathname.includes('/admin');
+    return activeView === 'admin' && (native || adminPath);
+  }, [activeView]);
 
   useEffect(() => {
     document.documentElement.setAttribute(
@@ -318,17 +329,19 @@ export default function App() {
       >
         <AtmosBackground themeConfig={themeConfig} />
 
-        <StudioHeader
-          tools={visibleTools}
-          activeView={activeView}
-          onSelectView={openView}
-          theme={themeConfig.isLight ? 'light' : 'dark'}
-          onToggleTheme={toggleLightDark}
-          customizerOpen={customizerOpen}
-          onToggleCustomizer={() => setCustomizerOpen((o) => !o)}
-          onOpenSeal={() => setSealOpen(true)}
-          onOpenSuggestions={() => setSuggestionsOpen(true)}
-        />
+        {!isAdminShell && (
+          <StudioHeader
+            tools={visibleTools}
+            activeView={activeView}
+            onSelectView={openView}
+            theme={themeConfig.isLight ? 'light' : 'dark'}
+            onToggleTheme={toggleLightDark}
+            customizerOpen={customizerOpen}
+            onToggleCustomizer={() => setCustomizerOpen((o) => !o)}
+            onOpenSeal={() => setSealOpen(true)}
+            onOpenSuggestions={() => setSuggestionsOpen(true)}
+          />
+        )}
 
         {showAnnouncement && (
           <div className="pointer-events-none fixed inset-x-0 top-18 z-30 flex justify-center px-3 sm:top-22">
@@ -473,7 +486,15 @@ export default function App() {
                   </p>
                 </div>
               ) : (
-                <ActiveToolComponent />
+                <Suspense
+                  fallback={
+                    <div className="py-12 text-center text-xs text-[var(--ink-muted)]">
+                      Araç yükleniyor...
+                    </div>
+                  }
+                >
+                  <ActiveToolComponent />
+                </Suspense>
               )}
             </div>
           </motion.main>
