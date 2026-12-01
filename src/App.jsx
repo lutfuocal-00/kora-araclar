@@ -10,6 +10,8 @@ import ToolFeedbackModal from './components/ToolFeedbackModal';
 import AdminDashboardPage from './components/AdminDashboardPage';
 import MutoscopeToolStage from './components/MutoscopeToolStage';
 import ToolsHome from './components/ToolsHome';
+import PwaSplashScreen from './components/PwaSplashScreen';
+import PwaBottomBar from './components/PwaBottomBar';
 import CyberChefTool from './tools/CyberChefTool';
 import SecurityHashJwtTool from './tools/SecurityHashJwtTool';
 import PhishingUrlTool from './tools/PhishingUrlTool';
@@ -111,6 +113,20 @@ export default function App() {
   const [drumIndex, setDrumIndex] = useState(0);
   const [customDrumIds, setCustomDrumIds] = useState(loadSavedDrumIds);
   const initialTrackedRef = useRef(false);
+  const isStandalone = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true
+    );
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      'data-standalone',
+      isStandalone ? 'true' : 'false'
+    );
+  }, [isStandalone]);
 
   useEffect(() => {
     if (initialTrackedRef.current) return;
@@ -294,7 +310,12 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-screen text-[var(--ink-primary)] transition-colors duration-300">
+      <div
+        className={`relative min-h-screen text-[var(--ink-primary)] transition-colors duration-300 ${
+          isStandalone && activeView !== 'admin' ? 'pb-20 lg:pb-0' : ''
+        }`}
+      >
+        <PwaSplashScreen enabled={isStandalone && activeView !== 'admin'} />
         <AtmosBackground themeConfig={themeConfig} />
 
         <StudioHeader
@@ -455,6 +476,15 @@ export default function App() {
               )}
             </div>
           </motion.main>
+        )}
+
+        {isStandalone && activeView !== 'admin' && (
+          <PwaBottomBar
+            activeView={activeView}
+            onSelectView={openView}
+            onOpenSuggestions={() => setSuggestionsOpen(true)}
+            theme={themeConfig.isLight ? 'light' : 'dark'}
+          />
         )}
       </div>
     </MotionConfig>

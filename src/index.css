@@ -40,6 +40,13 @@
     overscroll-behavior-y: none;
     transition: background-color 0.35s ease, color 0.35s ease;
   }
+
+  html[data-standalone="true"],
+  html[data-standalone="true"] body {
+    overscroll-behavior: contain;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
 }
 
 .font-mono-tech {

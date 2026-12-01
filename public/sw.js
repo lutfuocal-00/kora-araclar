@@ -1,10 +1,12 @@
-const CACHE_NAME = 'kora-araclar-v5';
+const CACHE_NAME = 'kora-araclar-v6';
 const PRECACHE_URLS = [
   '/',
   '/admin.html',
   '/manifest.webmanifest',
   '/admin-manifest.webmanifest',
+  '/favicon.ico',
   '/kora-logo.png',
+  '/kora-logo-192.png',
   '/app-icon-192.png',
   '/app-icon-512.png',
 ];
@@ -49,7 +51,14 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') {
+          return caches.match('/');
+        }
+        return undefined;
+      })
   );
 });
 

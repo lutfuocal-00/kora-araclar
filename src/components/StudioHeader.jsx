@@ -213,7 +213,7 @@ export default function StudioHeader({
   const activeTool = tools.find((t) => t.id === activeView);
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-3 pt-3 sm:px-5 sm:pt-5">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5 sm:pt-5">
       {/* Outer Floating Liquid Glass Pill */}
       <nav
         aria-label="Ana araç çubuğu"
