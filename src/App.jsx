@@ -377,11 +377,24 @@ export default function App() {
       : null;
 
   const announcement = siteConfig.announcement;
+  const announcementExpired =
+    Boolean(announcement?.expiresAt) && Date.now() > Number(announcement.expiresAt);
   const showAnnouncement =
     activeView === 'all' &&
     !announcementDismissed &&
-    announcement?.enabled &&
-    announcement?.text;
+    !announcementExpired &&
+    Boolean(announcement?.enabled) &&
+    Boolean(announcement?.text);
+
+  useEffect(() => {
+    if (!showAnnouncement) return;
+    const sec = Number(announcement?.autoHideSeconds);
+    if (!Number.isFinite(sec) || sec <= 0) return;
+    const timer = setTimeout(() => {
+      setAnnouncementDismissed(true);
+    }, sec * 1000);
+    return () => clearTimeout(timer);
+  }, [showAnnouncement, announcement?.autoHideSeconds, announcement?.text]);
 
   const toneCls =
     announcement?.tone === 'emerald'
@@ -425,24 +438,43 @@ export default function App() {
           />
         )}
 
-        {showAnnouncement && (
-          <div className="pointer-events-none fixed inset-x-0 top-18 z-30 flex justify-center px-3 sm:top-22">
-            <div
-              className={`pointer-events-auto flex max-w-2xl items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-medium backdrop-blur-xl shadow-lg ${toneCls}`}
+        <AnimatePresence>
+          {showAnnouncement && (
+            <motion.div
+              key={`${announcement.text}-${announcement.tone}`}
+              initial={{ opacity: 0, y: -32, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -28, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+              className="pointer-events-none fixed inset-x-0 top-18 z-30 flex justify-center px-3 sm:top-22"
             >
-              <Megaphone className="h-3.5 w-3.5 shrink-0" />
-              <span>{announcement.text}</span>
-              <button
-                type="button"
-                onClick={() => setAnnouncementDismissed(true)}
-                aria-label="Duyuruyu kapat"
-                className="ml-1 cursor-pointer rounded-full p-0.5 opacity-75 hover:opacity-100"
+              <div
+                className={`pointer-events-auto relative flex max-w-2xl items-center gap-2.5 overflow-hidden rounded-full border px-4 py-2 text-xs font-medium shadow-xl backdrop-blur-xl ${toneCls}`}
               >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
+                <Megaphone className="h-3.5 w-3.5 shrink-0" />
+                <span>{announcement.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setAnnouncementDismissed(true)}
+                  aria-label="Duyuruyu kapat"
+                  className="ml-1 cursor-pointer rounded-full p-0.5 opacity-75 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+                {Number(announcement?.autoHideSeconds) > 0 && (
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ scaleX: 1 }}
+                    animate={{ scaleX: 0 }}
+                    transition={{ duration: Number(announcement.autoHideSeconds), ease: 'linear' }}
+                    style={{ transformOrigin: 'left center' }}
+                    className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-current/40"
+                  />
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <SealModal
           open={sealOpen}

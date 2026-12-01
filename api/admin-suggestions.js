@@ -159,6 +159,45 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, config: saved, auditLogs });
       }
 
+      if (action === 'send_daily_summary') {
+        const [vStats, tStats] = await Promise.all([getVisitorStats(7), getToolStats()]);
+        const TOOL_LABELS = {
+          cyberchef: 'Siber Şef',
+          hashjwt: 'Hash & JWT',
+          phishing: 'URL İnceleyici',
+          exif: 'EXIF Silici',
+          stego: 'Steganografi',
+          pdf: 'PDF Aracı',
+          secretnote: 'Şifreli Not',
+          password: 'Parola & Sızıntı',
+          vault: 'Dosya Kasası',
+          currency: 'Döviz & Altın',
+          qr: 'QR Kod',
+          image: 'Görsel Sıkıştırıcı',
+          color: 'Renk & Kontrast',
+          speedtest: 'Hız Testi',
+        };
+        let topId = '';
+        let topCount = 0;
+        for (const [id, count] of Object.entries(tStats || {})) {
+          if ((Number(count) || 0) > topCount) {
+            topId = id;
+            topCount = Number(count) || 0;
+          }
+        }
+        const topPart =
+          topId && topCount > 0
+            ? ` En popüler araç: ${TOOL_LABELS[topId] || topId} (${topCount} açılma).`
+            : '';
+        const pushRes = await sendAdminPush(null, {
+          title: 'Günlük Kora Özeti',
+          body: `Bugün ${vStats.todayUnique} tekil ziyaretçi (${vStats.todayVisits} giriş).${topPart}`,
+          url: '/admin.html',
+          force: true,
+        });
+        return res.status(200).json({ ok: true, sent: pushRes?.sent || 0 });
+      }
+
       if (action === 'toggle_feedback') {
         const prev = await getFeedbackItems();
         const updated = prev.map((f) =>

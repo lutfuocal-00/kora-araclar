@@ -36,6 +36,8 @@ const DEFAULT_SITE_CONFIG = {
     enabled: false,
     text: '',
     tone: 'info', // 'info' | 'amber' | 'emerald'
+    autoHideSeconds: 8,
+    expiresAt: null,
   },
   toolControls: {},
   adminNotifications: {
@@ -273,6 +275,16 @@ export async function saveSiteConfig(config) {
       tone: ['info', 'amber', 'emerald'].includes(config?.announcement?.tone)
         ? config.announcement.tone
         : prev.announcement.tone,
+      autoHideSeconds:
+        config?.announcement?.autoHideSeconds !== undefined
+          ? Math.max(0, Math.min(60, Number(config.announcement.autoHideSeconds) || 0))
+          : Number(prev.announcement.autoHideSeconds ?? 8),
+      expiresAt:
+        config?.announcement?.expiresAt === null
+          ? null
+          : Number(config?.announcement?.expiresAt) > 0
+            ? Number(config.announcement.expiresAt)
+            : (prev.announcement.expiresAt ?? null),
     },
     toolControls:
       config?.toolControls && typeof config.toolControls === 'object'

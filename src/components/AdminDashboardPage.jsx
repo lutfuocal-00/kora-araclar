@@ -125,6 +125,8 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
     enabled: false,
     text: '',
     tone: 'info',
+    autoHideSeconds: 8,
+    expiresAt: null,
   });
   const [toolControls, setToolControls] = useState({});
   const [adminNotifications, setAdminNotifications] = useState({
@@ -217,6 +219,8 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
           enabled: Boolean(data.config.announcement?.enabled),
           text: data.config.announcement?.text || '',
           tone: data.config.announcement?.tone || 'info',
+          autoHideSeconds: Number(data.config.announcement?.autoHideSeconds ?? 8),
+          expiresAt: data.config.announcement?.expiresAt ?? null,
         });
         setToolControls(data.config.toolControls || {});
         if (data.config.adminNotifications) {
@@ -866,6 +870,20 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                         Günlük tekil ziyaretçi ve toplam giriş sayısı (TSİ)
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        postAdmin(
+                          { action: 'send_daily_summary' },
+                          'Günlük ziyaretçi özeti telefonuna push bildirimi olarak gönderildi.'
+                        )
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-500/15 px-3.5 py-1.5 text-[11px] font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 disabled:opacity-50"
+                    >
+                      <Bell className="h-3.5 w-3.5" />
+                      Günlük Özeti Telefona Gönder
+                    </button>
                   </div>
                   <div className="mt-4 grid grid-cols-7 gap-2">
                     {(() => {
@@ -1550,6 +1568,70 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     <option value="amber">Sarı (Duyuru)</option>
                     <option value="emerald">Yeşil (Yeni Sürüm)</option>
                   </select>
+                </div>
+
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-3 text-xs">
+                    <span className="font-medium text-[var(--ink-primary)]">
+                      Ekranda Kalma Süresi (Otomatik Kapanma)
+                    </span>
+                    <select
+                      value={announcement.autoHideSeconds ?? 8}
+                      onChange={(e) =>
+                        setAnnouncement((a) => ({
+                          ...a,
+                          autoHideSeconds: Number(e.target.value),
+                        }))
+                      }
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs focus:outline-none"
+                    >
+                      <option value={0}>Elle kapatılana kadar kalsın</option>
+                      <option value={5}>5 saniye sonra kalksın</option>
+                      <option value={8}>8 saniye sonra kalksın</option>
+                      <option value={12}>12 saniye sonra kalksın</option>
+                      <option value={20}>20 saniye sonra kalksın</option>
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-3 text-xs">
+                    <span className="font-medium text-[var(--ink-primary)]">
+                      Yayın Süresi (Saat / Gün)
+                    </span>
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === 'forever') {
+                          setAnnouncement((a) => ({ ...a, expiresAt: null }));
+                        } else if (val) {
+                          const hours = Number(val);
+                          setAnnouncement((a) => ({
+                            ...a,
+                            expiresAt: Date.now() + hours * 3600 * 1000,
+                          }));
+                        }
+                      }}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs focus:outline-none"
+                    >
+                      <option value="" disabled>
+                        {announcement.expiresAt
+                          ? `Bitiş: ${new Date(announcement.expiresAt).toLocaleString('tr-TR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}`
+                          : 'Süresiz (Elle kapatılana kadar)'}
+                      </option>
+                      <option value="forever">Süresiz</option>
+                      <option value="1">1 Saat</option>
+                      <option value="6">6 Saat</option>
+                      <option value="12">12 Saat</option>
+                      <option value="24">24 Saat (1 Gün)</option>
+                      <option value="72">3 Gün</option>
+                      <option value="168">7 Gün</option>
+                    </select>
+                  </label>
                 </div>
               </div>
 
