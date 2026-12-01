@@ -47,78 +47,67 @@ function ToolDrumCard({ tool, control = {}, isBackground = false }) {
 
   return (
     <div
-      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-4 text-[var(--ink-primary)] select-none sm:p-8 lg:p-10 ${
+      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-5 text-[var(--ink-primary)] select-none sm:p-8 lg:p-10 ${
         isBackground ? '' : 'backdrop-blur-md sm:backdrop-blur-2xl'
       }`}
     >
       <div
         aria-hidden="true"
         style={{
-          background: `radial-gradient(ellipse at 85% 100%, ${accent} 0%, transparent 65%)`,
+          background: `radial-gradient(circle at 50% 0%, ${accent} 0%, transparent 70%)`,
         }}
         className="pointer-events-none absolute inset-0 opacity-20"
       />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,var(--border-subtle)_1px,transparent_1px),linear-gradient(to_bottom,var(--border-subtle)_1px,transparent_1px)] bg-[size:64px_64px] opacity-25"
-      />
 
-      {/* Top Bar */}
-      <div className="relative z-10 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5 sm:pb-3.5">
-        <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.14em] uppercase sm:text-[11px]">
+      {/* Top Tag Row */}
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.12em] text-[var(--ink-muted)] uppercase sm:text-[11px]">
           <span
             style={{ backgroundColor: accent }}
             className="h-2 w-2 rounded-full shadow-[0_0_10px_var(--horizon-color,#1153FA)]"
           />
-          <span>{tool.category}</span>
+          <span>{tool.tag}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
           {control.badge && (
-            <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[9px] font-semibold text-sky-300">
+            <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-sky-300">
               {control.badge}
             </span>
           )}
           {isMaintenance && (
-            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[9px] font-semibold text-amber-300">
+            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
               BAKIMDA
             </span>
           )}
         </div>
-        <span className="font-mono text-[10px] text-[var(--ink-muted)] uppercase sm:text-[11px]">
-          {tool.tag}
+      </div>
+
+      {/* Centered Focal Content (Concept B) */}
+      <div className="relative z-10 my-auto flex flex-col items-center text-center">
+        <div
+          style={{
+            borderColor: `color-mix(in srgb, ${accent} 38%, transparent)`,
+            backgroundColor: `color-mix(in srgb, ${accent} 14%, transparent)`,
+          }}
+          className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border sm:h-14 sm:w-14"
+        >
+          <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+        </div>
+        <h3 className="mt-3 text-xl leading-tight font-semibold tracking-tight sm:mt-4 sm:text-3xl lg:text-4xl">
+          {tool.name}
+        </h3>
+        <p className="mt-1.5 line-clamp-2 max-w-md text-xs leading-relaxed text-[var(--ink-muted)] sm:mt-2.5 sm:text-sm">
+          {tool.desc}
+        </p>
+        <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--bg-primary)] shadow-md transition-transform group-hover:scale-105 sm:mt-5 sm:px-5 sm:py-2">
+          <span>Aracı Aç</span>
+          <span>↗</span>
         </span>
       </div>
 
-      {/* Center Content */}
-      <div className="relative z-10 my-auto grid items-center gap-6 sm:grid-cols-12">
-        <div className="sm:col-span-8">
-          <div className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/55 sm:h-11 sm:w-11">
-            <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
-          </div>
-          <h3 className="mt-2.5 text-lg leading-tight font-semibold tracking-tight sm:mt-3.5 sm:text-3xl lg:text-4xl">
-            {tool.name}
-          </h3>
-          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--ink-muted)] sm:mt-2.5 sm:line-clamp-3 sm:text-base">
-            {tool.desc}
-          </p>
-        </div>
-
-        {/* Visual Preview Box */}
-        <div className="hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-5 font-mono text-xs text-[var(--ink-muted)] sm:col-span-4 sm:block">
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
-            <span>DURUM</span>
-            <span style={{ color: accent }}>HAZIR</span>
-          </div>
-          <div className="mt-3.5 space-y-2 text-xs text-[var(--ink-primary)]">
-            <div>• %100 Tarayıcı İçi</div>
-            <div>• Reklamsız Deneyim</div>
-            <div>• Anlık Çıktı</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Strip */}
-      <div className="relative z-10 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3.5 font-mono text-[11px] tracking-[0.1em] text-[var(--ink-muted)] uppercase">
-        <span>KORA ARAÇLAR STÜDYOSU</span>
-        <span className="text-[var(--ink-primary)]">ARACI AÇ ↗</span>
+      {/* Minimal Bottom Accent */}
+      <div className="relative z-10 flex items-center justify-center font-mono text-[10px] tracking-[0.14em] text-[var(--ink-muted)]/70 uppercase">
+        <span>%100 Tarayıcı İçi · Reklamsız</span>
       </div>
     </div>
   );
@@ -372,13 +361,47 @@ export default function MutoscopeToolStage({
         </div>
       </div>
 
-      {/* Bottom Flanked Title Band */}
-      <div className="relative z-20 space-y-3">
-        <div className="flex items-center justify-between gap-4 overflow-hidden">
+      {/* Bottom Bento Quick Strip (Mobile) & Flanked Title Band (Desktop) */}
+      <div className="relative z-20 space-y-2.5">
+        {/* Mobile Bento Quick Access */}
+        <div className="mx-auto w-full max-w-md space-y-2 sm:hidden">
+          <button
+            type="button"
+            onClick={() => onSelectTool('currency')}
+            className="flex w-full cursor-pointer items-center justify-between rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2 text-xs backdrop-blur-md"
+          >
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+              <Coins className="h-3.5 w-3.5" />
+              <span>Canlı Döviz &amp; Altın</span>
+            </span>
+            <span className="font-mono text-[11px] text-[var(--ink-primary)]">Aç ↗</span>
+          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onSelectTool('pdf')}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3 py-2 text-xs font-medium text-[var(--ink-primary)] backdrop-blur-md"
+            >
+              <FileText className="h-3.5 w-3.5 text-amber-300" />
+              <span>PDF Aracı</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectTool('secretnote')}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3 py-2 text-xs font-medium text-[var(--ink-primary)] backdrop-blur-md"
+            >
+              <StickyNote className="h-3.5 w-3.5 text-sky-300" />
+              <span>Şifreli Not</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Desktop Flanked Title Band */}
+        <div className="hidden items-center justify-between gap-4 overflow-hidden sm:flex">
           <button
             type="button"
             onClick={() => stepDrum(-1)}
-            className="hidden cursor-pointer truncate text-xl font-semibold tracking-tight text-[var(--ink-faint)] transition-colors hover:text-[var(--ink-muted)] sm:block sm:text-3xl lg:text-4xl"
+            className="cursor-pointer truncate text-3xl font-semibold tracking-tight text-[var(--ink-faint)] transition-colors hover:text-[var(--ink-muted)] lg:text-4xl"
           >
             {prevTool.short.toLocaleUpperCase('tr-TR')}
           </button>
@@ -386,7 +409,7 @@ export default function MutoscopeToolStage({
           <button
             type="button"
             onClick={() => onSelectTool(activeTool.id)}
-            className="mx-auto cursor-pointer truncate text-center text-2xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-4xl lg:text-5xl"
+            className="mx-auto cursor-pointer truncate text-center text-4xl font-semibold tracking-tight text-[var(--ink-primary)] lg:text-5xl"
           >
             {activeTool.name.toLocaleUpperCase('tr-TR')}
           </button>
@@ -394,14 +417,14 @@ export default function MutoscopeToolStage({
           <button
             type="button"
             onClick={() => stepDrum(1)}
-            className="hidden cursor-pointer truncate text-xl font-semibold tracking-tight text-[var(--ink-faint)] transition-colors hover:text-[var(--ink-muted)] sm:block sm:text-3xl lg:text-4xl"
+            className="cursor-pointer truncate text-3xl font-semibold tracking-tight text-[var(--ink-faint)] transition-colors hover:text-[var(--ink-muted)] lg:text-4xl"
           >
             {nextTool.short.toLocaleUpperCase('tr-TR')}
           </button>
         </div>
 
-        <div className="flex flex-col items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 sm:flex-row">
-          <p className="font-mono-tech text-center text-[10px] text-[var(--ink-muted)] sm:text-left">
+        <div className="hidden items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 sm:flex">
+          <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
             AÇMAK İÇİN KARTA TIKLAYIN · FARE TEKERLEĞİYLE GEZİNİN
           </p>
           <button
