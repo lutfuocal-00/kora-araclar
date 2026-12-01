@@ -99,9 +99,14 @@ function ToolDrumCard({ tool, control = {}, isBackground = false }) {
         <p className="mt-1.5 line-clamp-2 max-w-md text-xs leading-relaxed text-[var(--ink-muted)] sm:mt-2.5 sm:text-sm">
           {tool.desc}
         </p>
-        <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--bg-primary)] shadow-md transition-transform group-hover:scale-105 sm:mt-5 sm:px-5 sm:py-2">
-          <span>Aracı Aç</span>
-          <span>↗</span>
+        <span
+          style={{
+            borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
+            backgroundColor: `color-mix(in srgb, ${accent} 16%, transparent)`,
+          }}
+          className="mt-4 inline-flex items-center rounded-full border px-5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] backdrop-blur-md transition-all group-hover:scale-105 sm:mt-5 sm:px-6 sm:py-2"
+        >
+          Aracı Aç
         </span>
       </div>
 
