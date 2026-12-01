@@ -93,6 +93,40 @@ export default function ThemeCustomizer({
             </div>
           </div>
 
+          {/* Color Mode: Per-Card Dynamic vs Fixed */}
+          <div className="mt-4">
+            <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+              ARKA PLAN RENK MODU
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-1">
+              {[
+                { id: true, label: 'Kartlara Göre' },
+                { id: false, label: 'Sabit Renk' },
+              ].map((opt) => {
+                const active = (themeConfig.dynamicAccent !== false) === opt.id;
+                return (
+                  <button
+                    key={String(opt.id)}
+                    type="button"
+                    onClick={() =>
+                      onChangeThemeConfig({
+                        ...themeConfig,
+                        dynamicAccent: opt.id,
+                      })
+                    }
+                    className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)] shadow-sm'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Presets */}
           <div className="mt-4">
             <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
@@ -108,7 +142,12 @@ export default function ThemeCustomizer({
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() => onChangeThemeConfig(preset)}
+                    onClick={() =>
+                      onChangeThemeConfig({
+                        ...preset,
+                        dynamicAccent: themeConfig.dynamicAccent ?? true,
+                      })
+                    }
                     className={`flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition-colors ${
                       isSelected
                         ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)]/10 font-medium'

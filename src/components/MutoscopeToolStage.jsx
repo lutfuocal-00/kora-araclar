@@ -40,9 +40,9 @@ const TOOL_ICONS = {
   speedtest: Gauge,
 };
 
-function ToolDrumCard({ tool, control = {}, isBackground = false }) {
+function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent = true }) {
   const Icon = TOOL_ICONS[tool.id] || ShieldAlert;
-  const accent = tool.accent || 'var(--horizon-color, #1153FA)';
+  const accent = dynamicAccent && tool.accent ? tool.accent : 'var(--horizon-color, #1153FA)';
   const isMaintenance = control.visibility === 'maintenance';
 
   return (
@@ -129,6 +129,7 @@ export default function MutoscopeToolStage({
   onSelectTool,
   onShowAllGrid,
   isStandalone = false,
+  dynamicAccent = true,
 }) {
   const wheelLockRef = useRef(false);
   const touchStartYRef = useRef(null);
@@ -278,7 +279,7 @@ export default function MutoscopeToolStage({
             }}
             className="absolute z-10 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-lg sm:aspect-[16/10] sm:rounded-3xl sm:shadow-2xl md:w-[78%] lg:w-[86%]"
           >
-            <ToolDrumCard tool={prevTool} control={toolControls[prevTool.id]} isBackground />
+            <ToolDrumCard tool={prevTool} control={toolControls[prevTool.id]} isBackground dynamicAccent={dynamicAccent} />
           </motion.div>
 
           {/* Next Blurred Card */}
@@ -294,7 +295,7 @@ export default function MutoscopeToolStage({
             }}
             className="absolute z-10 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-lg sm:aspect-[16/10] sm:rounded-3xl sm:shadow-2xl md:w-[78%] lg:w-[86%]"
           >
-            <ToolDrumCard tool={nextTool} control={toolControls[nextTool.id]} isBackground />
+            <ToolDrumCard tool={nextTool} control={toolControls[nextTool.id]} isBackground dynamicAccent={dynamicAccent} />
           </motion.div>
 
           {/* Active Card */}
@@ -333,7 +334,7 @@ export default function MutoscopeToolStage({
               }}
               className="group absolute z-30 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl sm:aspect-[16/10] sm:rounded-3xl sm:shadow-[0_32px_90px_rgba(0,0,0,0.5)] md:w-[78%] lg:w-[86%]"
             >
-              <ToolDrumCard tool={activeTool} control={toolControls[activeTool.id]} />
+              <ToolDrumCard tool={activeTool} control={toolControls[activeTool.id]} dynamicAccent={dynamicAccent} />
             </motion.div>
           </AnimatePresence>
         </div>

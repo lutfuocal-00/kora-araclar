@@ -312,10 +312,12 @@ export default function App() {
   };
 
   const currentMeta = visibleTools.find((t) => t.id === activeView);
-  const activeStageAccent =
-    activeView === 'drum'
+  const useDynamicAccent = themeConfig.dynamicAccent !== false;
+  const activeStageAccent = useDynamicAccent
+    ? activeView === 'drum'
       ? drumTools[drumIndex]?.accent
-      : currentMeta?.accent || null;
+      : currentMeta?.accent || null
+    : null;
   const effectiveThemeConfig = useMemo(
     () =>
       activeStageAccent
@@ -480,6 +482,7 @@ export default function App() {
                 onSelectTool={openView}
                 onShowAllGrid={() => openView('all')}
                 isStandalone={isStandalone}
+                dynamicAccent={useDynamicAccent}
               />
             )}
 
