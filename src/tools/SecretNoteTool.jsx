@@ -231,7 +231,7 @@ export default function SecretNoteTool() {
         }
         setShareUrl(`${origin}/sifreli-not?id=${json.id}`);
         setLinkModeInfo(
-          'Fotoğraflı/uzun notlar WhatsApp’ta kesilmemesi için 24 saatlik kısa şifreli link olarak oluşturuldu (sunucu içeriği göremez).'
+          'Fotoğraflı/uzun notlar WhatsApp’ta kesilmemesi için 1 saatlik kısa şifreli link olarak oluşturuldu; 1 saat sonra otomatik silinir (sunucu içeriği göremez).'
         );
       } else {
         setShareUrl(`${origin}/sifreli-not${HASH_PREFIX}${token}`);
@@ -434,7 +434,7 @@ export default function SecretNoteTool() {
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                   <Link2 className="h-4 w-4" />
-                  <span>Şifreli Linkiniz Hazır</span>
+                  <span>Şifreli Linkiniz Hazır (1 Saat Geçerli)</span>
                 </span>
                 <button
                   type="button"

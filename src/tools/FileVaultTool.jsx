@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   FileLock2,
   Lock,
@@ -10,8 +10,6 @@ import {
   Check,
   Image as ImageIcon,
   Trash2,
-  Link2,
-  Copy,
 } from 'lucide-react';
 
 const MAGIC_V1 = [0x4b, 0x4f, 0x52, 0x41, 0x56, 0x31]; // "KORAV1"
@@ -110,102 +108,6 @@ function unpackPlaintext(plain, isV2, fallbackName) {
   return out;
 }
 
-function compressImageIfNeeded(file, targetMaxBytes) {
-  return new Promise((resolve) => {
-    if (!file.type.startsWith('image/') || file.size <= targetMaxBytes) {
-      file.arrayBuffer().then((buf) =>
-        resolve({
-          name: file.name,
-          type: file.type || 'application/octet-stream',
-          bytes: new Uint8Array(buf),
-        })
-      );
-      return;
-    }
-
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-      const w = Math.max(1, Math.round(img.naturalWidth * scale));
-      const h = Math.max(1, Math.round(img.naturalHeight * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      canvas.toBlob(
-        async (blob) => {
-          if (!blob) {
-            const buf = await file.arrayBuffer();
-            resolve({
-              name: file.name,
-              type: file.type,
-              bytes: new Uint8Array(buf),
-            });
-            return;
-          }
-          const buf = await blob.arrayBuffer();
-          resolve({
-            name: file.name.replace(/\.[^.]+$/, '') + '.jpg',
-            type: 'image/jpeg',
-            bytes: new Uint8Array(buf),
-          });
-        },
-        'image/jpeg',
-        0.82
-      );
-    };
-    img.onerror = async () => {
-      URL.revokeObjectURL(url);
-      const buf = await file.arrayBuffer();
-      resolve({
-        name: file.name,
-        type: file.type || 'application/octet-stream',
-        bytes: new Uint8Array(buf),
-      });
-    };
-    img.src = url;
-  });
-}
-
-async function encryptBuffersV2(buffers, password) {
-  const totalBodyLen = buffers.reduce((s, b) => s + b.bytes.length, 0);
-  const metaBytes = new TextEncoder().encode(
-    JSON.stringify({
-      files: buffers.map((b) => ({
-        name: b.name,
-        type: b.type,
-        size: b.bytes.length,
-      })),
-    })
-  );
-
-  const inner = new Uint8Array(4 + metaBytes.length + totalBodyLen);
-  new DataView(inner.buffer).setUint32(0, metaBytes.length, false);
-  inner.set(metaBytes, 4);
-  let offset = 4 + metaBytes.length;
-  for (const b of buffers) {
-    inner.set(b.bytes, offset);
-    offset += b.bytes.length;
-  }
-
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveVaultKey(password, salt);
-  const cipher = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, inner)
-  );
-
-  const out = new Uint8Array(6 + 16 + 12 + cipher.length);
-  out.set(MAGIC_V2, 0);
-  out.set(salt, 6);
-  out.set(iv, 22);
-  out.set(cipher, 34);
-  return { out, totalBodyLen };
-}
-
 function buildSelfOpeningVaultHtml(summaryTitle, sizeLabel, fileCount, payloadBase64) {
   const safeName = escapeHtml(summaryTitle);
   const safeSize = escapeHtml(sizeLabel);
@@ -240,14 +142,14 @@ button:disabled{opacity:.5;cursor:wait}
 <div class="card">
   <div class="badge">AES-256-GCM · Tarayıcı İçi Şifreli Kasa</div>
   <h1>Korumalı Dosyaları Aç</h1>
-  <p>İçeriği cihazınızda çözmek için parolayı girin.</p>
+  <p>Orijinal kalitedeki dosyaları cihazınızda çözmek için parolayı girin. (iPhone WhatsApp önizlemesinde açılmazsa sağ üst/alttan <strong>Paylaş → Dosyalara Kaydet</strong> yapıp Safari'den <strong>kora-araclar.vercel.app/dosya-kasasi</strong> üzerinden açın.)</p>
   <div class="meta"><strong>İçerik:</strong> ${safeName} (${fileCount} dosya)<br/><strong>Toplam Boyut:</strong> ${safeSize}</div>
   <input id="pwd" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Kasa parolasını girin..." />
   <button id="btn">Kilidi Aç</button>
   <div id="err" class="err"></div>
   <div id="ok" class="ok"></div>
   <div id="files" class="files"></div>
-  <div class="foot">Kora Araçlar · <a href="https://kora-araclar.vercel.app/dosya-kasasi" target="_blank" rel="noopener">kora-araclar.vercel.app</a></div>
+  <div class="foot">Kora Araçlar ile oluşturuldu · <a href="https://kora-araclar.vercel.app/dosya-kasasi" target="_blank" rel="noopener">Kora'da Aç (HTTPS) ↗</a></div>
 </div>
 <script id="kora-vault-data" type="application/octet-stream">${payloadBase64}</script>
 <script>
@@ -270,7 +172,7 @@ async function unlock() {
   ok.style.display = 'none';
   filesEl.innerHTML = '';
   if (!window.crypto || !window.crypto.subtle) {
-    err.innerHTML = 'Bu yerel önizlemede şifreleme motoru kapalı. Bir dahaki sefere <strong>WhatsApp / iPhone Linki Üret</strong> seçeneğini kullanın veya dosyayı kaydedip Safari\\'den <strong>kora-araclar.vercel.app/dosya-kasasi</strong> sayfasına yükleyin.';
+    err.innerHTML = 'Bu yerel önizlemede tarayıcı şifreleme motoru kapalı. Dosyayı kaydedip Safari\\'den <strong>kora-araclar.vercel.app/dosya-kasasi</strong> sayfasına yükleyerek çözebilirsiniz.';
     err.style.display = 'block';
     return;
   }
@@ -340,10 +242,6 @@ export default function FileVaultTool() {
 
   const [mode, setMode] = useState('encrypt'); // 'encrypt' | 'decrypt'
   const [filesToLock, setFilesToLock] = useState([]);
-  const [shareUrl, setShareUrl] = useState('');
-  const [copied, setCopied] = useState(false);
-
-  const [vaultId, setVaultId] = useState('');
   const [vaultFile, setVaultFile] = useState(null);
   const [unlockedFiles, setUnlockedFiles] = useState([]);
   const [password, setPassword] = useState('');
@@ -351,21 +249,11 @@ export default function FileVaultTool() {
   const [error, setError] = useState('');
   const [doneMsg, setDoneMsg] = useState('');
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get('id');
-    if (id) {
-      setVaultId(id);
-      setMode('decrypt');
-    }
-  }, []);
-
   const addFilesToLock = (fileList) => {
     const incoming = Array.from(fileList || []);
     if (!incoming.length) return;
     setError('');
     setDoneMsg('');
-    setShareUrl('');
     setFilesToLock((prev) => [...prev, ...incoming]);
   };
 
@@ -373,64 +261,11 @@ export default function FileVaultTool() {
     if (!f) return;
     setError('');
     setDoneMsg('');
-    setVaultId('');
     setUnlockedFiles([]);
     setVaultFile(f);
   };
 
-  const handleCreateShortLink = async () => {
-    if (!filesToLock.length) {
-      setError('Önce şifrelenecek en az 1 dosya veya fotoğraf seçin.');
-      return;
-    }
-    if (password.length < 4) {
-      setError('En az 4 karakterlik bir parola belirleyin.');
-      return;
-    }
-    setError('');
-    setDoneMsg('');
-    setShareUrl('');
-    setBusy(true);
-
-    try {
-      const perFileBudget = Math.max(220 * 1024, Math.floor((1_450_000) / filesToLock.length));
-      const buffers = await Promise.all(
-        filesToLock.map((f) => compressImageIfNeeded(f, perFileBudget))
-      );
-
-      const { out } = await encryptBuffersV2(buffers, password);
-      const b64 = bytesToBase64(out);
-      if (b64.length > 2_350_000) {
-        setError(
-          'Seçili dosyalar kısa link için çok büyük (maks. ~1.7 MB). Bunun yerine ".kora.html İndir" butonunu kullanın.'
-        );
-        setBusy(false);
-        return;
-      }
-
-      const res = await fetch('/api/vault-share', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payload: b64 }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok || !json.id) {
-        throw new Error(json?.error || 'Kısa link oluşturulamadı.');
-      }
-
-      const link = `${window.location.origin}/dosya-kasasi?id=${json.id}`;
-      setShareUrl(link);
-      setDoneMsg(
-        'WhatsApp / iPhone uyumlu kısa şifreli link hazır! Karşı taraf linke tıklayıp doğrudan parolayı girebilir.'
-      );
-    } catch (err) {
-      setError(err?.message || 'Link oluşturulurken hata oluştu.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleEncryptDownloadHtml = async () => {
+  const handleEncrypt = async () => {
     if (!filesToLock.length) {
       setError('Önce şifrelenecek en az 1 dosya veya fotoğraf seçin.');
       return;
@@ -452,7 +287,39 @@ export default function FileVaultTool() {
         }))
       );
 
-      const { out, totalBodyLen } = await encryptBuffersV2(buffers, password);
+      const totalBodyLen = buffers.reduce((s, b) => s + b.bytes.length, 0);
+      const metaBytes = new TextEncoder().encode(
+        JSON.stringify({
+          files: buffers.map((b) => ({
+            name: b.name,
+            type: b.type,
+            size: b.bytes.length,
+          })),
+        })
+      );
+
+      const inner = new Uint8Array(4 + metaBytes.length + totalBodyLen);
+      new DataView(inner.buffer).setUint32(0, metaBytes.length, false);
+      inner.set(metaBytes, 4);
+      let offset = 4 + metaBytes.length;
+      for (const b of buffers) {
+        inner.set(b.bytes, offset);
+        offset += b.bytes.length;
+      }
+
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveVaultKey(password, salt);
+      const cipher = new Uint8Array(
+        await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, inner)
+      );
+
+      const out = new Uint8Array(6 + 16 + 12 + cipher.length);
+      out.set(MAGIC_V2, 0);
+      out.set(salt, 6);
+      out.set(iv, 22);
+      out.set(cipher, 34);
+
       const baseLabel =
         filesToLock.length === 1 ? filesToLock[0].name : `kora-paket-${filesToLock.length}-dosya`;
       const html = buildSelfOpeningVaultHtml(
@@ -463,7 +330,9 @@ export default function FileVaultTool() {
       );
       const outName = `${baseLabel}.kora.html`;
       triggerDownload(new Blob([html], { type: 'text/html;charset=utf-8' }), outName);
-      setDoneMsg(`"${outName}" (${filesToLock.length} dosya) indirildi.`);
+      setDoneMsg(
+        `"${outName}" (${filesToLock.length} dosya, sıfır kalite kaybı) şifrelendi ve indirildi.`
+      );
     } catch {
       setError('Dosyalar şifrelenirken hata oluştu.');
     } finally {
@@ -472,7 +341,7 @@ export default function FileVaultTool() {
   };
 
   const handleDecrypt = async () => {
-    if (!vaultId && !vaultFile) {
+    if (!vaultFile) {
       setError('Önce çözülecek .kora.html veya .kora dosyasını seçin.');
       return;
     }
@@ -487,35 +356,24 @@ export default function FileVaultTool() {
 
     try {
       let raw;
-      if (vaultId) {
-        const res = await fetch(`/api/vault-share?id=${encodeURIComponent(vaultId)}`);
-        const json = await res.json();
-        if (!res.ok || !json.ok || !json.payload) {
-          setError(json?.error || 'Şifreli kasa bulunamadı veya 24 saatlik süresi doldu.');
+      const lower = vaultFile.name.toLowerCase();
+      if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+        const text = await vaultFile.text();
+        const match = text.match(/id="kora-vault-data"[^>]*>([\s\S]*?)<\/script>/i);
+        if (!match) {
+          setError('Bu HTML dosyasında Kora kasa verisi bulunamadı.');
           setBusy(false);
           return;
         }
-        raw = base64ToBytes(json.payload);
+        raw = base64ToBytes(match[1]);
       } else {
-        const lower = vaultFile.name.toLowerCase();
-        if (lower.endsWith('.html') || lower.endsWith('.htm')) {
-          const text = await vaultFile.text();
-          const match = text.match(/id="kora-vault-data"[^>]*>([\s\S]*?)<\/script>/i);
-          if (!match) {
-            setError('Bu HTML dosyasında Kora kasa verisi bulunamadı.');
-            setBusy(false);
-            return;
-          }
-          raw = base64ToBytes(match[1]);
-        } else {
-          raw = new Uint8Array(await vaultFile.arrayBuffer());
-        }
+        raw = new Uint8Array(await vaultFile.arrayBuffer());
       }
 
       const isV1 = raw.length >= 40 && matchesMagic(raw, MAGIC_V1);
       const isV2 = raw.length >= 40 && matchesMagic(raw, MAGIC_V2);
       if (!isV1 && !isV2) {
-        setError('Bu dosya geçerli bir Kora şifreli kasa verisi değil.');
+        setError('Bu dosya geçerli bir Kora şifreli kasa dosyası değil.');
         setBusy(false);
         return;
       }
@@ -527,7 +385,7 @@ export default function FileVaultTool() {
       const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
       const plain = new Uint8Array(plainBuf);
 
-      const fallback = vaultFile?.name?.replace(/\.kora(\.html)?$/i, '') || 'dosya';
+      const fallback = vaultFile.name.replace(/\.kora(\.html)?$/i, '');
       const restored = unpackPlaintext(plain, isV2, fallback).map((item) => ({
         ...item,
         previewUrl: item.type.startsWith('image/')
@@ -535,19 +393,12 @@ export default function FileVaultTool() {
           : '',
       }));
       setUnlockedFiles(restored);
-      setDoneMsg(`${restored.length} dosya başarıyla çözüldü!`);
+      setDoneMsg(`${restored.length} dosya orijinal kalitesiyle çözüldü!`);
     } catch {
-      setError('Parola yanlış veya veri bozulmuş.');
+      setError('Parola yanlış veya dosya bozulmuş.');
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleCopyLink = async () => {
-    if (!shareUrl) return;
-    await navigator.clipboard.writeText(shareUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
   };
 
   return (
@@ -555,7 +406,7 @@ export default function FileVaultTool() {
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-subtle)] pb-5 sm:flex-row sm:items-center">
         <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs text-emerald-400">
           <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>AES-256-GCM · WhatsApp / iPhone Kısa Link &amp; Çoklu Dosya</span>
+          <span>AES-256-GCM · %100 Sunucusuz &amp; Orijinal Kalite</span>
         </div>
 
         <div className="flex gap-2">
@@ -670,10 +521,7 @@ export default function FileVaultTool() {
                 <span>Seçili Dosyalar ({filesToLock.length})</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setFilesToLock([]);
-                    setShareUrl('');
-                  }}
+                  onClick={() => setFilesToLock([])}
                   className="cursor-pointer text-rose-400 hover:underline"
                 >
                   Tümünü Temizle
@@ -709,74 +557,52 @@ export default function FileVaultTool() {
         </div>
       ) : (
         <div className="space-y-4">
-          {vaultId ? (
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-4 text-xs">
-              <div>
-                <p className="font-semibold text-emerald-300">
-                  Şifreli Kasa Linkten Hazır (#{vaultId})
+          <input
+            ref={decryptRef}
+            type="file"
+            accept=".kora,.html,.htm,text/html,application/octet-stream"
+            className="hidden"
+            onChange={(e) => {
+              handleSelectVaultFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <div
+            onClick={() => decryptRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              handleSelectVaultFile(e.dataTransfer.files?.[0]);
+            }}
+            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-primary)]/35 px-6 py-10 text-center transition-colors hover:border-[var(--ink-primary)]/45"
+          >
+            {vaultFile ? (
+              <>
+                <FileLock2 className="h-8 w-8 text-emerald-400" />
+                <p className="mt-3 text-sm font-semibold text-[var(--ink-primary)]">
+                  {vaultFile.name}
                 </p>
-                <p className="mt-0.5 text-[var(--ink-muted)]">
-                  Dosya seçmenize gerek yok; sadece aşağıya parolayı yazıp çözün.
+                <p className="mt-1 font-mono-tech text-xs text-[var(--ink-muted)]">
+                  {formatBytes(vaultFile.size)} · Değiştirmek için tıklayın
                 </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setVaultId('')}
-                className="shrink-0 cursor-pointer rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-[var(--ink-muted)] hover:text-white"
-              >
-                Dosya Seç
-              </button>
-            </div>
-          ) : (
-            <>
-              <input
-                ref={decryptRef}
-                type="file"
-                accept=".kora,.html,.htm,text/html,application/octet-stream"
-                className="hidden"
-                onChange={(e) => {
-                  handleSelectVaultFile(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-              <div
-                onClick={() => decryptRef.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  handleSelectVaultFile(e.dataTransfer.files?.[0]);
-                }}
-                className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-primary)]/35 px-6 py-10 text-center transition-colors hover:border-[var(--ink-primary)]/45"
-              >
-                {vaultFile ? (
-                  <>
-                    <FileLock2 className="h-8 w-8 text-emerald-400" />
-                    <p className="mt-3 text-sm font-semibold text-[var(--ink-primary)]">
-                      {vaultFile.name}
-                    </p>
-                    <p className="mt-1 font-mono-tech text-xs text-[var(--ink-muted)]">
-                      {formatBytes(vaultFile.size)} · Değiştirmek için tıklayın
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <Upload className="h-8 w-8 text-[var(--ink-muted)]" />
-                    <p className="mt-3 text-sm font-medium text-[var(--ink-primary)]">
-                      Çözmek istediğiniz .kora.html veya .kora dosyasını seçin
-                    </p>
-                    <p className="mt-1 text-xs text-[var(--ink-muted)]">
-                      iPhone / Android cihazlar arasında tam uyumlu çalışır
-                    </p>
-                  </>
-                )}
-              </div>
-            </>
-          )}
+              </>
+            ) : (
+              <>
+                <Upload className="h-8 w-8 text-[var(--ink-muted)]" />
+                <p className="mt-3 text-sm font-medium text-[var(--ink-primary)]">
+                  Çözmek istediğiniz .kora.html veya .kora dosyasını seçin
+                </p>
+                <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                  iPhone / Android cihazlar arasında kalite kaybı olmadan çalışır
+                </p>
+              </>
+            )}
+          </div>
         </div>
       )}
 
-      <div className="space-y-3">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="flex-1">
           <label className="mb-1.5 block text-xs font-medium text-[var(--ink-primary)]">
             Kasa Parolası
           </label>
@@ -788,12 +614,9 @@ export default function FileVaultTool() {
             spellCheck={false}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                if (mode === 'encrypt') handleCreateShortLink();
-                else handleDecrypt();
-              }
-            }}
+            onKeyDown={(e) =>
+              e.key === 'Enter' && (mode === 'encrypt' ? handleEncrypt() : handleDecrypt())
+            }
             placeholder={
               mode === 'encrypt'
                 ? 'Dosyaları kilitlemek için parola yazın'
@@ -803,65 +626,22 @@ export default function FileVaultTool() {
           />
         </div>
 
-        {mode === 'encrypt' ? (
-          <div className="flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              disabled={busy || filesToLock.length === 0}
-              onClick={handleCreateShortLink}
-              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--ink-primary)] px-4 py-2.5 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90 disabled:opacity-40"
-            >
-              <Link2 className="h-4 w-4" />
-              <span>{busy ? 'Şifreleniyor...' : 'WhatsApp / iPhone Linki Üret'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy || filesToLock.length === 0}
-              onClick={handleEncryptDownloadHtml}
-              className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--ink-primary)]/45 disabled:opacity-40"
-            >
-              <Download className="h-4 w-4" />
-              <span>.kora.html İndir</span>
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            disabled={busy || (!vaultId && !vaultFile)}
-            onClick={handleDecrypt}
-            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--ink-primary)] px-5 py-2.5 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90 disabled:opacity-40"
-          >
-            <Unlock className="h-4 w-4" />
-            <span>{busy ? 'Çözülüyor...' : 'Kilidi Aç ve Dosyaları Göster'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={busy || (mode === 'encrypt' ? filesToLock.length === 0 : !vaultFile)}
+          onClick={mode === 'encrypt' ? handleEncrypt : handleDecrypt}
+          className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--ink-primary)] px-5 py-2.5 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90 disabled:opacity-40"
+        >
+          <Download className="h-4 w-4" />
+          <span>
+            {busy
+              ? 'İşleniyor...'
+              : mode === 'encrypt'
+                ? 'Şifrele ve .kora.html İndir'
+                : 'Çöz ve Dosyaları Göster'}
+          </span>
+        </button>
       </div>
-
-      {mode === 'encrypt' && shareUrl && (
-        <div className="space-y-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-              <Link2 className="h-4 w-4" />
-              <span>Tek Tıkla Açılan Kasa Linki (24 Saat)</span>
-            </span>
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
-            >
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? 'Kopyalandı' : 'Linki Kopyala'}</span>
-            </button>
-          </div>
-          <input
-            type="text"
-            readOnly
-            value={shareUrl}
-            onClick={(e) => e.target.select()}
-            className="font-mono w-full rounded-xl border border-emerald-500/25 bg-black/25 px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
-          />
-        </div>
-      )}
 
       {mode === 'decrypt' && unlockedFiles.length > 0 && (
         <div className="space-y-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4">
