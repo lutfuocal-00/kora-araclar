@@ -16,6 +16,10 @@ import {
   Coins,
   StickyNote,
   Shield,
+  SlidersHorizontal,
+  Check,
+  RotateCcw,
+  X,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 
@@ -122,6 +126,9 @@ function ToolDrumCard({ tool, control = {}, isBackground = false }) {
 
 export default function MutoscopeToolStage({
   tools = TOOLS_LIST,
+  allTools = TOOLS_LIST,
+  selectedDrumIds = null,
+  onChangeDrumIds,
   toolControls = {},
   activeIndex,
   onChangeIndex,
@@ -132,6 +139,7 @@ export default function MutoscopeToolStage({
   const touchStartYRef = useRef(null);
   const [hoveredTick, setHoveredTick] = useState(null);
   const [direction, setDirection] = useState(1);
+  const [customizing, setCustomizing] = useState(false);
   const [isMobile, setIsMobile] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
@@ -171,11 +179,16 @@ export default function MutoscopeToolStage({
 
   useEffect(() => {
     const onWheel = (e) => {
+      if (customizing) return;
       if (Math.abs(e.deltaY) < 8) return;
       e.preventDefault();
       stepDrum(e.deltaY > 0 ? 1 : -1);
     };
     const onKeyDown = (e) => {
+      if (customizing) {
+        if (e.key === 'Escape') setCustomizing(false);
+        return;
+      }
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
         e.preventDefault();
         stepDrum(1);
@@ -190,7 +203,25 @@ export default function MutoscopeToolStage({
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [activeIndex]);
+  }, [activeIndex, customizing]);
+
+  const activeIdSet = new Set(
+    Array.isArray(selectedDrumIds) && selectedDrumIds.length > 0
+      ? selectedDrumIds
+      : allTools.map((t) => t.id)
+  );
+
+  const toggleToolInDrum = (id) => {
+    if (!onChangeDrumIds) return;
+    const next = new Set(activeIdSet);
+    if (next.has(id)) {
+      if (next.size <= 1) return; // Always keep at least 1 card in 3D Vitrin
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+    onChangeDrumIds(Array.from(next));
+  };
 
   return (
     <main
@@ -213,13 +244,25 @@ export default function MutoscopeToolStage({
         <p className="font-mono-tech mx-auto truncate text-[10px] text-[var(--ink-muted)] sm:text-[11px]">
           {activeTool.category} / {activeTool.tag}
         </p>
-        <button
-          type="button"
-          onClick={onShowAllGrid}
-          className="font-mono-tech cursor-pointer text-[10px] text-[var(--ink-primary)] underline underline-offset-4"
-        >
-          TÜMÜ
-        </button>
+        <div className="flex items-center gap-3">
+          {onChangeDrumIds && (
+            <button
+              type="button"
+              onClick={() => setCustomizing(true)}
+              className="font-mono-tech inline-flex cursor-pointer items-center gap-1 text-[10px] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>ÖZELLEŞTİR</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onShowAllGrid}
+            className="font-mono-tech cursor-pointer text-[10px] text-[var(--ink-primary)] underline underline-offset-4"
+          >
+            TÜMÜ
+          </button>
+        </div>
       </div>
 
       {/* Center 3D Drum */}
@@ -368,6 +411,132 @@ export default function MutoscopeToolStage({
           </button>
         </div>
       </div>
+
+      {/* 3D Vitrin Customization Modal */}
+      <AnimatePresence>
+        {customizing && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setCustomizing(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[84dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-5 text-[var(--ink-primary)] shadow-2xl backdrop-blur-2xl sm:p-6"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+                <div>
+                  <h2 className="text-base font-semibold tracking-tight sm:text-lg">
+                    3D Vitrinini Özelleştir
+                  </h2>
+                  <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                    Vitrinde dönmesini istediğin araçları seç veya çıkar ({activeIdSet.size} /{' '}
+                    {allTools.length} seçili).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomizing(false)}
+                  aria-label="Kapat"
+                  className="cursor-pointer rounded-full border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChangeDrumIds(null)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 px-3 py-1.5 text-[11px] font-medium hover:border-[var(--ink-primary)]/45"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Tümünü Göster (Varsayılan)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeDrumIds(
+                      allTools
+                        .filter((t) => t.category.includes('GÜVENLİK'))
+                        .map((t) => t.id)
+                    )
+                  }
+                  className="cursor-pointer rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 px-3 py-1.5 text-[11px] font-medium hover:border-[var(--ink-primary)]/45"
+                >
+                  Sadece Güvenlik
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeDrumIds(
+                      allTools
+                        .filter((t) => !t.category.includes('GÜVENLİK'))
+                        .map((t) => t.id)
+                    )
+                  }
+                  className="cursor-pointer rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 px-3 py-1.5 text-[11px] font-medium hover:border-[var(--ink-primary)]/45"
+                >
+                  Günlük &amp; Finans
+                </button>
+              </div>
+
+              <div className="mt-4 grid flex-1 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                {allTools.map((tool) => {
+                  const Icon = TOOL_ICONS[tool.id] || ShieldAlert;
+                  const selected = activeIdSet.has(tool.id);
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      onClick={() => toggleToolInDrum(tool.id)}
+                      className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-all ${
+                        selected
+                          ? 'border-emerald-500/45 bg-emerald-500/12 text-[var(--ink-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/35 text-[var(--ink-muted)] opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold">{tool.short}</p>
+                          <p className="truncate text-[10px] opacity-75">{tool.tag}</p>
+                        </div>
+                      </div>
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] ${
+                          selected
+                            ? 'border-emerald-400 bg-emerald-400 text-black'
+                            : 'border-[var(--border-subtle)]'
+                        }`}
+                      >
+                        {selected && <Check className="h-3 w-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-4 flex justify-end border-t border-[var(--border-subtle)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setCustomizing(false)}
+                  className="cursor-pointer rounded-xl bg-[var(--ink-primary)] px-5 py-2 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90"
+                >
+                  Tamam
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

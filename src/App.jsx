@@ -27,6 +27,7 @@ import CurrencyGoldTool from './tools/CurrencyGoldTool';
 
 const DEFAULT_THEME = THEME_PRESETS[0];
 const THEME_STORAGE_KEY = 'kora-araclar-theme-v1';
+const DRUM_TOOLS_STORAGE_KEY = 'kora-drum-tools-v1';
 const SITE_ORIGIN = 'https://kora-araclar.vercel.app';
 const DEFAULT_TITLE = 'Kora Araçlar — Reklamsız Siber Güvenlik ve Günlük Web Araçları';
 const DEFAULT_DESC =
@@ -64,6 +65,20 @@ function loadSavedTheme() {
   return DEFAULT_THEME;
 }
 
+function loadSavedDrumIds() {
+  try {
+    const raw = localStorage.getItem(DRUM_TOOLS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
 const TOOL_COMPONENTS = {
   cyberchef: CyberChefTool,
   hashjwt: SecurityHashJwtTool,
@@ -94,6 +109,7 @@ export default function App() {
   });
   const [activeView, setActiveView] = useState(resolveViewFromLocation); // 'drum' | 'all' | 'admin' | toolId
   const [drumIndex, setDrumIndex] = useState(0);
+  const [customDrumIds, setCustomDrumIds] = useState(loadSavedDrumIds);
   const initialTrackedRef = useRef(false);
 
   useEffect(() => {
@@ -206,6 +222,28 @@ export default function App() {
       ),
     [siteConfig.toolControls]
   );
+
+  const drumTools = useMemo(() => {
+    if (!Array.isArray(customDrumIds) || customDrumIds.length === 0) {
+      return visibleTools;
+    }
+    const filtered = visibleTools.filter((t) => customDrumIds.includes(t.id));
+    return filtered.length > 0 ? filtered : visibleTools;
+  }, [visibleTools, customDrumIds]);
+
+  const updateDrumIds = (nextIds) => {
+    setCustomDrumIds(nextIds);
+    setDrumIndex(0);
+    try {
+      if (!nextIds || nextIds.length === 0 || nextIds.length >= visibleTools.length) {
+        localStorage.removeItem(DRUM_TOOLS_STORAGE_KEY);
+      } else {
+        localStorage.setItem(DRUM_TOOLS_STORAGE_KEY, JSON.stringify(nextIds));
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+  };
 
   const currentMeta = visibleTools.find((t) => t.id === activeView);
 
@@ -327,7 +365,10 @@ export default function App() {
 
         {activeView === 'drum' && (
           <MutoscopeToolStage
-            tools={visibleTools}
+            tools={drumTools}
+            allTools={visibleTools}
+            selectedDrumIds={customDrumIds}
+            onChangeDrumIds={updateDrumIds}
             toolControls={siteConfig.toolControls}
             activeIndex={drumIndex}
             onChangeIndex={setDrumIndex}
