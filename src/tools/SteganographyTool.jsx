@@ -583,7 +583,7 @@ export default function SteganographyTool() {
                     <span>{copied ? 'Kopyalandı' : 'Kopyala'}</span>
                   </button>
                 </div>
-                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono-tech text-xs text-[var(--ink-primary)]">
+                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-[var(--ink-primary)]">
                   {decodedText}
                 </pre>
               </div>

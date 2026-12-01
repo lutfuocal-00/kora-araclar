@@ -450,7 +450,7 @@ export default function SecretNoteTool() {
                 readOnly
                 value={shareUrl}
                 onClick={(e) => e.target.select()}
-                className="font-mono-tech w-full rounded-xl border border-emerald-500/25 bg-black/25 px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
+                className="font-mono w-full rounded-xl border border-emerald-500/25 bg-black/25 px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
               />
               {linkModeInfo && (
                 <p className="text-[11px] text-emerald-200/80">{linkModeInfo}</p>
@@ -471,7 +471,7 @@ export default function SecretNoteTool() {
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
               placeholder="https://kora-araclar.vercel.app/sifreli-not?id=..."
-              className="font-mono-tech w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-3 text-xs text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none"
+              className="font-mono w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-3 text-xs text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none"
             />
           </div>
 

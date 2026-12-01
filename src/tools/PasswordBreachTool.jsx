@@ -249,7 +249,7 @@ export default function PasswordBreachTool() {
                 setBreachResult(null);
               }}
               placeholder="Parola üretin veya kontrol etmek istediğiniz parolayı yazın"
-              className="font-mono-tech w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 py-3 pr-10 pl-3.5 text-sm text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
+              className="font-mono w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/70 py-3 pr-10 pl-3.5 text-sm text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
             />
             <button
               type="button"
