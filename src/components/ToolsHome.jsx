@@ -203,6 +203,39 @@ export default function ToolsHome({
           );
         })}
       </div>
+
+      {/* Sık Sorulan Sorular — SEO & AI-SEO için doğal bilgi bloğu */}
+      <div className="mt-14 border-t border-[var(--border-subtle)] pt-10">
+        <h2 className="text-lg font-semibold tracking-tight text-[var(--ink-primary)] sm:text-xl">
+          Sık Sorulan Sorular
+        </h2>
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+              Dosyalarım sunucuya yükleniyor mu?
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--ink-muted)]">
+              Hayır. PDF sayfa silme, AES-256 dosya kasası, EXIF silme, görsel sıkıştırma ve QR kod üretimi tamamen tarayıcınızda çalışır; verileriniz cihazınızdan çıkmaz.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+              Ücretli mi veya üyelik gerekiyor mu?
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--ink-muted)]">
+              Tüm araçlar ücretsiz ve reklamsızdır. Kayıt olmadan doğrudan kullanabilir, topluluk oylamasıyla eklenecek yeni araçları önerebilirsiniz.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+              Telefona uygulama gibi kurulur mu?
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--ink-muted)]">
+              Evet. Android&apos;de Chrome menüsünden &ldquo;Uygulamayı Yükle&rdquo;, iOS&apos;ta Safari Paylaş menüsünden &ldquo;Ana Ekrana Ekle&rdquo; diyerek mobil uygulama olarak kullanabilirsiniz.
+            </p>
+          </div>
+        </div>
+      </div>
     </section>
   );
 }

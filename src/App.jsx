@@ -324,7 +324,8 @@ export default function App() {
       path = currentMeta.slug;
     } else if (activeView === 'all') {
       title = 'Tüm Araçlar — Kora Araçlar';
-      desc = 'Siber Şef, Hash & JWT, URL İncele, EXIF Silici, QR Kod, Görsel Sıkıştırıcı, Renk ve Hız Testi araçlarının tamamı.';
+      desc =
+        'PDF Birleştir/Sayfa Sil, AES-256 Dosya Kasası, Şifreli Not, QR Kod, EXIF Silici, Parola Sızıntı Kontrolü, Canlı Döviz & Altın, Siber Şef ve Hız Testi araçlarının tamamı.';
       path = '/araclar';
     }
     document.title = title;
