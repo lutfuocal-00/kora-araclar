@@ -1,6 +1,7 @@
-const CACHE_NAME = 'kora-araclar-v6';
+const CACHE_NAME = 'kora-araclar-v7';
 const PRECACHE_URLS = [
   '/',
+  '/araclar',
   '/admin.html',
   '/manifest.webmanifest',
   '/admin-manifest.webmanifest',
@@ -41,6 +42,23 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+
+  // Content-hashed Vite assets are immutable: Cache-First for instant repeat loads
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
 
   event.respondWith(
     fetch(event.request)

@@ -69,7 +69,7 @@ export default function ToolsHome({
     <section className="relative z-10 mx-auto max-w-6xl px-4 pt-24 pb-14 sm:px-6 sm:pt-32 sm:pb-16">
       {/* Hero */}
       <div className="max-w-3xl">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3 py-1 text-[11px] text-[var(--ink-muted)] backdrop-blur-md sm:text-xs">
+        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1 text-[11px] text-[var(--ink-muted)] sm:text-xs">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
           Dosyalar cihazından çıkmaz · Kayıt gerekmez
         </div>
@@ -109,14 +109,14 @@ export default function ToolsHome({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Araç ara... (ör. PDF, Döviz, Not)"
-              className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 py-2.5 pr-4 pl-11 text-sm text-[var(--ink-primary)] placeholder-[var(--ink-muted)] backdrop-blur-md focus:border-[var(--ink-primary)] focus:outline-none sm:py-3"
+              className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)] py-2.5 pr-4 pl-11 text-sm text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none sm:py-3"
             />
           </div>
           {onOpenSuggestions && (
             <button
               type="button"
               onClick={onOpenSuggestions}
-              className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-full border border-amber-400/35 bg-amber-400/12 px-4 py-2.5 text-xs font-semibold text-amber-200 backdrop-blur-md transition-colors hover:bg-amber-400/20 sm:px-5 sm:py-3"
+              className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-full border border-amber-400/35 bg-amber-400/12 px-4 py-2.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-400/20 sm:px-5 sm:py-3"
             >
               <Lightbulb className="h-4 w-4 text-amber-300" />
               <span>Sonraki Aracı Sen Seç</span>
@@ -158,9 +158,9 @@ export default function ToolsHome({
               type="button"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, delay: idx * 0.03 }}
+              transition={{ duration: 0.22, delay: Math.min(idx, 5) * 0.025 }}
               onClick={() => onSelectTool(tool.id)}
-              className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-4 text-left backdrop-blur-xl transition-all hover:border-[var(--ink-primary)]/35 hover:bg-[var(--bg-secondary)]/90 sm:p-6"
+              className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 p-4 text-left transition-colors hover:border-[var(--ink-primary)]/35 hover:bg-[var(--bg-secondary)] sm:p-6"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
