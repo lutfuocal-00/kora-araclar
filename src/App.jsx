@@ -371,6 +371,15 @@ export default function App() {
         <AtmosBackground themeConfig={themeConfig} />
 
         {!isAdminShell && (
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[999] focus:rounded-full focus:bg-[var(--ink-primary)] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-[var(--bg-primary)] focus:shadow-lg"
+          >
+            İçeriğe atla
+          </a>
+        )}
+
+        {!isAdminShell && (
           <StudioHeader
             tools={visibleTools}
             activeView={activeView}
@@ -446,33 +455,39 @@ export default function App() {
           />
         )}
 
-        {activeView === 'drum' && (
-          <MutoscopeToolStage
-            tools={drumTools}
-            allTools={visibleTools}
-            selectedDrumIds={customDrumIds}
-            onChangeDrumIds={updateDrumIds}
-            toolControls={siteConfig.toolControls}
-            activeIndex={drumIndex}
-            onChangeIndex={setDrumIndex}
-            onSelectTool={openView}
-            onShowAllGrid={() => openView('all')}
-            isStandalone={isStandalone}
-          />
-        )}
+        {(activeView === 'drum' || activeView === 'all') && (
+          <main id="main-content" tabIndex={-1} className="outline-none">
+            {activeView === 'drum' && (
+              <MutoscopeToolStage
+                tools={drumTools}
+                allTools={visibleTools}
+                selectedDrumIds={customDrumIds}
+                onChangeDrumIds={updateDrumIds}
+                toolControls={siteConfig.toolControls}
+                activeIndex={drumIndex}
+                onChangeIndex={setDrumIndex}
+                onSelectTool={openView}
+                onShowAllGrid={() => openView('all')}
+                isStandalone={isStandalone}
+              />
+            )}
 
-        {activeView === 'all' && (
-          <ToolsHome
-            tools={visibleTools}
-            recentToolIds={recentToolIds}
-            toolControls={siteConfig.toolControls}
-            onSelectTool={openView}
-            onOpenSuggestions={() => setSuggestionsOpen(true)}
-          />
+            {activeView === 'all' && (
+              <ToolsHome
+                tools={visibleTools}
+                recentToolIds={recentToolIds}
+                toolControls={siteConfig.toolControls}
+                onSelectTool={openView}
+                onOpenSuggestions={() => setSuggestionsOpen(true)}
+              />
+            )}
+          </main>
         )}
 
         {ActiveToolComponent && (
           <motion.main
+            id="main-content"
+            tabIndex={-1}
             key={activeView}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
