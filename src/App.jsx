@@ -126,6 +126,7 @@ export default function App() {
   });
   const [activeView, setActiveView] = useState(resolveViewFromLocation); // 'drum' | 'all' | 'admin' | toolId
   const [drumIndex, setDrumIndex] = useState(0);
+  const [drumDirection, setDrumDirection] = useState(1);
   const [customDrumIds, setCustomDrumIds] = useState(loadSavedDrumIds);
   const initialTrackedRef = useRef(false);
   const isStandalone = useMemo(() => {
@@ -381,7 +382,7 @@ export default function App() {
             : ''
         }`}
       >
-        <AtmosBackground themeConfig={effectiveThemeConfig} />
+        <AtmosBackground themeConfig={effectiveThemeConfig} transitionDir={drumDirection} />
 
         {!isAdminShell && (
           <a
@@ -478,7 +479,15 @@ export default function App() {
                 onChangeDrumIds={updateDrumIds}
                 toolControls={siteConfig.toolControls}
                 activeIndex={drumIndex}
-                onChangeIndex={setDrumIndex}
+                onChangeIndex={(nextIdx) => {
+                  const len = drumTools.length;
+                  if (len > 1 && nextIdx !== drumIndex) {
+                    const fwd = (nextIdx - drumIndex + len) % len;
+                    const bwd = (drumIndex - nextIdx + len) % len;
+                    setDrumDirection(fwd <= bwd ? 1 : -1);
+                  }
+                  setDrumIndex(nextIdx);
+                }}
                 onSelectTool={openView}
                 onShowAllGrid={() => openView('all')}
                 isStandalone={isStandalone}
