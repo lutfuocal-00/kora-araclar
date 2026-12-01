@@ -42,7 +42,7 @@ const TOOL_ICONS = {
 
 function ToolDrumCard({ tool, control = {}, isBackground = false }) {
   const Icon = TOOL_ICONS[tool.id] || ShieldAlert;
-  const accent = 'var(--horizon-color, #1153FA)';
+  const accent = tool.accent || 'var(--horizon-color, #1153FA)';
   const isMaintenance = control.visibility === 'maintenance';
 
   return (

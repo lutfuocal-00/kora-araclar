@@ -312,6 +312,17 @@ export default function App() {
   };
 
   const currentMeta = visibleTools.find((t) => t.id === activeView);
+  const activeStageAccent =
+    activeView === 'drum'
+      ? drumTools[drumIndex]?.accent
+      : currentMeta?.accent || null;
+  const effectiveThemeConfig = useMemo(
+    () =>
+      activeStageAccent
+        ? { ...themeConfig, horizonColor: activeStageAccent }
+        : themeConfig,
+    [themeConfig, activeStageAccent]
+  );
 
   useEffect(() => {
     if (typeof document === 'undefined' || activeView === 'admin') return;
@@ -368,7 +379,7 @@ export default function App() {
             : ''
         }`}
       >
-        <AtmosBackground themeConfig={themeConfig} />
+        <AtmosBackground themeConfig={effectiveThemeConfig} />
 
         {!isAdminShell && (
           <a

@@ -36,7 +36,26 @@ function createFibonacciSphere(numPoints) {
 
 export default function AtmosBackground({ themeConfig }) {
   const canvasRef = useRef(null);
+  const horizonLayerRef = useRef(null);
+  const ambientLayerRef = useRef(null);
+  const bloomLayerRef = useRef(null);
   const { bgColor, horizonColor, glowIntensity, isLight } = themeConfig;
+
+  const targetRgbRef = useRef(hexToRgb(horizonColor));
+  const currentRgbRef = useRef({ ...hexToRgb(horizonColor) });
+  const bgColorRef = useRef(bgColor);
+  const glowRef = useRef(glowIntensity);
+  const isLightRef = useRef(isLight);
+
+  useEffect(() => {
+    targetRgbRef.current = hexToRgb(horizonColor);
+  }, [horizonColor]);
+
+  useEffect(() => {
+    bgColorRef.current = bgColor;
+    glowRef.current = glowIntensity;
+    isLightRef.current = isLight;
+  }, [bgColor, glowIntensity, isLight]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -153,10 +172,33 @@ export default function AtmosBackground({ themeConfig }) {
 
     const render = () => {
       ctx.clearRect(0, 0, width, height);
-      const { r, g, b } = hexToRgb(horizonColor);
-      const particleColor = isLight
+
+      // Smoothly interpolate current RGB toward target card color (Cineflow-style)
+      const cur = currentRgbRef.current;
+      const tgt = targetRgbRef.current;
+      cur.r += (tgt.r - cur.r) * 0.085;
+      cur.g += (tgt.g - cur.g) * 0.085;
+      cur.b += (tgt.b - cur.b) * 0.085;
+      const rr = Math.round(cur.r);
+      const gg = Math.round(cur.g);
+      const bb = Math.round(cur.b);
+      const lightMode = isLightRef.current;
+      const intensity = glowRef.current / 100;
+      const baseBg = bgColorRef.current;
+      const particleColor = lightMode
         ? '18, 18, 18'
-        : `${Math.min(255, r + 90)}, ${Math.min(255, g + 90)}, ${Math.min(255, b + 90)}`;
+        : `${Math.min(255, rr + 90)}, ${Math.min(255, gg + 90)}, ${Math.min(255, bb + 90)}`;
+
+      if (horizonLayerRef.current) {
+        horizonLayerRef.current.style.opacity = String(intensity);
+        horizonLayerRef.current.style.background = `linear-gradient(180deg, rgba(${rr}, ${gg}, ${bb}, 0) 0%, rgba(${rr}, ${gg}, ${bb}, 0.30) 28%, rgba(${rr}, ${gg}, ${bb}, 0.64) 52%, rgba(${Math.min(255, rr + 45)}, ${Math.min(255, gg + 45)}, ${Math.min(255, bb + 45)}, 0.88) 76%, rgba(${Math.min(255, rr + 90)}, ${Math.min(255, gg + 90)}, ${Math.min(255, bb + 90)}, 1) 100%)`;
+      }
+      if (ambientLayerRef.current) {
+        ambientLayerRef.current.style.background = `linear-gradient(180deg, ${baseBg} 36%, rgba(${rr}, ${gg}, ${bb}, 0.24) 100%)`;
+      }
+      if (bloomLayerRef.current) {
+        bloomLayerRef.current.style.background = `radial-gradient(circle at 50% 48%, rgba(${rr}, ${gg}, ${bb}, ${lightMode ? 0.14 : 0.22}) 0%, transparent 64%)`;
+      }
 
       angle += 0.0028;
 
@@ -166,7 +208,7 @@ export default function AtmosBackground({ themeConfig }) {
         ctx.fillStyle = `rgba(${particleColor}, ${(
           s.alpha *
           twinkle *
-          (isLight ? 0.35 : 0.75)
+          (lightMode ? 0.35 : 0.75)
         ).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
@@ -196,7 +238,7 @@ export default function AtmosBackground({ themeConfig }) {
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onMouseLeave);
     };
-  }, [horizonColor, isLight]);
+  }, []);
 
   const { r, g, b } = hexToRgb(horizonColor);
   const intensity = glowIntensity / 100;
@@ -205,21 +247,30 @@ export default function AtmosBackground({ themeConfig }) {
     <div
       aria-hidden="true"
       style={{ backgroundColor: bgColor }}
-      className="pointer-events-none fixed inset-0 z-0 min-h-[100lvh] overflow-hidden transition-colors duration-300"
+      className="pointer-events-none fixed inset-0 z-0 min-h-[100lvh] overflow-hidden transition-colors duration-500"
     >
       <div
+        ref={bloomLayerRef}
         style={{
-          opacity: intensity,
-          background: `linear-gradient(180deg, rgba(${r}, ${g}, ${b}, 0) 0%, rgba(${r}, ${g}, ${b}, 0.28) 28%, rgba(${r}, ${g}, ${b}, 0.62) 52%, rgba(${Math.min(255, r + 45)}, ${Math.min(255, g + 45)}, ${Math.min(255, b + 45)}, 0.88) 76%, rgba(${Math.min(255, r + 90)}, ${Math.min(255, g + 90)}, ${Math.min(255, b + 90)}, 1) 100%)`,
+          background: `radial-gradient(circle at 50% 48%, rgba(${r}, ${g}, ${b}, ${isLight ? 0.14 : 0.22}) 0%, transparent 64%)`,
         }}
-        className="absolute -right-[120px] -bottom-[210px] -left-[120px] h-[540px] transition-all duration-300 sm:h-[640px]"
+        className="absolute inset-0"
       />
       <div
+        ref={horizonLayerRef}
         style={{
-          background: `linear-gradient(180deg, ${bgColor} 42%, rgba(${r}, ${g}, ${b}, 0.18) 100%)`,
+          opacity: intensity,
+          background: `linear-gradient(180deg, rgba(${r}, ${g}, ${b}, 0) 0%, rgba(${r}, ${g}, ${b}, 0.30) 28%, rgba(${r}, ${g}, ${b}, 0.64) 52%, rgba(${Math.min(255, r + 45)}, ${Math.min(255, g + 45)}, ${Math.min(255, b + 45)}, 0.88) 76%, rgba(${Math.min(255, r + 90)}, ${Math.min(255, g + 90)}, ${Math.min(255, b + 90)}, 1) 100%)`,
+        }}
+        className="absolute -right-[120px] -bottom-[210px] -left-[120px] h-[540px] sm:h-[640px]"
+      />
+      <div
+        ref={ambientLayerRef}
+        style={{
+          background: `linear-gradient(180deg, ${bgColor} 36%, rgba(${r}, ${g}, ${b}, 0.24) 100%)`,
           filter: 'blur(90px)',
         }}
-        className="absolute -top-[90px] left-[12%] h-[78vh] w-[76%] rounded-[1000px] transition-colors duration-300"
+        className="absolute -top-[90px] left-[12%] h-[78vh] w-[76%] rounded-[1000px]"
       />
       <canvas
         ref={canvasRef}

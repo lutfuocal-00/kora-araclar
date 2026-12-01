@@ -10,6 +10,7 @@ export const TOOLS_LIST = [
     short: 'Siber Şef',
     category: 'SİBER GÜVENLİK',
     tag: 'Tarif Zinciri',
+    accent: '#2563EB',
     desc: 'Base32, Base64, Hex, XOR, ROT13, URL ve IP/URL ayıklama adımlarını zincirleyerek veri çözümleyin.',
   },
   {
@@ -19,6 +20,7 @@ export const TOOLS_LIST = [
     short: 'Hash & JWT',
     category: 'SİBER GÜVENLİK',
     tag: 'SHA-256 / JWT',
+    accent: '#4F46E5',
     desc: 'Web Crypto ile SHA-256/512 özet üretin; JWT başlık ve veri içeriğini çift yönlü düzenleyin.',
   },
   {
@@ -28,6 +30,7 @@ export const TOOLS_LIST = [
     short: 'URL İncele',
     category: 'SİBER GÜVENLİK',
     tag: 'Canlı DNS / RDAP',
+    accent: '#E11D48',
     desc: 'Punycode, "@" tuzağı, canlı DNS/RDAP domain yaşı ve gizli yönlendirmeleri analiz edin.',
   },
   {
@@ -37,6 +40,7 @@ export const TOOLS_LIST = [
     short: 'EXIF Silici',
     category: 'GİZLİLİK & GÜVENLİK',
     tag: 'GPS / Meta Veri',
+    accent: '#0891B2',
     desc: 'Fotoğraflardaki gizli GPS konumu, cihaz ve EXIF bilgilerini okuyup tek tıkla temizleyin.',
   },
   {
@@ -46,6 +50,7 @@ export const TOOLS_LIST = [
     short: 'Steganografi',
     category: 'GİZLİLİK & GÜVENLİK',
     tag: 'AES-256 / PNG',
+    accent: '#7C3AED',
     desc: 'PNG görsellerinin piksellerine şifreli gizli metin gömün veya görseldeki gizli mesajı okuyun.',
   },
   {
@@ -55,6 +60,7 @@ export const TOOLS_LIST = [
     short: 'PDF Aracı',
     category: 'GÜNLÜK ARAÇ',
     tag: 'Tarayıcı İçi PDF',
+    accent: '#EA580C',
     desc: 'PDF dosyalarını sunucuya yüklemeden cihazınızda birleştirin, bölün veya istemediğiniz sayfaları silin.',
   },
   {
@@ -64,6 +70,7 @@ export const TOOLS_LIST = [
     short: 'Şifreli Not',
     category: 'GİZLİLİK & GÜVENLİK',
     tag: 'AES-256 / URL #',
+    accent: '#0D9488',
     desc: 'Not ve fotoğrafı tarayıcıda AES-256 ile şifreleyip sunucusuz paylaşılabilir link üretin.',
   },
   {
@@ -73,6 +80,7 @@ export const TOOLS_LIST = [
     short: 'Parola & Sızıntı',
     category: 'SİBER GÜVENLİK',
     tag: 'k-Anonymity / HIBP',
+    accent: '#DC2626',
     desc: 'Güçlü parola veya kelime öbeği üretin; kırılma süresini ve sızıntı durumunu güvenle ölçün.',
   },
   {
@@ -82,6 +90,7 @@ export const TOOLS_LIST = [
     short: 'Dosya Kasası',
     category: 'GİZLİLİK & GÜVENLİK',
     tag: 'AES-256-GCM / .kora',
+    accent: '#10B981',
     desc: 'PDF, ZIP veya fotoğrafları paylaşmadan önce cihazınızda parola ile kilitleyin ve çözün.',
   },
   {
@@ -91,6 +100,7 @@ export const TOOLS_LIST = [
     short: 'Döviz & Altın',
     category: 'FİNANS & GÜNLÜK',
     tag: 'Canlı Kur / Sepet',
+    accent: '#D97706',
     desc: 'Dolar, Euro, Gram, Çeyrek ve Tam Altın kurlarını canlı takip edip çoklu sepet hesaplayın.',
   },
   {
@@ -100,6 +110,7 @@ export const TOOLS_LIST = [
     short: 'QR Kod',
     category: 'GÜNLÜK ARAÇ',
     tag: 'PNG / SVG',
+    accent: '#0284C7',
     desc: 'Bağlantı, metin veya Wi-Fi için özelleştirilebilir yüksek çözünürlüklü QR kod oluşturun.',
   },
   {
@@ -109,6 +120,7 @@ export const TOOLS_LIST = [
     short: 'Görsel',
     category: 'GÜNLÜK ARAÇ',
     tag: 'WebP / JPG',
+    accent: '#DB2777',
     desc: 'Görselleri kaliteden ödün vermeden tarayıcınızda sıkıştırın ve yeniden boyutlandırın.',
   },
   {
@@ -118,6 +130,7 @@ export const TOOLS_LIST = [
     short: 'Renk',
     category: 'TASARIM',
     tag: 'Palet / WCAG',
+    accent: '#8B5CF6',
     desc: 'Otomatik renk paleti üretin ve WCAG AA/AAA erişilebilirlik kontrastını ölçün.',
   },
   {
@@ -127,6 +140,7 @@ export const TOOLS_LIST = [
     short: 'Hız Testi',
     category: 'AĞ & BAĞLANTI',
     tag: 'Ping / Mbps',
+    accent: '#06B6D4',
     desc: 'Ping, jitter, indirme ve yükleme hızınızı tek ekranda reklamsız olarak ölçün.',
   },
 ];
