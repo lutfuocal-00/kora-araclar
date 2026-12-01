@@ -156,7 +156,7 @@ export default function CurrencyGoldTool() {
   }, [data, filter, search]);
 
   return (
-    <div className="space-y-6">
+    <div className="w-full max-w-full space-y-6 overflow-x-hidden">
       {/* Top Status + Refresh */}
       <div className="flex flex-col justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-center">
         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
@@ -228,26 +228,26 @@ export default function CurrencyGoldTool() {
       )}
 
       {/* Converter + Basket Calculator */}
-      <div className="grid gap-5 lg:grid-cols-12">
+      <div className="grid min-w-0 gap-5 lg:grid-cols-12">
         {/* Quick Converter */}
-        <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 lg:col-span-6">
+        <div className="min-w-0 space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 lg:col-span-6">
           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)]">
-            <ArrowLeftRight className="h-4 w-4" />
+            <ArrowLeftRight className="h-4 w-4 shrink-0" />
             <span>Anlık Döviz &amp; Altın Çevirici</span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-12 sm:items-center">
-            <div className="space-y-2 sm:col-span-5">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-12 sm:items-center">
+            <div className="min-w-0 space-y-2 sm:col-span-5">
               <input
                 type="number"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="font-mono-tech w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-3 py-2.5 text-sm text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
+                className="font-mono-tech w-full min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-3 py-2.5 text-sm text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
               />
               <select
                 value={fromCode}
                 onChange={(e) => setFromCode(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
+                className="w-full min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
               >
                 {convertibleList.map((item) => (
                   <option key={item.code} value={item.code}>
@@ -271,14 +271,14 @@ export default function CurrencyGoldTool() {
               </button>
             </div>
 
-            <div className="space-y-2 sm:col-span-5">
-              <div className="font-mono-tech w-full rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-sm font-semibold text-emerald-300">
+            <div className="min-w-0 space-y-2 sm:col-span-5">
+              <div className="font-mono-tech w-full min-w-0 truncate rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-sm font-semibold text-emerald-300">
                 {fmtTry(convertedValue, convertedValue < 10 ? 4 : 2)}
               </div>
               <select
                 value={toCode}
                 onChange={(e) => setToCode(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
+                className="w-full min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
               >
                 {convertibleList.map((item) => (
                   <option key={item.code} value={item.code}>
@@ -291,7 +291,7 @@ export default function CurrencyGoldTool() {
         </div>
 
         {/* Multi-Asset Portfolio Calculator */}
-        <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 lg:col-span-6">
+        <div className="min-w-0 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 lg:col-span-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)]">
               <Calculator className="h-4 w-4" />
@@ -314,7 +314,7 @@ export default function CurrencyGoldTool() {
 
           <div className="max-h-36 space-y-2 overflow-y-auto pr-1">
             {basket.map((row) => (
-              <div key={row.id} className="flex items-center gap-2">
+              <div key={row.id} className="flex min-w-0 items-center gap-2">
                 <input
                   type="number"
                   value={row.qty}
@@ -323,7 +323,7 @@ export default function CurrencyGoldTool() {
                       prev.map((r) => (r.id === row.id ? { ...r, qty: e.target.value } : r))
                     )
                   }
-                  className="font-mono-tech w-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+                  className="font-mono-tech w-18 shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-2 py-1.5 text-xs text-[var(--ink-primary)] sm:w-24 sm:px-2.5"
                 />
                 <select
                   value={row.code}
@@ -332,7 +332,7 @@ export default function CurrencyGoldTool() {
                       prev.map((r) => (r.id === row.id ? { ...r, code: e.target.value } : r))
                     )
                   }
-                  className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+                  className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2 py-1.5 text-xs text-[var(--ink-primary)] sm:px-2.5"
                 >
                   {convertibleList
                     .filter((x) => x.code !== 'TRY')
