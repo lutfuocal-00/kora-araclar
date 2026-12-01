@@ -10,7 +10,6 @@ import ToolFeedbackModal from './components/ToolFeedbackModal';
 import AdminDashboardPage from './components/AdminDashboardPage';
 import MutoscopeToolStage from './components/MutoscopeToolStage';
 import ToolsHome from './components/ToolsHome';
-import PwaSplashScreen from './components/PwaSplashScreen';
 import PwaBottomBar from './components/PwaBottomBar';
 import CyberChefTool from './tools/CyberChefTool';
 import SecurityHashJwtTool from './tools/SecurityHashJwtTool';
@@ -312,10 +311,11 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div
         className={`relative min-h-screen text-[var(--ink-primary)] transition-colors duration-300 ${
-          isStandalone && activeView !== 'admin' ? 'pb-20 lg:pb-0' : ''
+          isStandalone && activeView !== 'admin' && activeView !== 'drum'
+            ? 'pb-24 lg:pb-0'
+            : ''
         }`}
       >
-        <PwaSplashScreen enabled={isStandalone && activeView !== 'admin'} />
         <AtmosBackground themeConfig={themeConfig} />
 
         <StudioHeader
@@ -395,6 +395,7 @@ export default function App() {
             onChangeIndex={setDrumIndex}
             onSelectTool={openView}
             onShowAllGrid={() => openView('all')}
+            isStandalone={isStandalone}
           />
         )}
 
@@ -480,6 +481,7 @@ export default function App() {
 
         {isStandalone && activeView !== 'admin' && (
           <PwaBottomBar
+            tools={visibleTools}
             activeView={activeView}
             onSelectView={openView}
             onOpenSuggestions={() => setSuggestionsOpen(true)}

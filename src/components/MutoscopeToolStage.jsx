@@ -134,6 +134,7 @@ export default function MutoscopeToolStage({
   onChangeIndex,
   onSelectTool,
   onShowAllGrid,
+  isStandalone = false,
 }) {
   const wheelLockRef = useRef(false);
   const touchStartYRef = useRef(null);
@@ -234,7 +235,9 @@ export default function MutoscopeToolStage({
         if (Math.abs(diff) > 32) stepDrum(diff > 0 ? 1 : -1);
         touchStartYRef.current = null;
       }}
-      className="relative z-10 flex h-[100dvh] w-full flex-col justify-between overflow-hidden px-4 pt-20 pb-5 select-none sm:px-8 sm:pt-24 sm:pb-6"
+      className={`relative z-10 flex h-[100dvh] w-full touch-none flex-col justify-between overflow-hidden px-4 pt-24 select-none sm:px-8 sm:pt-28 sm:pb-6 ${
+        isStandalone ? 'pb-24' : 'pb-5'
+      }`}
     >
       {/* Top Metadata Line */}
       <div className="relative z-20 flex items-center justify-between gap-2 text-center">

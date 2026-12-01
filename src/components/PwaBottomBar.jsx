@@ -1,49 +1,355 @@
-import { Coins, Layers, LayoutGrid, Lightbulb, Lock } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Check,
+  Coins,
+  EyeOff,
+  FileLock2,
+  FileText,
+  Gauge,
+  ImageDown,
+  KeyRound,
+  Layers,
+  LayoutGrid,
+  Lightbulb,
+  Link2,
+  Lock,
+  Palette,
+  QrCode,
+  RotateCcw,
+  Shield,
+  ShieldAlert,
+  SlidersHorizontal,
+  StickyNote,
+  X,
+} from 'lucide-react';
+import { TOOLS_LIST } from './StudioHeader';
+
+const DOCK_STORAGE_KEY = 'kora-dock-items-v1';
+const DEFAULT_DOCK_IDS = ['drum', 'all', 'secretnote', 'currency', 'suggest'];
+const MAX_DOCK_ITEMS = 5;
+
+const DOCK_ICONS = {
+  drum: Layers,
+  all: LayoutGrid,
+  suggest: Lightbulb,
+  cyberchef: ShieldAlert,
+  hashjwt: Lock,
+  phishing: Link2,
+  exif: EyeOff,
+  stego: FileLock2,
+  pdf: FileText,
+  secretnote: StickyNote,
+  password: KeyRound,
+  vault: Shield,
+  currency: Coins,
+  qr: QrCode,
+  image: ImageDown,
+  color: Palette,
+  speedtest: Gauge,
+};
+
+function loadDockIds() {
+  try {
+    const raw = localStorage.getItem(DOCK_STORAGE_KEY);
+    if (!raw) return DEFAULT_DOCK_IDS;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length >= 2 && parsed.length <= MAX_DOCK_ITEMS) {
+      return parsed;
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return DEFAULT_DOCK_IDS;
+}
 
 export default function PwaBottomBar({
+  tools = TOOLS_LIST,
   activeView,
   onSelectView,
   onOpenSuggestions,
   theme = 'dark',
 }) {
-  const items = [
-    { id: 'drum', label: 'Vitrin', icon: Layers, action: () => onSelectView('drum') },
-    { id: 'all', label: 'Tümü', icon: LayoutGrid, action: () => onSelectView('all') },
-    { id: 'secretnote', label: 'Not', icon: Lock, action: () => onSelectView('secretnote') },
-    { id: 'currency', label: 'Döviz', icon: Coins, action: () => onSelectView('currency') },
-    { id: 'suggest', label: 'Öner', icon: Lightbulb, action: onOpenSuggestions },
-  ];
+  const [dockIds, setDockIds] = useState(loadDockIds);
+  const [customizing, setCustomizing] = useState(false);
+
+  // Drag-to-scrub liquid lens state (cached rect on pointerDown for 60fps performance)
+  const trackRef = useRef(null);
+  const metricsRef = useRef(null);
+  const [dragState, setDragState] = useState(null); // { x, hoverIdx } | null
+
+  const allOptions = useMemo(
+    () => [
+      { id: 'drum', label: 'Vitrin' },
+      { id: 'all', label: 'Tümü' },
+      ...tools.map((t) => ({ id: t.id, label: t.short })),
+      { id: 'suggest', label: 'Öner' },
+    ],
+    [tools]
+  );
+
+  const dockItems = useMemo(() => {
+    const map = new Map(allOptions.map((o) => [o.id, o]));
+    const resolved = dockIds.map((id) => map.get(id)).filter(Boolean);
+    return resolved.length >= 2
+      ? resolved.slice(0, MAX_DOCK_ITEMS)
+      : DEFAULT_DOCK_IDS.map((id) => map.get(id)).filter(Boolean);
+  }, [dockIds, allOptions]);
+
+  const activeIdx = Math.max(
+    0,
+    dockItems.findIndex((item) => item.id === activeView)
+  );
+  const hasActiveInDock = dockItems.some((item) => item.id === activeView);
+
+  const saveDockIds = (nextIds) => {
+    setDockIds(nextIds);
+    try {
+      localStorage.setItem(DOCK_STORAGE_KEY, JSON.stringify(nextIds));
+    } catch {
+      // ignore storage write error
+    }
+  };
+
+  const toggleDockOption = (id) => {
+    const exists = dockIds.includes(id);
+    if (exists) {
+      if (dockIds.length <= 2) return;
+      saveDockIds(dockIds.filter((x) => x !== id));
+    } else {
+      if (dockIds.length >= MAX_DOCK_ITEMS) return;
+      saveDockIds([...dockIds, id]);
+    }
+  };
+
+  const activateItem = (item) => {
+    if (!item) return;
+    if (item.id === 'suggest') {
+      onOpenSuggestions?.();
+    } else {
+      onSelectView(item.id);
+    }
+  };
+
+  const handlePointerDown = (e) => {
+    const el = trackRef.current;
+    if (!el || dockItems.length === 0) return;
+    el.setPointerCapture?.(e.pointerId);
+    const rect = el.getBoundingClientRect();
+    const itemWidth = rect.width / dockItems.length;
+    metricsRef.current = { left: rect.left, width: rect.width, itemWidth };
+
+    const relX = Math.max(0, Math.min(rect.width - itemWidth, e.clientX - rect.left - itemWidth / 2));
+    const idx = Math.max(
+      0,
+      Math.min(dockItems.length - 1, Math.floor((e.clientX - rect.left) / itemWidth))
+    );
+    setDragState({ x: relX, hoverIdx: idx });
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragState || !metricsRef.current) return;
+    const { left, width, itemWidth } = metricsRef.current;
+    const relX = Math.max(0, Math.min(width - itemWidth, e.clientX - left - itemWidth / 2));
+    const idx = Math.max(
+      0,
+      Math.min(dockItems.length - 1, Math.floor((e.clientX - left) / itemWidth))
+    );
+    setDragState({ x: relX, hoverIdx: idx });
+  };
+
+  const handlePointerEnd = (e) => {
+    if (!dragState) return;
+    const targetIdx = dragState.hoverIdx;
+    setDragState(null);
+    metricsRef.current = null;
+    try {
+      trackRef.current?.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // ignore
+    }
+    activateItem(dockItems[targetIdx]);
+  };
+
+  const isDark = theme === 'dark';
+  const count = dockItems.length;
+  const pillWidthPct = 100 / count;
+  const displayIdx = dragState ? dragState.hoverIdx : activeIdx;
 
   return (
-    <nav
-      aria-label="Uygulama alt menüsü"
-      className={`fixed inset-x-0 bottom-0 z-40 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-2xl lg:hidden ${
-        theme === 'dark'
-          ? 'border-white/12 bg-[#0D1017]/88 text-white'
-          : 'border-black/10 bg-white/88 text-[#121212]'
-      }`}
-    >
-      <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const active = activeView === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={item.action}
-              className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-medium transition-colors ${
-                active
-                  ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
-                  : 'text-[var(--ink-muted)] active:scale-95'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+    <>
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex items-center justify-center gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
+        {/* iOS 26/27 Liquid Glass Capsule Dock */}
+        <nav
+          aria-label="Uygulama alt menüsü"
+          style={{
+            boxShadow: isDark
+              ? '0 14px 36px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(255,255,255,0.08)'
+              : '0 12px 32px rgba(0,0,0,0.14), inset 0 1px 0 rgba(255,255,255,0.92), inset 0 -1px 0 rgba(0,0,0,0.06)',
+          }}
+          className={`pointer-events-auto relative flex w-full max-w-[350px] touch-none items-center rounded-full border p-1.5 backdrop-blur-md select-none ${
+            isDark
+              ? 'border-white/22 bg-[#141824]/65 text-white'
+              : 'border-black/12 bg-white/68 text-[#121212]'
+          }`}
+        >
+          <div
+            ref={trackRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={() => setDragState(null)}
+            className="relative flex w-full items-center"
+          >
+            {/* Sliding Liquid Glass Lens */}
+            {(hasActiveInDock || dragState) && (
+              <div
+                aria-hidden="true"
+                style={{
+                  width: `${pillWidthPct}%`,
+                  transform: dragState
+                    ? `translate3d(${dragState.x}px, 0, 0) scale(1.06)`
+                    : `translate3d(${activeIdx * 100}%, 0, 0) scale(1)`,
+                  transition: dragState
+                    ? 'transform 40ms linear'
+                    : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  boxShadow: isDark
+                    ? 'inset 0 1px 1px rgba(255,255,255,0.55), inset 0 -1px 1px rgba(255,255,255,0.12), 0 4px 16px rgba(0,0,0,0.32)'
+                    : 'inset 0 1px 1px rgba(255,255,255,0.95), 0 4px 14px rgba(0,0,0,0.12)',
+                }}
+                className={`pointer-events-none absolute top-0 bottom-0 left-0 rounded-full border will-change-transform ${
+                  isDark
+                    ? 'border-white/35 bg-gradient-to-b from-white/24 to-white/10'
+                    : 'border-white/90 bg-gradient-to-b from-white/90 to-white/55'
+                }`}
+              />
+            )}
+
+            {dockItems.map((item, idx) => {
+              const Icon = DOCK_ICONS[item.id] || Layers;
+              const isHighlighted = (hasActiveInDock || dragState) && displayIdx === idx;
+              return (
+                <div
+                  key={item.id}
+                  style={{ width: `${pillWidthPct}%` }}
+                  className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-medium transition-opacity duration-150 ${
+                    isHighlighted ? 'opacity-100' : 'opacity-65'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span className="max-w-full truncate px-1">{item.label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </nav>
+
+        {/* Detached Liquid Glass Customize Button */}
+        <button
+          type="button"
+          onClick={() => setCustomizing(true)}
+          aria-label="Alt menüyü özelleştir"
+          style={{
+            boxShadow: isDark
+              ? '0 10px 26px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.28)'
+              : '0 10px 24px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.9)',
+          }}
+          className={`pointer-events-auto flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-90 ${
+            isDark
+              ? 'border-white/22 bg-[#141824]/65 text-white'
+              : 'border-black/12 bg-white/68 text-[#121212]'
+          }`}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+        </button>
       </div>
-    </nav>
+
+      {/* Bottom Dock Customizer Modal */}
+      <AnimatePresence>
+        {customizing && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setCustomizing(false)}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-4 lg:hidden"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 24 }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-5 text-[var(--ink-primary)] shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
+                <div>
+                  <h2 className="text-base font-semibold">Alt Paneli Özelleştir</h2>
+                  <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                    En az 2, en fazla {MAX_DOCK_ITEMS} buton seçebilirsin ({dockIds.length}/
+                    {MAX_DOCK_ITEMS}).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomizing(false)}
+                  aria-label="Kapat"
+                  className="cursor-pointer rounded-full border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mt-3 flex justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => saveDockIds(DEFAULT_DOCK_IDS)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-medium"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Varsayılana Sıfırla</span>
+                </button>
+              </div>
+
+              <div className="mt-3 grid flex-1 grid-cols-2 gap-2 overflow-y-auto pr-1">
+                {allOptions.map((opt) => {
+                  const Icon = DOCK_ICONS[opt.id] || Layers;
+                  const selected = dockIds.includes(opt.id);
+                  const limitReached = !selected && dockIds.length >= MAX_DOCK_ITEMS;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={limitReached}
+                      onClick={() => toggleDockOption(opt.id)}
+                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-left text-xs transition-colors ${
+                        selected
+                          ? 'border-emerald-500/45 bg-emerald-500/14 text-[var(--ink-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 text-[var(--ink-muted)] disabled:opacity-40'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate font-medium">{opt.label}</span>
+                      </span>
+                      {selected && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-4 flex justify-end border-t border-[var(--border-subtle)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setCustomizing(false)}
+                  className="w-full cursor-pointer rounded-xl bg-[var(--ink-primary)] py-2.5 text-xs font-semibold text-[var(--bg-primary)]"
+                >
+                  Tamam
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
