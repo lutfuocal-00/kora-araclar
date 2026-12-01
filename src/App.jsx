@@ -166,6 +166,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      import('./tools/SecretNoteTool').catch(() => {});
+      import('./tools/CurrencyGoldTool').catch(() => {});
+      import('./tools/QrTool').catch(() => {});
+      import('./tools/PdfTool').catch(() => {});
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     fetch('/api/site-state')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -465,7 +475,7 @@ export default function App() {
             key={activeView}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-12 sm:px-6 sm:pt-28 sm:pb-14"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">

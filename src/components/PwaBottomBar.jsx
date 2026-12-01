@@ -134,39 +134,51 @@ export default function PwaBottomBar({
   const handlePointerDown = (e) => {
     const el = trackRef.current;
     if (!el || dockItems.length === 0) return;
-    el.setPointerCapture?.(e.pointerId);
     const rect = el.getBoundingClientRect();
     const itemWidth = rect.width / dockItems.length;
-    metricsRef.current = { left: rect.left, width: rect.width, itemWidth };
-
-    const relX = Math.max(0, Math.min(rect.width - itemWidth, e.clientX - rect.left - itemWidth / 2));
     const idx = Math.max(
       0,
       Math.min(dockItems.length - 1, Math.floor((e.clientX - rect.left) / itemWidth))
     );
-    setDragState({ x: relX, hoverIdx: idx });
+    metricsRef.current = {
+      left: rect.left,
+      width: rect.width,
+      itemWidth,
+      startX: e.clientX,
+      startIdx: idx,
+      dragging: false,
+    };
   };
 
   const handlePointerMove = (e) => {
-    if (!dragState || !metricsRef.current) return;
-    const { left, width, itemWidth } = metricsRef.current;
-    const relX = Math.max(0, Math.min(width - itemWidth, e.clientX - left - itemWidth / 2));
+    const m = metricsRef.current;
+    if (!m) return;
+    if (!m.dragging && Math.abs(e.clientX - m.startX) < 10) return;
+    if (!m.dragging) {
+      m.dragging = true;
+      trackRef.current?.setPointerCapture?.(e.pointerId);
+    }
+    const relX = Math.max(0, Math.min(m.width - m.itemWidth, e.clientX - m.left - m.itemWidth / 2));
     const idx = Math.max(
       0,
-      Math.min(dockItems.length - 1, Math.floor((e.clientX - left) / itemWidth))
+      Math.min(dockItems.length - 1, Math.floor((e.clientX - m.left) / m.itemWidth))
     );
     setDragState({ x: relX, hoverIdx: idx });
   };
 
   const handlePointerEnd = (e) => {
-    if (!dragState) return;
-    const targetIdx = dragState.hoverIdx;
-    setDragState(null);
+    const m = metricsRef.current;
+    if (!m) return;
+    const targetIdx = dragState ? dragState.hoverIdx : m.startIdx;
+    const wasDragging = m.dragging;
     metricsRef.current = null;
-    try {
-      trackRef.current?.releasePointerCapture?.(e.pointerId);
-    } catch {
-      // ignore
+    if (dragState) setDragState(null);
+    if (wasDragging) {
+      try {
+        trackRef.current?.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
     }
     activateItem(dockItems[targetIdx]);
   };
@@ -184,13 +196,13 @@ export default function PwaBottomBar({
           aria-label="Uygulama alt menüsü"
           style={{
             boxShadow: isDark
-              ? '0 14px 36px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(255,255,255,0.08)'
-              : '0 12px 32px rgba(0,0,0,0.14), inset 0 1px 0 rgba(255,255,255,0.92), inset 0 -1px 0 rgba(0,0,0,0.06)',
+              ? '0 12px 28px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.24)'
+              : '0 10px 24px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.9)',
           }}
-          className={`pointer-events-auto relative flex w-full max-w-[350px] touch-none items-center rounded-full border p-1.5 backdrop-blur-md select-none ${
+          className={`pointer-events-auto relative flex w-full max-w-[350px] touch-none items-center rounded-full border p-1.5 select-none ${
             isDark
-              ? 'border-white/22 bg-[#141824]/65 text-white'
-              : 'border-black/12 bg-white/68 text-[#121212]'
+              ? 'border-white/20 bg-[#141824]/92 text-white'
+              : 'border-black/12 bg-white/92 text-[#121212]'
           }`}
         >
           <div

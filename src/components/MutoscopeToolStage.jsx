@@ -47,8 +47,8 @@ function ToolDrumCard({ tool, control = {}, isBackground = false }) {
 
   return (
     <div
-      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-5 text-[var(--ink-primary)] select-none sm:p-8 lg:p-10 ${
-        isBackground ? '' : 'backdrop-blur-md sm:backdrop-blur-2xl'
+      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-3.5 text-[var(--ink-primary)] select-none sm:p-8 lg:p-10 ${
+        isBackground ? '' : 'backdrop-blur-md sm:backdrop-blur-xl'
       }`}
     >
       <div
@@ -61,21 +61,21 @@ function ToolDrumCard({ tool, control = {}, isBackground = false }) {
 
       {/* Top Tag Row */}
       <div className="relative z-10 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.12em] text-[var(--ink-muted)] uppercase sm:text-[11px]">
+        <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.1em] text-[var(--ink-muted)] uppercase sm:text-[11px]">
           <span
             style={{ backgroundColor: accent }}
-            className="h-2 w-2 rounded-full shadow-[0_0_10px_var(--horizon-color,#1153FA)]"
+            className="h-2 w-2 rounded-full"
           />
           <span>{tool.tag}</span>
         </div>
         <div className="flex items-center gap-1.5">
           {control.badge && (
-            <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-sky-300">
+            <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[9px] font-semibold text-sky-300">
               {control.badge}
             </span>
           )}
           {isMaintenance && (
-            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
+            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[9px] font-semibold text-amber-300">
               BAKIMDA
             </span>
           )}
@@ -89,29 +89,29 @@ function ToolDrumCard({ tool, control = {}, isBackground = false }) {
             borderColor: `color-mix(in srgb, ${accent} 38%, transparent)`,
             backgroundColor: `color-mix(in srgb, ${accent} 14%, transparent)`,
           }}
-          className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border sm:h-14 sm:w-14"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border sm:h-14 sm:w-14 sm:rounded-2xl"
         >
-          <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+          <Icon className="h-4 w-4 sm:h-6 sm:w-6" />
         </div>
-        <h3 className="mt-3 text-xl leading-tight font-semibold tracking-tight sm:mt-4 sm:text-3xl lg:text-4xl">
+        <h3 className="mt-2 text-base leading-tight font-semibold tracking-tight sm:mt-4 sm:text-3xl lg:text-4xl">
           {tool.name}
         </h3>
-        <p className="mt-1.5 line-clamp-2 max-w-md text-xs leading-relaxed text-[var(--ink-muted)] sm:mt-2.5 sm:text-sm">
+        <p className="mt-1 line-clamp-2 max-w-md text-[11px] leading-snug text-[var(--ink-muted)] sm:mt-2.5 sm:text-sm sm:leading-relaxed">
           {tool.desc}
         </p>
         <span
           style={{
             borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
-            backgroundColor: `color-mix(in srgb, ${accent} 16%, transparent)`,
+            backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
           }}
-          className="mt-4 inline-flex items-center rounded-full border px-5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] backdrop-blur-md transition-all group-hover:scale-105 sm:mt-5 sm:px-6 sm:py-2"
+          className="mt-2.5 inline-flex items-center rounded-full border px-4 py-1 text-[11px] font-semibold text-[var(--ink-primary)] transition-transform active:scale-95 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs"
         >
           Aracı Aç
         </span>
       </div>
 
-      {/* Minimal Bottom Accent */}
-      <div className="relative z-10 flex items-center justify-center font-mono text-[10px] tracking-[0.12em] text-[var(--ink-muted)]/70 uppercase">
+      {/* Minimal Bottom Accent (Desktop only so mobile card stays airy) */}
+      <div className="relative z-10 hidden items-center justify-center font-mono text-[10px] tracking-[0.12em] text-[var(--ink-muted)]/70 uppercase sm:flex">
         <span>Cihazında çalışır · Kayıt gerekmez</span>
       </div>
     </div>
@@ -320,10 +320,18 @@ export default function MutoscopeToolStage({
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
               style={{ willChange: 'transform, opacity' }}
               onClick={() => onSelectTool(activeTool.id)}
-              className="group absolute z-20 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl sm:aspect-[16/10] sm:rounded-3xl sm:shadow-[0_32px_90px_rgba(0,0,0,0.5)] md:w-[78%] lg:w-[86%]"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectTool(activeTool.id);
+                }
+              }}
+              className="group absolute z-30 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl sm:aspect-[16/10] sm:rounded-3xl sm:shadow-[0_32px_90px_rgba(0,0,0,0.5)] md:w-[78%] lg:w-[86%]"
             >
               <ToolDrumCard tool={activeTool} control={toolControls[activeTool.id]} />
             </motion.div>

@@ -41,6 +41,12 @@
     transition: background-color 0.35s ease, color 0.35s ease;
   }
 
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
   html[data-standalone="true"],
   html[data-standalone="true"] body {
     overscroll-behavior: contain;
