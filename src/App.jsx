@@ -380,7 +380,7 @@ export default function App() {
   const announcementExpired =
     Boolean(announcement?.expiresAt) && Date.now() > Number(announcement.expiresAt);
   const showAnnouncement =
-    activeView === 'all' &&
+    (activeView === 'drum' || activeView === 'all') &&
     !announcementDismissed &&
     !announcementExpired &&
     Boolean(announcement?.enabled) &&
@@ -446,7 +446,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -28, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 340, damping: 28 }}
-              className="pointer-events-none fixed inset-x-0 top-18 z-30 flex justify-center px-3 sm:top-22"
+              className="pointer-events-none fixed inset-x-0 top-18 z-50 flex justify-center px-3 sm:top-22"
             >
               <div
                 className={`pointer-events-auto relative flex max-w-2xl items-center gap-2.5 overflow-hidden rounded-full border px-4 py-2 text-xs font-medium shadow-xl backdrop-blur-xl ${toneCls}`}
