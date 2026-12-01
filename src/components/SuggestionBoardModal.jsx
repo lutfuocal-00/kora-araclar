@@ -6,7 +6,6 @@ import {
   Lightbulb,
   Send,
   ShieldCheck,
-  Sparkles,
   ThumbsUp,
   X,
 } from 'lucide-react';
@@ -224,7 +223,7 @@ export default function SuggestionBoardModal({ open, onClose }) {
             <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-5 py-4 sm:px-7 sm:py-5">
               <div>
                 <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-2.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
-                  <Sparkles className="h-3 w-3 text-sky-400" />
+                  <Lightbulb className="h-3 w-3 text-sky-400" />
                   TOPLULUK YOL HARİTASI
                 </div>
                 <h2 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">

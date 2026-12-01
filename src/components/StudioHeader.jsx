@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Moon, Sun, Palette, Menu, X, Download, Lightbulb, ChevronDown } from 'lucide-react';
+import { Moon, Sun, Palette, Menu, X, Download, Lightbulb, ChevronDown, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export const TOOLS_LIST = [
@@ -141,6 +141,7 @@ export default function StudioHeader({
   onToggleCustomizer,
   onOpenSeal,
   onOpenSuggestions,
+  onOpenSearch,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
@@ -351,6 +352,21 @@ export default function StudioHeader({
 
         {/* Right: Solid CTA Pill + Theme, Seal & Mobile Menu */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {onOpenSearch && (
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              aria-label="Hızlı Ara (Ctrl+K)"
+              title="Hızlı Ara (Ctrl+K)"
+              className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors ${
+                theme === 'dark'
+                  ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
+                  : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
+              }`}
+            >
+              <Search className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenSuggestions}

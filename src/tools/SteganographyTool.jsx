@@ -340,7 +340,7 @@ export default function SteganographyTool() {
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-subtle)] pb-5 sm:flex-row sm:items-center">
         <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs text-emerald-400">
           <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>AES-256 + LSB Piksel Gizleme · %100 Tarayıcı İçi</span>
+          <span>AES-256-GCM · Pikseller cihazınızda işlenir</span>
         </div>
 
         <div className="flex gap-2">

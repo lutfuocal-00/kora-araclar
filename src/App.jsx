@@ -12,6 +12,7 @@ import AdminDashboardPage from './components/AdminDashboardPage';
 import MutoscopeToolStage from './components/MutoscopeToolStage';
 import ToolsHome from './components/ToolsHome';
 import PwaBottomBar from './components/PwaBottomBar';
+import CommandPaletteModal from './components/CommandPaletteModal';
 
 const CyberChefTool = lazy(() => import('./tools/CyberChefTool'));
 const SecurityHashJwtTool = lazy(() => import('./tools/SecurityHashJwtTool'));
@@ -31,6 +32,7 @@ const CurrencyGoldTool = lazy(() => import('./tools/CurrencyGoldTool'));
 const DEFAULT_THEME = THEME_PRESETS[0];
 const THEME_STORAGE_KEY = 'kora-araclar-theme-v1';
 const DRUM_TOOLS_STORAGE_KEY = 'kora-drum-tools-v1';
+const RECENT_TOOLS_STORAGE_KEY = 'kora-recent-tools-v1';
 const SITE_ORIGIN = 'https://kora-araclar.vercel.app';
 const DEFAULT_TITLE = 'Kora Araçlar — Reklamsız Siber Güvenlik ve Günlük Web Araçları';
 const DEFAULT_DESC =
@@ -82,6 +84,16 @@ function loadSavedDrumIds() {
   return null;
 }
 
+function loadRecentToolIds() {
+  try {
+    const raw = localStorage.getItem(RECENT_TOOLS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+}
+
 const TOOL_COMPONENTS = {
   cyberchef: CyberChefTool,
   hashjwt: SecurityHashJwtTool,
@@ -105,6 +117,8 @@ export default function App() {
   const [sealOpen, setSealOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [recentToolIds, setRecentToolIds] = useState(loadRecentToolIds);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [siteConfig, setSiteConfig] = useState({
     announcement: { enabled: false, text: '', tone: 'info' },
@@ -172,7 +186,10 @@ export default function App() {
       setActiveView(resolveViewFromLocation());
     };
     const onKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         setActiveView((prev) => (prev === 'admin' ? 'drum' : 'admin'));
       }
@@ -223,6 +240,18 @@ export default function App() {
     );
   };
 
+  const recordRecentTool = (toolId) => {
+    setRecentToolIds((prev) => {
+      const next = [toolId, ...prev.filter((id) => id !== toolId)].slice(0, 3);
+      try {
+        localStorage.setItem(RECENT_TOOLS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
   const openView = (view) => {
     setActiveView(view);
     if (view !== 'admin' && typeof window !== 'undefined') {
@@ -232,6 +261,7 @@ export default function App() {
       }
     }
     if (TOOL_COMPONENTS[view]) {
+      recordRecentTool(view);
       fetch('/api/site-state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -306,7 +336,7 @@ export default function App() {
 
   const announcement = siteConfig.announcement;
   const showAnnouncement =
-    activeView !== 'admin' &&
+    activeView === 'all' &&
     !announcementDismissed &&
     announcement?.enabled &&
     announcement?.text;
@@ -340,6 +370,7 @@ export default function App() {
             onToggleCustomizer={() => setCustomizerOpen((o) => !o)}
             onOpenSeal={() => setSealOpen(true)}
             onOpenSuggestions={() => setSuggestionsOpen(true)}
+            onOpenSearch={() => setSearchOpen(true)}
           />
         )}
 
@@ -379,6 +410,13 @@ export default function App() {
           tool={currentMeta}
         />
 
+        <CommandPaletteModal
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          tools={visibleTools}
+          onSelectView={openView}
+        />
+
         <ThemeCustomizer
           open={customizerOpen}
           onClose={() => setCustomizerOpen(false)}
@@ -415,6 +453,7 @@ export default function App() {
         {activeView === 'all' && (
           <ToolsHome
             tools={visibleTools}
+            recentToolIds={recentToolIds}
             toolControls={siteConfig.toolControls}
             onSelectTool={openView}
             onOpenSuggestions={() => setSuggestionsOpen(true)}
@@ -427,54 +466,41 @@ export default function App() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 mx-auto max-w-6xl px-4 pt-26 pb-12 sm:px-6 sm:pt-32 sm:pb-14"
+            className="relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-12 sm:px-6 sm:pt-28 sm:pb-14"
           >
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => openView('drum')}
-                className="font-mono-tech inline-flex cursor-pointer items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-4 py-1.5 text-[11px] text-[var(--ink-primary)] backdrop-blur-md hover:bg-[var(--ink-primary)] hover:text-[var(--bg-primary)]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                3D VİTRİN
-              </button>
-              <button
-                type="button"
-                onClick={() => openView('all')}
-                className="font-mono-tech cursor-pointer rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-4 py-1.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              >
-                TÜM ARAÇLAR
-              </button>
-            </div>
-
-            <div className="mt-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-              <div>
-                <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
-                  {currentMeta?.category}
-                </span>
-                <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
-                  {currentMeta?.name}
-                </h1>
-                <p className="mt-1.5 text-sm text-[var(--ink-muted)]">
-                  {currentMeta?.desc}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setFeedbackOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/10 px-3.5 py-1.5 text-[11px] font-medium text-rose-200 transition-colors hover:bg-rose-500/20"
+                  onClick={() => openView('drum')}
+                  className="font-mono-tech inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3.5 py-1 text-[10px] text-[var(--ink-primary)] backdrop-blur-md hover:bg-[var(--ink-primary)] hover:text-[var(--bg-primary)] sm:px-4 sm:py-1.5 sm:text-[11px]"
                 >
-                  <Bug className="h-3.5 w-3.5" />
-                  <span>Hata / Fikir Bildir</span>
+                  <ArrowLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                  3D VİTRİN
                 </button>
-                <span className="font-mono-tech w-fit rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[10px] text-[var(--ink-muted)]">
-                  {currentMeta?.tag}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => openView('all')}
+                  className="font-mono-tech cursor-pointer rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-3.5 py-1 text-[10px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] sm:px-4 sm:py-1.5 sm:text-[11px]"
+                >
+                  TÜM ARAÇLAR
+                </button>
               </div>
+              <span className="font-mono-tech hidden rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[10px] text-[var(--ink-muted)] sm:inline-block">
+                {currentMeta?.tag}
+              </span>
             </div>
 
-            <div className="mt-8 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-5 shadow-2xl backdrop-blur-2xl sm:p-8">
+            <div className="mt-3.5 sm:mt-5">
+              <h1 className="text-xl font-semibold tracking-tight sm:text-3xl">
+                {currentMeta?.name}
+              </h1>
+              <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-muted)] sm:text-sm">
+                {currentMeta?.desc}
+              </p>
+            </div>
+
+            <div className="mt-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-4 shadow-2xl backdrop-blur-2xl sm:mt-6 sm:p-8">
               {currentControl.visibility === 'maintenance' ? (
                 <div className="py-12 text-center">
                   <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/15 text-amber-300">
@@ -496,6 +522,17 @@ export default function App() {
                   <ActiveToolComponent />
                 </Suspense>
               )}
+            </div>
+
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setFeedbackOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/10 px-3.5 py-1.5 text-[11px] font-medium text-rose-200 transition-colors hover:bg-rose-500/20"
+              >
+                <Bug className="h-3.5 w-3.5" />
+                <span>Hata / Fikir Bildir</span>
+              </button>
             </div>
           </motion.main>
         )}

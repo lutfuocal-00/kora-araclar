@@ -6,7 +6,6 @@ import {
   ShieldCheck,
   MapPin,
   Download,
-  Sparkles,
 } from 'lucide-react';
 
 function formatBytes(bytes) {
@@ -169,7 +168,7 @@ export default function ExifPrivacyTool() {
                 onClick={stripMetadata}
                 className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--ink-primary)] px-4 py-2.5 text-xs font-semibold text-[var(--bg-primary)] transition-opacity hover:opacity-85"
               >
-                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 Tüm EXIF &amp; GPS Verilerini Sil
               </button>
 

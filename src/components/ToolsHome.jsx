@@ -39,9 +39,19 @@ const TOOL_ICONS = {
   speedtest: Gauge,
 };
 
-export default function ToolsHome({ tools = TOOLS_LIST, toolControls = {}, onSelectTool, onOpenSuggestions }) {
+export default function ToolsHome({
+  tools = TOOLS_LIST,
+  recentToolIds = [],
+  toolControls = {},
+  onSelectTool,
+  onOpenSuggestions,
+}) {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('all'); // 'all' | 'security' | 'daily' | 'other'
+
+  const recentTools = recentToolIds
+    .map((id) => tools.find((t) => t.id === id))
+    .filter(Boolean);
 
   const filtered = tools.filter((t) => {
     const matchesQuery =
@@ -61,12 +71,34 @@ export default function ToolsHome({ tools = TOOLS_LIST, toolControls = {}, onSel
       <div className="max-w-3xl">
         <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3 py-1 text-[11px] text-[var(--ink-muted)] backdrop-blur-md sm:text-xs">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          Sıfır reklam · Verileriniz cihazınızda kalır
+          Dosyalar cihazından çıkmaz · Kayıt gerekmez
         </div>
 
-        <h1 className="mt-4 text-3xl leading-[1.08] font-semibold tracking-tight text-[var(--ink-primary)] sm:mt-5 sm:text-6xl">
-          Günlük işleriniz için hızlı ve reklamsız stüdyo.
+        <h1 className="mt-4 text-3xl leading-[1.08] font-semibold tracking-tight text-[var(--ink-primary)] sm:mt-5 sm:text-5xl">
+          İşini gören hızlı araçlar, sıfır kalabalık.
         </h1>
+
+        {recentTools.length > 0 && !query && (
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+              Son kullandıkların:
+            </span>
+            {recentTools.map((rt) => {
+              const RIcon = TOOL_ICONS[rt.id];
+              return (
+                <button
+                  key={rt.id}
+                  type="button"
+                  onClick={() => onSelectTool(rt.id)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80 px-3 py-1 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]/40"
+                >
+                  {RIcon && <RIcon className="h-3.5 w-3.5 text-[var(--ink-muted)]" />}
+                  <span>{rt.short}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Search Bar + Category Pills */}
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">

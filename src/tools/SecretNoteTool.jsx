@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   AlertCircle,
   Link2,
-  Sparkles,
 } from 'lucide-react';
 
 const HASH_PREFIX = '#kora=';
@@ -424,7 +423,7 @@ export default function SecretNoteTool() {
               onClick={handleGenerateLink}
               className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--ink-primary)] px-5 py-2.5 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90 disabled:opacity-40"
             >
-              <Sparkles className="h-4 w-4" />
+              <Lock className="h-4 w-4" />
               <span>{busy ? 'Şifreleniyor...' : 'Şifreli Link Üret'}</span>
             </button>
           </div>

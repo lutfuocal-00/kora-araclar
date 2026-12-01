@@ -111,8 +111,8 @@ function ToolDrumCard({ tool, control = {}, isBackground = false }) {
       </div>
 
       {/* Minimal Bottom Accent */}
-      <div className="relative z-10 flex items-center justify-center font-mono text-[10px] tracking-[0.14em] text-[var(--ink-muted)]/70 uppercase">
-        <span>%100 Tarayıcı İçi · Reklamsız</span>
+      <div className="relative z-10 flex items-center justify-center font-mono text-[10px] tracking-[0.12em] text-[var(--ink-muted)]/70 uppercase">
+        <span>Cihazında çalışır · Kayıt gerekmez</span>
       </div>
     </div>
   );
@@ -392,11 +392,11 @@ export default function MutoscopeToolStage({
             </button>
             <button
               type="button"
-              onClick={() => onSelectTool('secretnote')}
+              onClick={() => onSelectTool('qr')}
               className="flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3 py-2 text-xs font-medium text-[var(--ink-primary)] backdrop-blur-md"
             >
-              <StickyNote className="h-3.5 w-3.5 text-sky-300" />
-              <span>Şifreli Not</span>
+              <QrCode className="h-3.5 w-3.5 text-sky-300" />
+              <span>QR Kod</span>
             </button>
           </div>
         </div>
@@ -429,16 +429,16 @@ export default function MutoscopeToolStage({
         </div>
 
         <div className="hidden items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 sm:flex">
-          <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
-            AÇMAK İÇİN KARTA TIKLAYIN · FARE TEKERLEĞİYLE GEZİNİN
+          <p className="font-mono text-[11px] text-[var(--ink-muted)]">
+            Yön tuşları veya fare tekerleği ile gez · Ctrl+K ile ara
           </p>
           <button
             type="button"
             onClick={() => stepDrum(1)}
-            className="font-mono-tech flex cursor-pointer items-center gap-1.5 text-[10px] text-[var(--ink-primary)]"
+            className="font-mono flex cursor-pointer items-center gap-1 text-[11px] text-[var(--ink-primary)]"
           >
-            <ChevronDown className="h-3.5 w-3.5 animate-bounce" />
-            <span>AŞAĞI KAYDIRIN</span>
+            <span>Sonraki</span>
+            <ChevronDown className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
