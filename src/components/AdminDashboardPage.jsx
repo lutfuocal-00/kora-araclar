@@ -117,6 +117,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
   const [items, setItems] = useState([]);
   const [feedbackItems, setFeedbackItems] = useState([]);
   const [stats, setStats] = useState({});
+  const [visitorStats, setVisitorStats] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [storageMode, setStorageMode] = useState('');
 
@@ -208,6 +209,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
       setItems(Array.isArray(data.items) ? data.items : []);
       setFeedbackItems(Array.isArray(data.feedbackItems) ? data.feedbackItems : []);
       setStats(data.stats && typeof data.stats === 'object' ? data.stats : {});
+      setVisitorStats(data.visitorStats && typeof data.visitorStats === 'object' ? data.visitorStats : null);
       setAuditLogs(Array.isArray(data.auditLogs) ? data.auditLogs : []);
       setStorageMode(data.storageMode || '');
       if (data.config) {
@@ -824,8 +826,15 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
           {/* TAB 1: OVERVIEW & STATS */}
           {tab === 'overview' && (
             <div className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                 {[
+                  {
+                    label: 'Bugünkü Ziyaretçi',
+                    value: visitorStats ? visitorStats.todayUnique : 0,
+                    sub: visitorStats
+                      ? `Giriş: ${visitorStats.todayVisits} · Dün: ${visitorStats.yesterdayUnique}`
+                      : undefined,
+                  },
                   { label: 'Toplam Araç Açılma', value: totalOpens },
                   { label: 'Toplam Topluluk Oyu', value: totalVotes },
                   { label: 'Onay Bekleyen Öneri', value: pendingCount },
@@ -841,9 +850,52 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     <p className="mt-2 text-2xl font-semibold tracking-tight">
                       {kpi.value}
                     </p>
+                    {kpi.sub && (
+                      <p className="mt-1 text-[11px] text-[var(--ink-muted)]">{kpi.sub}</p>
+                    )}
                   </div>
                 ))}
               </div>
+
+              {visitorStats?.dailyHistory?.length > 0 && (
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold">Son 7 Gün Ziyaretçi Sayısı</h2>
+                      <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                        Günlük tekil ziyaretçi ve toplam giriş sayısı (TSİ)
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-4 grid grid-cols-7 gap-2">
+                    {(() => {
+                      const maxU = Math.max(
+                        1,
+                        ...visitorStats.dailyHistory.map((d) => d.unique || 0)
+                      );
+                      return visitorStats.dailyHistory.map((d) => {
+                        const hPct = Math.max(8, Math.round(((d.unique || 0) / maxU) * 100));
+                        const shortDate = d.date.slice(5).replace('-', '.');
+                        return (
+                          <div
+                            key={d.date}
+                            className="flex flex-col items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 px-2 py-2.5 text-center"
+                          >
+                            <div className="flex h-14 w-full items-end justify-center">
+                              <div
+                                style={{ height: `${hPct}%` }}
+                                className="w-3.5 rounded-t-md bg-sky-400/80 transition-all"
+                              />
+                            </div>
+                            <span className="mt-2 text-xs font-semibold">{d.unique}</span>
+                            <span className="text-[10px] text-[var(--ink-muted)]">{shortDate}</span>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              )}
 
               <div className="grid gap-6 lg:grid-cols-12">
                 {/* Tool Usage Bars */}

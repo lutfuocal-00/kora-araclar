@@ -7,6 +7,8 @@ const INIT_KEY = 'kora:suggestions:initialized:v1';
 const ZEROED_KEY = 'kora:suggestions:zeroed:v1';
 const SITE_CONFIG_KEY = 'kora:site-config:v1';
 const TOOL_STATS_KEY = 'kora:tool-stats:v1';
+const DAILY_VISITS_KEY = 'kora:visits:daily:v1';
+const DAILY_UNIQUE_PREFIX = 'kora:visitors:unique:';
 const AUDIT_LOG_KEY = 'kora:admin:audit:v1';
 const FEEDBACK_KEY = 'kora:feedback:v1';
 const PUSH_SUBS_KEY = 'kora:admin:push-subs:v1';
@@ -102,6 +104,8 @@ function getMemoryStore() {
         adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
       },
       toolStats: {},
+      dailyVisits: {},
+      dailyUnique: {},
       auditLogs: [],
       feedback: [],
       pushSubs: [],
@@ -320,6 +324,82 @@ export async function getToolStats() {
     out[id] = Number(mem.toolStats[id]) || 0;
   }
   return out;
+}
+
+function getTurkeyDateKey(offsetDays = 0) {
+  const now = new Date(Date.now() + offsetDays * 86400000);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+export async function recordDailyVisit(ipHash) {
+  const today = getTurkeyDateKey(0);
+  const redis = getRedisClient();
+  if (redis) {
+    const uniqueKey = `${DAILY_UNIQUE_PREFIX}${today}`;
+    await Promise.all([
+      redis.hincrby(DAILY_VISITS_KEY, today, 1),
+      ipHash ? redis.sadd(uniqueKey, ipHash) : Promise.resolve(),
+      ipHash ? redis.expire(uniqueKey, 14 * 86400) : Promise.resolve(),
+    ]);
+    return;
+  }
+  const mem = getMemoryStore();
+  mem.dailyVisits[today] = (Number(mem.dailyVisits[today]) || 0) + 1;
+  if (ipHash) {
+    if (!mem.dailyUnique[today]) mem.dailyUnique[today] = new Set();
+    mem.dailyUnique[today].add(ipHash);
+  }
+}
+
+export async function getVisitorStats(days = 7) {
+  const dateKeys = Array.from({ length: days }, (_, i) => getTurkeyDateKey(-(days - 1 - i)));
+  const todayDate = dateKeys[dateKeys.length - 1];
+  const yesterdayDate = dateKeys[dateKeys.length - 2] || todayDate;
+  const redis = getRedisClient();
+
+  if (redis) {
+    const [visitsRaw, ...uniqueCounts] = await Promise.all([
+      redis.hgetall(DAILY_VISITS_KEY),
+      ...dateKeys.map((d) => redis.scard(`${DAILY_UNIQUE_PREFIX}${d}`)),
+    ]);
+    const dailyHistory = dateKeys.map((d, idx) => ({
+      date: d,
+      visits: Number(visitsRaw?.[d]) || 0,
+      unique: Number(uniqueCounts[idx]) || 0,
+    }));
+    const today = dailyHistory[dailyHistory.length - 1];
+    const yesterday = dailyHistory[dailyHistory.length - 2] || today;
+    return {
+      todayDate,
+      todayUnique: today.unique,
+      todayVisits: today.visits,
+      yesterdayUnique: yesterday.unique,
+      yesterdayVisits: yesterday.visits,
+      dailyHistory,
+    };
+  }
+
+  const mem = getMemoryStore();
+  const dailyHistory = dateKeys.map((d) => ({
+    date: d,
+    visits: Number(mem.dailyVisits[d]) || 0,
+    unique: mem.dailyUnique[d] instanceof Set ? mem.dailyUnique[d].size : 0,
+  }));
+  const today = dailyHistory[dailyHistory.length - 1];
+  const yesterday = dailyHistory[dailyHistory.length - 2] || today;
+  return {
+    todayDate,
+    todayUnique: today.unique,
+    todayVisits: today.visits,
+    yesterdayUnique: yesterday.unique,
+    yesterdayVisits: yesterday.visits,
+    dailyHistory,
+  };
 }
 
 export async function getAuditLogs() {

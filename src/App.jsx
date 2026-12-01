@@ -157,11 +157,28 @@ export default function App() {
     if (initialTrackedRef.current) return;
     initialTrackedRef.current = true;
     const initialView = resolveViewFromLocation();
-    if (TOOL_COMPONENTS[initialView]) {
+    if (initialView === 'admin') return;
+
+    let shouldTrackVisit = true;
+    try {
+      if (sessionStorage.getItem('kora-visit-tracked')) {
+        shouldTrackVisit = false;
+      } else {
+        sessionStorage.setItem('kora-visit-tracked', '1');
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const toolId = TOOL_COMPONENTS[initialView] ? initialView : '';
+    if (shouldTrackVisit || toolId) {
       fetch('/api/site-state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ toolId: initialView }),
+        body: JSON.stringify({
+          ...(shouldTrackVisit ? { type: 'visit' } : {}),
+          ...(toolId ? { toolId } : {}),
+        }),
       }).catch(() => {});
     }
   }, []);

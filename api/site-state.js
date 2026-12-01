@@ -6,6 +6,7 @@ import {
   hashIp,
   incrementToolStat,
   readJsonBody,
+  recordDailyVisit,
   sendAdminPush,
 } from './_lib/store.js';
 
@@ -48,6 +49,15 @@ export default async function handler(req, res) {
 
       const body = await readJsonBody(req);
       const toolId = typeof body.toolId === 'string' ? body.toolId.trim() : '';
+      const isVisit = body.type === 'visit' || body.isVisit === true;
+
+      if (isVisit) {
+        await recordDailyVisit(ipHash);
+        if (!toolId) {
+          return res.status(200).json({ ok: true });
+        }
+      }
+
       if (!VALID_TOOL_IDS.has(toolId)) {
         return res.status(400).json({ ok: false, error: 'Geçersiz araç kimliği.' });
       }

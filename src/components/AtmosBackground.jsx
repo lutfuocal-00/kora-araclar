@@ -45,6 +45,7 @@ export default function AtmosBackground({ themeConfig, transitionDir = 1 }) {
   const toRgbRef = useRef({ ...hexToRgb(horizonColor) });
   const wipeProgressRef = useRef(1);
   const wipeDirRef = useRef(transitionDir);
+  const spinVelRef = useRef(0);
   const prevHorizonRef = useRef(horizonColor);
   const bgColorRef = useRef(bgColor);
   const glowRef = useRef(glowIntensity);
@@ -68,6 +69,7 @@ export default function AtmosBackground({ themeConfig, transitionDir = 1 }) {
       };
       toRgbRef.current = hexToRgb(horizonColor);
       wipeProgressRef.current = 0;
+      spinVelRef.current = (wipeDirRef.current >= 0 ? 1 : -1) * 0.042;
       prevHorizonRef.current = horizonColor;
     }
   }, [horizonColor]);
@@ -238,7 +240,12 @@ export default function AtmosBackground({ themeConfig, transitionDir = 1 }) {
         bloomLayerRef.current.style.background = `radial-gradient(ellipse 80% 55% at 50% 35%, rgba(${topC.r}, ${topC.g}, ${topC.b}, ${aTop}) 0%, transparent 70%), radial-gradient(ellipse 80% 55% at 50% 70%, rgba(${botC.r}, ${botC.g}, ${botC.b}, ${aBot}) 0%, transparent 70%)`;
       }
 
-      angle += 0.0028;
+      if (Math.abs(spinVelRef.current) > 0.0002) {
+        spinVelRef.current *= 0.94;
+      } else {
+        spinVelRef.current = 0;
+      }
+      angle += 0.0028 + spinVelRef.current;
 
       // Twinkling starfield
       for (const s of stars) {
