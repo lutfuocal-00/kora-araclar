@@ -180,13 +180,15 @@ export default function PwaBottomBar({
         // ignore
       }
     }
-    activateItem(dockItems[targetIdx]);
+    const targetItem = dockItems[targetIdx];
+    requestAnimationFrame(() => activateItem(targetItem));
   };
 
   const isDark = theme === 'dark';
   const count = dockItems.length;
   const pillWidthPct = 100 / count;
   const displayIdx = dragState ? dragState.hoverIdx : activeIdx;
+  const showLens = hasActiveInDock || Boolean(dragState);
 
   return (
     <>
@@ -213,29 +215,31 @@ export default function PwaBottomBar({
             onPointerCancel={() => setDragState(null)}
             className="relative flex w-full items-center"
           >
-            {/* Sliding Liquid Glass Lens */}
-            {(hasActiveInDock || dragState) && (
-              <div
-                aria-hidden="true"
-                style={{
-                  width: `${pillWidthPct}%`,
-                  transform: dragState
-                    ? `translate3d(${dragState.x}px, 0, 0) scale(1.06)`
-                    : `translate3d(${activeIdx * 100}%, 0, 0) scale(1)`,
-                  transition: dragState
-                    ? 'transform 40ms linear'
-                    : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  boxShadow: isDark
-                    ? 'inset 0 1px 1px rgba(255,255,255,0.55), inset 0 -1px 1px rgba(255,255,255,0.12), 0 4px 16px rgba(0,0,0,0.32)'
-                    : 'inset 0 1px 1px rgba(255,255,255,0.95), 0 4px 14px rgba(0,0,0,0.12)',
-                }}
-                className={`pointer-events-none absolute top-0 bottom-0 left-0 rounded-full border will-change-transform ${
-                  isDark
-                    ? 'border-white/35 bg-gradient-to-b from-white/24 to-white/10'
-                    : 'border-white/90 bg-gradient-to-b from-white/90 to-white/55'
-                }`}
-              />
-            )}
+            {/* Always-mounted Sliding Liquid Glass Lens for smooth spring glide */}
+            <motion.div
+              aria-hidden="true"
+              animate={
+                dragState
+                  ? { x: dragState.x, scale: 1.07, opacity: 1 }
+                  : { x: `${activeIdx * 100}%`, scale: 1, opacity: showLens ? 1 : 0 }
+              }
+              transition={
+                dragState
+                  ? { type: 'tween', duration: 0.04, ease: 'linear' }
+                  : { type: 'spring', stiffness: 420, damping: 32, mass: 0.65 }
+              }
+              style={{
+                width: `${pillWidthPct}%`,
+                boxShadow: isDark
+                  ? 'inset 0 1px 1px rgba(255,255,255,0.55), inset 0 -1px 1px rgba(255,255,255,0.12), 0 4px 16px rgba(0,0,0,0.32)'
+                  : 'inset 0 1px 1px rgba(255,255,255,0.95), 0 4px 14px rgba(0,0,0,0.12)',
+              }}
+              className={`pointer-events-none absolute top-0 bottom-0 left-0 rounded-full border will-change-transform ${
+                isDark
+                  ? 'border-white/35 bg-gradient-to-b from-white/24 to-white/10'
+                  : 'border-white/90 bg-gradient-to-b from-white/90 to-white/55'
+              }`}
+            />
 
             {dockItems.map((item, idx) => {
               const Icon = DOCK_ICONS[item.id] || Layers;
