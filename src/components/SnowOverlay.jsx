@@ -20,7 +20,7 @@ function createInitialHeights() {
   return arr;
 }
 
-export default function SnowOverlay({ isLight = false }) {
+export default function SnowOverlay({ isLight = false, showSnow = true, showSnowman = false }) {
   const canvasRef = useRef(null);
   const snowmanBtnRef = useRef(null);
   const burstRef = useRef(null);
@@ -62,7 +62,7 @@ export default function SnowOverlay({ isLight = false }) {
     resize();
     window.addEventListener('resize', resize);
 
-    const count = width < 640 ? 44 : 78;
+    const count = showSnow ? (width < 640 ? 44 : 78) : 0;
     const flakes = Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
@@ -207,26 +207,60 @@ export default function SnowOverlay({ isLight = false }) {
         tick += 1;
         ctx.clearRect(0, 0, width, height);
 
-        // Sync tracked cards
-        const domCards = document.querySelectorAll('[data-snow-card]');
-        const activeSet = new Set(domCards);
-        for (const el of cardCaps.keys()) {
-          if (!activeSet.has(el)) cardCaps.delete(el);
-        }
-        for (const el of domCards) {
-          const rect = el.getBoundingClientRect();
-          if (rect.width < 40 || rect.height < 40 || rect.bottom < -20 || rect.top > height + 20) {
-            const existing = cardCaps.get(el);
-            if (existing) existing.rect = null;
-            continue;
+        // Sync tracked cards (only when snow is enabled)
+        if (showSnow) {
+          const domCards = document.querySelectorAll('[data-snow-card]');
+          const activeSet = new Set(domCards);
+          for (const el of cardCaps.keys()) {
+            if (!activeSet.has(el)) cardCaps.delete(el);
           }
-          let cap = cardCaps.get(el);
-          if (!cap) {
-            cap = { heights: createInitialHeights(), rect };
-            cardCaps.set(el, cap);
-          } else {
-            cap.rect = rect;
+          for (const el of domCards) {
+            const rect = el.getBoundingClientRect();
+            const cs = window.getComputedStyle(el);
+            const opacity = parseFloat(cs.opacity || '1');
+            const tf = cs.transform;
+            const isIdentity = !tf || tf === 'none' || tf === 'matrix(1, 0, 0, 1, 0, 0)';
+            const isAnimatingDrum = el.dataset.snowCard === 'drum' && !isIdentity;
+            const isUnderHeader = el.dataset.snowCard === 'grid' && rect.top < 68;
+
+            if (
+              opacity < 0.88 ||
+              isAnimatingDrum ||
+              isUnderHeader ||
+              rect.width < 40 ||
+              rect.height < 40 ||
+              rect.bottom < -20 ||
+              rect.top > height + 20
+            ) {
+              const existing = cardCaps.get(el);
+              if (existing) {
+                if (isAnimatingDrum && existing.rect && !existing.spilledOnMove) {
+                  existing.spilledOnMove = true;
+                  const padX = Math.min(20, existing.rect.width * 0.08);
+                  const span = Math.max(1, existing.rect.width - padX * 2);
+                  for (let i = 0; i < SEGMENTS; i += 2) {
+                    if (existing.heights[i] > 2) {
+                      const sx = existing.rect.left + padX + (i / (SEGMENTS - 1)) * span;
+                      spawnSpill(sx, existing.rect.top + 4, 0, 1, false);
+                      existing.heights[i] = 1.2;
+                    }
+                  }
+                }
+                existing.rect = null;
+              }
+              continue;
+            }
+            let cap = cardCaps.get(el);
+            if (!cap) {
+              cap = { heights: createInitialHeights(), rect, spilledOnMove: false };
+              cardCaps.set(el, cap);
+            } else {
+              cap.rect = rect;
+              cap.spilledOnMove = false;
+            }
           }
+        } else if (cardCaps.size > 0) {
+          cardCaps.clear();
         }
 
         const rgb = isLight ? '120, 145, 180' : '240, 246, 255';
@@ -354,7 +388,7 @@ export default function SnowOverlay({ isLight = false }) {
       window.removeEventListener('wheel', onWheel);
       burstRef.current = null;
     };
-  }, [isLight]);
+  }, [isLight, showSnow]);
 
   const handleSnowmanTap = () => {
     const nextCount = tapCount + 1;
@@ -390,6 +424,7 @@ export default function SnowOverlay({ isLight = false }) {
       />
 
       {/* Interactive New Year Snowman */}
+      {showSnowman && (
       <div className="pointer-events-none fixed right-3 bottom-24 z-40 flex flex-col items-end sm:right-5 sm:bottom-5">
         {bubbleText && (
           <div
@@ -467,6 +502,7 @@ export default function SnowOverlay({ isLight = false }) {
           </svg>
         </button>
       </div>
+      )}
     </>
   );
 }

@@ -135,6 +135,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
     accentColor: '#F59E0B',
   });
   const [snowEnabled, setSnowEnabled] = useState(false);
+  const [snowmanEnabled, setSnowmanEnabled] = useState(false);
   const [toolControls, setToolControls] = useState({});
   const [adminNotifications, setAdminNotifications] = useState({
     onNewVote: true,
@@ -236,6 +237,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
           accentColor: data.config.specialTheme?.accentColor || '#F59E0B',
         });
         setSnowEnabled(Boolean(data.config.snowEnabled));
+        setSnowmanEnabled(Boolean(data.config.snowmanEnabled));
         setToolControls(data.config.toolControls || {});
         if (data.config.adminNotifications) {
           setAdminNotifications((prev) => ({ ...prev, ...data.config.adminNotifications }));
@@ -1708,6 +1710,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                           announcement,
                           specialTheme,
                           snowEnabled,
+                          snowmanEnabled,
                           toolControls,
                           adminNotifications,
                         },
@@ -1893,15 +1896,26 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                       Açıldığında tüm ziyaretçilerin ekranında hafif ve akıcı kar taneleri yağar.
                     </p>
                   </div>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
-                    <input
-                      type="checkbox"
-                      checked={snowEnabled}
-                      onChange={(e) => setSnowEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-sky-500"
-                    />
-                    Kar Yağışı Aktif
-                  </label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                      <input
+                        type="checkbox"
+                        checked={snowEnabled}
+                        onChange={(e) => setSnowEnabled(e.target.checked)}
+                        className="h-4 w-4 accent-sky-500"
+                      />
+                      Kar Yağışı Aktif
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                      <input
+                        type="checkbox"
+                        checked={snowmanEnabled}
+                        onChange={(e) => setSnowmanEnabled(e.target.checked)}
+                        className="h-4 w-4 accent-sky-500"
+                      />
+                      Kardan Adam Aktif
+                    </label>
+                  </div>
                 </div>
               </div>
 
@@ -1960,6 +1974,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                           announcement,
                           specialTheme,
                           snowEnabled,
+                          snowmanEnabled,
                           toolControls,
                           adminNotifications,
                         },

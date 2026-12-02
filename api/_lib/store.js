@@ -49,6 +49,7 @@ const DEFAULT_SITE_CONFIG = {
     accentColor: '#F59E0B',
   },
   snowEnabled: false,
+  snowmanEnabled: false,
   toolControls: {},
   adminNotifications: {
     onNewVote: true,
@@ -262,6 +263,7 @@ export async function getSiteConfig() {
         announcement: { ...DEFAULT_SITE_CONFIG.announcement, ...(raw.announcement || {}) },
         specialTheme: { ...DEFAULT_SITE_CONFIG.specialTheme, ...(raw.specialTheme || {}) },
         snowEnabled: Boolean(raw.snowEnabled),
+        snowmanEnabled: Boolean(raw.snowmanEnabled),
         toolControls: raw.toolControls && typeof raw.toolControls === 'object' ? raw.toolControls : {},
         adminNotifications: {
           ...DEFAULT_SITE_CONFIG.adminNotifications,
@@ -273,6 +275,7 @@ export async function getSiteConfig() {
       announcement: { ...DEFAULT_SITE_CONFIG.announcement },
       specialTheme: { ...DEFAULT_SITE_CONFIG.specialTheme },
       snowEnabled: false,
+      snowmanEnabled: false,
       toolControls: {},
       adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
     };
@@ -318,6 +321,10 @@ export async function saveSiteConfig(config) {
       config?.snowEnabled !== undefined
         ? Boolean(config.snowEnabled)
         : Boolean(prev.snowEnabled),
+    snowmanEnabled:
+      config?.snowmanEnabled !== undefined
+        ? Boolean(config.snowmanEnabled)
+        : Boolean(prev.snowmanEnabled),
     toolControls:
       config?.toolControls && typeof config.toolControls === 'object'
         ? config.toolControls
