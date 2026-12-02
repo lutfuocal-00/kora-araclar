@@ -175,7 +175,6 @@ export default function ToolsHome({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.22, delay: Math.min(idx, 5) * 0.025 }}
               onClick={() => onSelectTool(tool.id)}
-              data-snow-card="grid"
               className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 p-4 text-left transition-colors hover:border-[var(--ink-primary)]/35 hover:bg-[var(--bg-secondary)] sm:p-6"
             >
               <div>

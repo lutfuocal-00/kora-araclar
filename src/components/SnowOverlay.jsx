@@ -201,9 +201,9 @@ export default function SnowOverlay({ isLight = false, showSnow = true, showSnow
         tick += 1;
         ctx.clearRect(0, 0, width, height);
 
-        // Sync tracked cards (only when snow is enabled)
+        // Sync tracked cards (only 3D showcase card when snow is enabled)
         if (showSnow) {
-          const domCards = document.querySelectorAll('[data-snow-card]');
+          const domCards = document.querySelectorAll('[data-snow-card="drum"]');
           const activeSet = new Set(domCards);
           for (const el of cardCaps.keys()) {
             if (!activeSet.has(el)) cardCaps.delete(el);
@@ -214,13 +214,11 @@ export default function SnowOverlay({ isLight = false, showSnow = true, showSnow
             const opacity = parseFloat(cs.opacity || '1');
             const tf = cs.transform;
             const isIdentity = !tf || tf === 'none' || tf === 'matrix(1, 0, 0, 1, 0, 0)';
-            const isAnimatingDrum = el.dataset.snowCard === 'drum' && !isIdentity;
-            const isUnderHeader = el.dataset.snowCard === 'grid' && rect.top < 68;
+            const isAnimatingDrum = !isIdentity;
 
             if (
               opacity < 0.88 ||
               isAnimatingDrum ||
-              isUnderHeader ||
               rect.width < 40 ||
               rect.height < 40 ||
               rect.bottom < -20 ||
@@ -310,23 +308,21 @@ export default function SnowOverlay({ isLight = false, showSnow = true, showSnow
           const span = Math.max(1, r.width - padX * 2);
           const heights = cap.heights;
 
-          // Very gentle natural accumulation + skip drawing until snow is visible
+          // Softly smooth heights & only draw where snow has actually landed
           let maxCap = 0;
           for (let i = 0; i < SEGMENTS; i += 1) {
-            const edgeTaper = Math.sin((i / (SEGMENTS - 1)) * Math.PI);
-            const target = 6.5 * (0.4 + 0.6 * edgeTaper);
-            if (heights[i] < target) {
-              heights[i] += 0.004;
-            }
             if (heights[i] > maxCap) maxCap = heights[i];
           }
-          if (maxCap < 0.6) continue;
+          if (maxCap < 0.35) continue;
+
+          const fadeAlpha = Math.min(0.86, maxCap / 4.2);
 
           ctx.save();
+          ctx.globalAlpha = fadeAlpha;
           ctx.beginPath();
           const startX = r.left + padX;
           const baseY = r.top + 1;
-          ctx.moveTo(startX, baseY + 1);
+          ctx.moveTo(startX, baseY);
 
           for (let i = 0; i < SEGMENTS; i += 1) {
             const x = startX + (i / (SEGMENTS - 1)) * span;
@@ -342,15 +338,13 @@ export default function SnowOverlay({ isLight = false, showSnow = true, showSnow
             }
           }
 
-          ctx.lineTo(r.right - padX, baseY + 1);
-          ctx.quadraticCurveTo(r.left + r.width * 0.5, baseY + 4.5, startX, baseY + 1);
+          ctx.lineTo(r.right - padX, baseY);
           ctx.closePath();
 
-          ctx.fillStyle = isLight ? 'rgba(232, 242, 255, 0.94)' : 'rgba(248, 251, 255, 0.92)';
+          ctx.shadowColor = isLight ? 'rgba(180, 205, 235, 0.45)' : 'rgba(255, 255, 255, 0.38)';
+          ctx.shadowBlur = 6;
+          ctx.fillStyle = isLight ? 'rgba(235, 244, 255, 0.92)' : 'rgba(248, 251, 255, 0.88)';
           ctx.fill();
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = isLight ? 'rgba(130, 160, 200, 0.45)' : 'rgba(255, 255, 255, 0.55)';
-          ctx.stroke();
           ctx.restore();
         }
 
