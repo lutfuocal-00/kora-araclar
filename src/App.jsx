@@ -28,6 +28,7 @@ const SecretNoteTool = lazy(() => import('./tools/SecretNoteTool'));
 const PasswordBreachTool = lazy(() => import('./tools/PasswordBreachTool'));
 const FileVaultTool = lazy(() => import('./tools/FileVaultTool'));
 const CurrencyGoldTool = lazy(() => import('./tools/CurrencyGoldTool'));
+const SnowOverlay = lazy(() => import('./components/SnowOverlay'));
 
 const DEFAULT_THEME = THEME_PRESETS[0];
 const THEME_STORAGE_KEY = 'kora-araclar-theme-v1';
