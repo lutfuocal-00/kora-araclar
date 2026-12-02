@@ -11,13 +11,7 @@ const SNOWMAN_LINES = [
 const SEGMENTS = 20;
 
 function createInitialHeights() {
-  const arr = new Float32Array(SEGMENTS);
-  for (let i = 0; i < SEGMENTS; i += 1) {
-    const t = i / (SEGMENTS - 1);
-    const edgeTaper = Math.sin(t * Math.PI);
-    arr[i] = (4.5 + Math.random() * 3.5) * (0.45 + 0.55 * edgeTaper);
-  }
-  return arr;
+  return new Float32Array(SEGMENTS);
 }
 
 export default function SnowOverlay({ isLight = false, showSnow = true, showSnowman = false }) {
@@ -279,9 +273,15 @@ export default function SnowOverlay({ isLight = false, showSnow = true, showSnow
               const span = Math.max(1, r.width - padX * 2);
               const idx = Math.max(0, Math.min(SEGMENTS - 1, Math.round(((f.x - (r.left + padX)) / span) * (SEGMENTS - 1))));
               const edgeTaper = Math.sin((idx / (SEGMENTS - 1)) * Math.PI);
-              const maxH = 12 * (0.45 + 0.55 * edgeTaper);
+              const maxH = 11 * (0.4 + 0.6 * edgeTaper);
               if (cap.heights[idx] < maxH) {
-                cap.heights[idx] = Math.min(maxH, cap.heights[idx] + 0.38);
+                cap.heights[idx] = Math.min(maxH, cap.heights[idx] + 0.55);
+              }
+              if (idx > 0 && cap.heights[idx - 1] < maxH) {
+                cap.heights[idx - 1] = Math.min(maxH, cap.heights[idx - 1] + 0.22);
+              }
+              if (idx < SEGMENTS - 1 && cap.heights[idx + 1] < maxH) {
+                cap.heights[idx + 1] = Math.min(maxH, cap.heights[idx + 1] + 0.22);
               }
               landed = true;
               break;
@@ -310,14 +310,17 @@ export default function SnowOverlay({ isLight = false, showSnow = true, showSnow
           const span = Math.max(1, r.width - padX * 2);
           const heights = cap.heights;
 
-          // Gentle natural regrowth
+          // Very gentle natural accumulation + skip drawing until snow is visible
+          let maxCap = 0;
           for (let i = 0; i < SEGMENTS; i += 1) {
             const edgeTaper = Math.sin((i / (SEGMENTS - 1)) * Math.PI);
-            const target = 8.5 * (0.45 + 0.55 * edgeTaper);
+            const target = 6.5 * (0.4 + 0.6 * edgeTaper);
             if (heights[i] < target) {
-              heights[i] += 0.012;
+              heights[i] += 0.004;
             }
+            if (heights[i] > maxCap) maxCap = heights[i];
           }
+          if (maxCap < 0.6) continue;
 
           ctx.save();
           ctx.beginPath();
