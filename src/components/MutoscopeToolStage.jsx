@@ -332,6 +332,7 @@ export default function MutoscopeToolStage({
                   onSelectTool(activeTool.id);
                 }
               }}
+              data-snow-card="drum"
               className="group absolute z-30 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl sm:aspect-[16/10] sm:rounded-3xl sm:shadow-[0_32px_90px_rgba(0,0,0,0.5)] md:w-[78%] lg:w-[86%]"
             >
               <ToolDrumCard tool={activeTool} control={toolControls[activeTool.id]} dynamicAccent={dynamicAccent} />
