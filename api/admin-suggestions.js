@@ -159,6 +159,7 @@ export default async function handler(req, res) {
         const saved = await saveSiteConfig({
           announcement: body.announcement,
           specialTheme: body.specialTheme,
+          snowEnabled: body.snowEnabled,
           toolControls: body.toolControls,
           adminNotifications: body.adminNotifications,
         });

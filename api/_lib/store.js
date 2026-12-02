@@ -48,6 +48,7 @@ const DEFAULT_SITE_CONFIG = {
     label: '',
     accentColor: '#F59E0B',
   },
+  snowEnabled: false,
   toolControls: {},
   adminNotifications: {
     onNewVote: true,
@@ -260,6 +261,7 @@ export async function getSiteConfig() {
       return {
         announcement: { ...DEFAULT_SITE_CONFIG.announcement, ...(raw.announcement || {}) },
         specialTheme: { ...DEFAULT_SITE_CONFIG.specialTheme, ...(raw.specialTheme || {}) },
+        snowEnabled: Boolean(raw.snowEnabled),
         toolControls: raw.toolControls && typeof raw.toolControls === 'object' ? raw.toolControls : {},
         adminNotifications: {
           ...DEFAULT_SITE_CONFIG.adminNotifications,
@@ -270,6 +272,7 @@ export async function getSiteConfig() {
     return {
       announcement: { ...DEFAULT_SITE_CONFIG.announcement },
       specialTheme: { ...DEFAULT_SITE_CONFIG.specialTheme },
+      snowEnabled: false,
       toolControls: {},
       adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
     };
@@ -311,6 +314,10 @@ export async function saveSiteConfig(config) {
         ? config.specialTheme.accentColor
         : (prev.specialTheme?.accentColor || '#F59E0B'),
     },
+    snowEnabled:
+      config?.snowEnabled !== undefined
+        ? Boolean(config.snowEnabled)
+        : Boolean(prev.snowEnabled),
     toolControls:
       config?.toolControls && typeof config.toolControls === 'object'
         ? config.toolControls

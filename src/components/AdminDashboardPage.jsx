@@ -134,6 +134,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
     label: '',
     accentColor: '#F59E0B',
   });
+  const [snowEnabled, setSnowEnabled] = useState(false);
   const [toolControls, setToolControls] = useState({});
   const [adminNotifications, setAdminNotifications] = useState({
     onNewVote: true,
@@ -234,6 +235,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
           label: data.config.specialTheme?.label || '',
           accentColor: data.config.specialTheme?.accentColor || '#F59E0B',
         });
+        setSnowEnabled(Boolean(data.config.snowEnabled));
         setToolControls(data.config.toolControls || {});
         if (data.config.adminNotifications) {
           setAdminNotifications((prev) => ({ ...prev, ...data.config.adminNotifications }));
@@ -1705,6 +1707,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                           action: 'update_config',
                           announcement,
                           specialTheme,
+                          snowEnabled,
                           toolControls,
                           adminNotifications,
                         },
@@ -1881,6 +1884,27 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                 </div>
               </div>
 
+              {/* New Year Snowfall Toggle */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold">Yılbaşı Kar Yağışı Efekti</h2>
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      Açıldığında tüm ziyaretçilerin ekranında hafif ve akıcı kar taneleri yağar.
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={snowEnabled}
+                      onChange={(e) => setSnowEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-sky-500"
+                    />
+                    Kar Yağışı Aktif
+                  </label>
+                </div>
+              </div>
+
               {/* Tool Visibility & Badges */}
               <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
                 <h2 className="text-sm font-semibold">Araç Görünürlüğü, Bakım Modu & Rozetler</h2>
@@ -1935,6 +1959,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                           action: 'update_config',
                           announcement,
                           specialTheme,
+                          snowEnabled,
                           toolControls,
                           adminNotifications,
                         },

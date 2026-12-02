@@ -123,6 +123,7 @@ export default function App() {
   const [siteConfig, setSiteConfig] = useState({
     announcement: { enabled: false, text: '', tone: 'info' },
     specialTheme: { enabled: false, label: '', accentColor: '#F59E0B' },
+    snowEnabled: false,
     toolControls: {},
   });
   const [activeView, setActiveView] = useState(resolveViewFromLocation); // 'drum' | 'all' | 'admin' | toolId
@@ -444,6 +445,12 @@ export default function App() {
         }`}
       >
         <AtmosBackground themeConfig={effectiveThemeConfig} transitionDir={drumDirection} />
+
+        {!isAdminShell && siteConfig.snowEnabled && (
+          <Suspense fallback={null}>
+            <SnowOverlay isLight={themeConfig.isLight} />
+          </Suspense>
+        )}
 
         {!isAdminShell && (
           <a
