@@ -197,16 +197,32 @@ export default function PwaBottomBar({
         <nav
           aria-label="Uygulama alt menüsü"
           style={{
+            backdropFilter: 'blur(20px) saturate(185%)',
+            WebkitBackdropFilter: 'blur(20px) saturate(185%)',
             boxShadow: isDark
-              ? '0 12px 28px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.24)'
-              : '0 10px 24px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.9)',
+              ? '0 14px 36px rgba(0,0,0,0.48), inset 0 1px 1px rgba(255,255,255,0.34), inset 0 -1px 1px rgba(255,255,255,0.10)'
+              : '0 12px 30px rgba(0,0,0,0.12), inset 0 1px 1px rgba(255,255,255,0.95), inset 0 -1px 1px rgba(0,0,0,0.06)',
           }}
-          className={`pointer-events-auto relative flex w-full max-w-[350px] touch-none items-center rounded-full border p-1.5 select-none ${
+          className={`pointer-events-auto relative flex w-full max-w-[350px] touch-none items-center overflow-hidden rounded-full border p-1.5 select-none ${
             isDark
-              ? 'border-white/20 bg-[#141824]/92 text-white'
-              : 'border-black/12 bg-white/92 text-[#121212]'
+              ? 'border-white/22 bg-[#10141E]/48 text-white'
+              : 'border-black/10 bg-white/52 text-[#121212]'
           }`}
         >
+          {/* 30° / 210° Dual-Lobe Specular Rim (Liquid Glass 2.0 optical edge) */}
+          <span
+            aria-hidden="true"
+            style={{
+              background: isDark
+                ? 'linear-gradient(150deg, rgba(255,255,255,0.52) 0%, rgba(255,255,255,0.06) 26%, transparent 50%, rgba(255,255,255,0.05) 74%, rgba(255,255,255,0.36) 100%)'
+                : 'linear-gradient(150deg, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.2) 26%, transparent 50%, rgba(255,255,255,0.15) 74%, rgba(255,255,255,0.85) 100%)',
+              padding: '1px',
+              WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+              WebkitMaskComposite: 'xor',
+              maskComposite: 'exclude',
+            }}
+            className="pointer-events-none absolute inset-0 rounded-full"
+          />
           <div
             ref={trackRef}
             onPointerDown={handlePointerDown}
@@ -215,31 +231,40 @@ export default function PwaBottomBar({
             onPointerCancel={() => setDragState(null)}
             className="relative flex w-full items-center"
           >
-            {/* Always-mounted Sliding Liquid Glass Lens for smooth spring glide */}
+            {/* Always-mounted Sliding Liquid Glass Lens with touch bulge & chromatic rim */}
             <motion.div
               aria-hidden="true"
               animate={
                 dragState
-                  ? { x: dragState.x, scale: 1.07, opacity: 1 }
-                  : { x: `${activeIdx * 100}%`, scale: 1, opacity: showLens ? 1 : 0 }
+                  ? { x: dragState.x, scaleX: 1.1, scaleY: 1.08, opacity: 1 }
+                  : { x: `${activeIdx * 100}%`, scaleX: 1, scaleY: 1, opacity: showLens ? 1 : 0 }
               }
               transition={
                 dragState
                   ? { type: 'tween', duration: 0.04, ease: 'linear' }
-                  : { type: 'spring', stiffness: 420, damping: 32, mass: 0.65 }
+                  : { type: 'spring', stiffness: 420, damping: 30, mass: 0.65 }
               }
               style={{
                 width: `${pillWidthPct}%`,
                 boxShadow: isDark
-                  ? 'inset 0 1px 1px rgba(255,255,255,0.55), inset 0 -1px 1px rgba(255,255,255,0.12), 0 4px 16px rgba(0,0,0,0.32)'
-                  : 'inset 0 1px 1px rgba(255,255,255,0.95), 0 4px 14px rgba(0,0,0,0.12)',
+                  ? 'inset 0 1px 1.5px rgba(255,255,255,0.68), inset 0 -1px 1.5px rgba(255,255,255,0.22), inset 1.5px 0 4px rgba(56,189,248,0.26), inset -1.5px 0 4px rgba(167,139,250,0.24), 0 6px 18px rgba(0,0,0,0.34)'
+                  : 'inset 0 1px 1.5px rgba(255,255,255,0.98), inset 0 -1px 1px rgba(0,0,0,0.06), inset 1.5px 0 3px rgba(56,189,248,0.20), inset -1.5px 0 3px rgba(167,139,250,0.18), 0 4px 14px rgba(0,0,0,0.12)',
               }}
-              className={`pointer-events-none absolute top-0 bottom-0 left-0 rounded-full border will-change-transform ${
+              className={`pointer-events-none absolute top-0 bottom-0 left-0 overflow-hidden rounded-full border will-change-transform ${
                 isDark
-                  ? 'border-white/35 bg-gradient-to-b from-white/24 to-white/10'
-                  : 'border-white/90 bg-gradient-to-b from-white/90 to-white/55'
+                  ? 'border-white/40 bg-gradient-to-b from-white/28 via-white/14 to-white/10'
+                  : 'border-white/95 bg-gradient-to-b from-white/92 via-white/65 to-white/45'
               }`}
-            />
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 90% 55% at 50% 15%, rgba(255,255,255,0.42) 0%, transparent 72%)',
+                }}
+                className="pointer-events-none absolute inset-0 rounded-full"
+              />
+            </motion.div>
 
             {dockItems.map((item, idx) => {
               const Icon = DOCK_ICONS[item.id] || Layers;
@@ -266,14 +291,16 @@ export default function PwaBottomBar({
           onClick={() => setCustomizing(true)}
           aria-label="Alt menüyü özelleştir"
           style={{
+            backdropFilter: 'blur(20px) saturate(185%)',
+            WebkitBackdropFilter: 'blur(20px) saturate(185%)',
             boxShadow: isDark
-              ? '0 10px 26px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.28)'
-              : '0 10px 24px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.9)',
+              ? '0 12px 28px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.38), inset 0 -1px 1px rgba(255,255,255,0.10)'
+              : '0 10px 24px rgba(0,0,0,0.12), inset 0 1px 1px rgba(255,255,255,0.95)',
           }}
-          className={`pointer-events-auto flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-90 ${
+          className={`pointer-events-auto flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-transform active:scale-90 ${
             isDark
-              ? 'border-white/22 bg-[#141824]/65 text-white'
-              : 'border-black/12 bg-white/68 text-[#121212]'
+              ? 'border-white/24 bg-[#10141E]/48 text-white'
+              : 'border-black/10 bg-white/52 text-[#121212]'
           }`}
         >
           <SlidersHorizontal className="h-4 w-4" />
