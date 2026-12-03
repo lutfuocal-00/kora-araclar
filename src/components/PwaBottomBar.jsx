@@ -17,9 +17,9 @@ import {
   Palette,
   QrCode,
   RotateCcw,
+  Settings,
   Shield,
   ShieldAlert,
-  SlidersHorizontal,
   StickyNote,
   Wifi,
   X,
@@ -70,10 +70,18 @@ export default function PwaBottomBar({
   activeView,
   onSelectView,
   onOpenSuggestions,
+  onOpenSettings,
+  customizeOpen = false,
+  onCloseCustomize,
   theme = 'dark',
 }) {
   const [dockIds, setDockIds] = useState(loadDockIds);
   const [customizing, setCustomizing] = useState(false);
+  const isCustomizingOpen = customizing || customizeOpen;
+  const closeCustomizing = () => {
+    setCustomizing(false);
+    onCloseCustomize?.();
+  };
 
   // Drag-to-scrub liquid lens state (cached rect on pointerDown for 60fps performance)
   const trackRef = useRef(null);
@@ -287,11 +295,11 @@ export default function PwaBottomBar({
           </div>
         </nav>
 
-        {/* Detached Liquid Glass Customize Button */}
+        {/* Detached Liquid Glass Settings Button */}
         <button
           type="button"
-          onClick={() => setCustomizing(true)}
-          aria-label="Alt menüyü özelleştir"
+          onClick={() => (onOpenSettings ? onOpenSettings() : setCustomizing(true))}
+          aria-label="Uygulama Ayarları"
           style={{
             backdropFilter: 'blur(20px) saturate(185%)',
             WebkitBackdropFilter: 'blur(20px) saturate(185%)',
@@ -305,18 +313,18 @@ export default function PwaBottomBar({
               : 'border-black/10 bg-white/52 text-[#121212]'
           }`}
         >
-          <SlidersHorizontal className="h-4 w-4" />
+          <Settings className="h-4 w-4" />
         </button>
       </div>
 
       {/* Bottom Dock Customizer Modal */}
       <AnimatePresence>
-        {customizing && (
+        {isCustomizingOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setCustomizing(false)}
+            onClick={closeCustomizing}
             className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-4 lg:hidden"
           >
             <motion.div
@@ -336,7 +344,7 @@ export default function PwaBottomBar({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCustomizing(false)}
+                  onClick={closeCustomizing}
                   aria-label="Kapat"
                   className="cursor-pointer rounded-full border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)]"
                 >
@@ -385,7 +393,7 @@ export default function PwaBottomBar({
               <div className="mt-4 flex justify-end border-t border-[var(--border-subtle)] pt-3">
                 <button
                   type="button"
-                  onClick={() => setCustomizing(false)}
+                  onClick={closeCustomizing}
                   className="w-full cursor-pointer rounded-xl bg-[var(--ink-primary)] py-2.5 text-xs font-semibold text-[var(--bg-primary)]"
                 >
                   Tamam

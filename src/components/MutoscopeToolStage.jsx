@@ -129,15 +129,20 @@ export default function MutoscopeToolStage({
   activeIndex,
   onChangeIndex,
   onSelectTool,
-  onShowAllGrid,
-  isStandalone = false,
   dynamicAccent = true,
+  externalCustomizing = false,
+  onCloseExternalCustomizing,
 }) {
   const wheelLockRef = useRef(false);
   const touchStartYRef = useRef(null);
   const [hoveredTick, setHoveredTick] = useState(null);
   const [direction, setDirection] = useState(1);
   const [customizing, setCustomizing] = useState(false);
+  const isCustomizingOpen = customizing || externalCustomizing;
+  const closeCustomizing = () => {
+    setCustomizing(false);
+    onCloseExternalCustomizing?.();
+  };
   const [isMobile, setIsMobile] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
@@ -232,37 +237,13 @@ export default function MutoscopeToolStage({
         if (Math.abs(diff) > 32) stepDrum(diff > 0 ? 1 : -1);
         touchStartYRef.current = null;
       }}
-      className={`relative z-10 flex h-[100dvh] w-full touch-none flex-col justify-between overflow-hidden px-4 pt-24 select-none sm:px-8 sm:pt-28 sm:pb-6 ${
-        isStandalone ? 'pb-24' : 'pb-5'
-      }`}
+      className="relative z-10 flex h-[100dvh] w-full touch-none flex-col justify-between overflow-hidden px-4 pt-24 pb-24 select-none sm:px-8 sm:pt-28 lg:pb-6"
     >
-      {/* Top Metadata Line */}
-      <div className="relative z-20 flex items-center justify-between gap-2 text-center">
+      {/* Top Metadata Line: Only Counter */}
+      <div className="relative z-20 flex items-center justify-between gap-2">
         <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
           {String(wrapIndex(activeIndex) + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
         </span>
-        <p className="font-mono-tech mx-auto truncate text-[10px] text-[var(--ink-muted)] sm:text-[11px]">
-          {activeTool.category} / {activeTool.tag}
-        </p>
-        <div className="flex items-center gap-3">
-          {onChangeDrumIds && (
-            <button
-              type="button"
-              onClick={() => setCustomizing(true)}
-              className="font-mono-tech inline-flex cursor-pointer items-center gap-1 text-[10px] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
-            >
-              <SlidersHorizontal className="h-3 w-3" />
-              <span>ÖZELLEŞTİR</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onShowAllGrid}
-            className="font-mono-tech hidden cursor-pointer text-[10px] text-[var(--ink-primary)] underline underline-offset-4 lg:inline-block"
-          >
-            TÜMÜ
-          </button>
-        </div>
       </div>
 
       {/* Center 3D Drum */}
@@ -457,12 +438,12 @@ export default function MutoscopeToolStage({
 
       {/* 3D Vitrin Customization Modal */}
       <AnimatePresence>
-        {customizing && (
+        {isCustomizingOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setCustomizing(false)}
+            onClick={closeCustomizing}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
           >
             <motion.div
@@ -484,7 +465,7 @@ export default function MutoscopeToolStage({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCustomizing(false)}
+                  onClick={closeCustomizing}
                   aria-label="Kapat"
                   className="cursor-pointer rounded-full border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 >
@@ -570,7 +551,7 @@ export default function MutoscopeToolStage({
               <div className="mt-4 flex justify-end border-t border-[var(--border-subtle)] pt-3">
                 <button
                   type="button"
-                  onClick={() => setCustomizing(false)}
+                  onClick={closeCustomizing}
                   className="cursor-pointer rounded-xl bg-[var(--ink-primary)] px-5 py-2 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90"
                 >
                   Tamam

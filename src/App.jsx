@@ -14,6 +14,7 @@ import ToolsHome from './components/ToolsHome';
 import PwaBottomBar from './components/PwaBottomBar';
 import CommandPaletteModal from './components/CommandPaletteModal';
 import PrivacyModal from './components/PrivacyModal';
+import SettingsModal from './components/SettingsModal';
 
 const CyberChefTool = lazy(() => import('./tools/CyberChefTool'));
 const SecurityHashJwtTool = lazy(() => import('./tools/SecurityHashJwtTool'));
@@ -123,6 +124,11 @@ export default function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [drumCustomizerOpen, setDrumCustomizerOpen] = useState(false);
+  const [dockCustomizerOpen, setDockCustomizerOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+  const [showInstallHint, setShowInstallHint] = useState(false);
   const [siteBan, setSiteBan] = useState(null);
   const [recentToolIds, setRecentToolIds] = useState(loadRecentToolIds);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
@@ -155,6 +161,25 @@ export default function App() {
     const adminPath = window.location.pathname.includes('/admin');
     return activeView === 'admin' && (native || adminPath);
   }, [activeView]);
+
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') setDeferredInstallPrompt(null);
+      return;
+    }
+    setShowInstallHint(true);
+  };
 
   useEffect(() => {
     document.documentElement.setAttribute(
@@ -518,16 +543,9 @@ export default function App() {
 
         {!isAdminShell && (
           <StudioHeader
-            tools={visibleTools}
-            activeView={activeView}
             onSelectView={openView}
             theme={themeConfig.isLight ? 'light' : 'dark'}
-            onToggleTheme={toggleLightDark}
-            customizerOpen={customizerOpen}
-            onToggleCustomizer={() => setCustomizerOpen((o) => !o)}
-            onOpenSeal={() => setSealOpen(true)}
-            onOpenSuggestions={() => setSuggestionsOpen(true)}
-            onOpenSearch={() => setSearchOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
             specialBadge={specialTheme?.enabled ? specialTheme.label : ''}
             specialAccent={specialAccent}
           />
@@ -633,9 +651,9 @@ export default function App() {
                   setDrumIndex(nextIdx);
                 }}
                 onSelectTool={openView}
-                onShowAllGrid={() => openView('all')}
-                isStandalone={isStandalone}
                 dynamicAccent={useDynamicAccent}
+                externalCustomizing={drumCustomizerOpen}
+                onCloseExternalCustomizing={() => setDrumCustomizerOpen(false)}
               />
             )}
 
@@ -737,8 +755,45 @@ export default function App() {
             activeView={activeView}
             onSelectView={openView}
             onOpenSuggestions={() => setSuggestionsOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            customizeOpen={dockCustomizerOpen}
+            onCloseCustomize={() => setDockCustomizerOpen(false)}
             theme={themeConfig.isLight ? 'light' : 'dark'}
           />
+        )}
+        <SettingsModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          theme={themeConfig.isLight ? 'light' : 'dark'}
+          onToggleTheme={toggleLightDark}
+          onOpenCustomizer={() => setCustomizerOpen(true)}
+          onOpenDrumCustomizer={() => {
+            openView('drum');
+            setDrumCustomizerOpen(true);
+          }}
+          onOpenDockCustomizer={() => setDockCustomizerOpen(true)}
+          onOpenSearch={() => setSearchOpen(true)}
+          onOpenSuggestions={() => setSuggestionsOpen(true)}
+          onOpenPrivacy={() => setPrivacyOpen(true)}
+          onOpenSeal={() => setSealOpen(true)}
+          onSelectView={openView}
+          isStandalone={isStandalone}
+          onInstallApp={handleInstallApp}
+        />
+        {showInstallHint && !isStandalone && (
+          <div className="fixed inset-x-0 top-20 z-50 mx-auto flex max-w-md items-start justify-between gap-3 rounded-2xl border border-white/15 bg-[#11141C]/92 px-4 py-3 text-xs text-white shadow-xl backdrop-blur-xl">
+            <p className="leading-relaxed">
+              Telefonuna uygulama olarak eklemek için tarayıcı menüsünden{' '}
+              <strong>Paylaş → Ana Ekrana Ekle</strong> (veya <strong>Uygulamayı Yükle</strong>) seçeneğine dokun.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowInstallHint(false)}
+              className="shrink-0 cursor-pointer rounded-full p-1 opacity-70 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
         <PrivacyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
       </div>
