@@ -31,6 +31,7 @@ const TOOL_NAMES = {
   image: 'Görsel Sıkıştırıcı',
   color: 'Renk & Kontrast',
   speedtest: 'Hız Testi',
+  drop: 'Kora Drop (P2P)',
 };
 
 export default async function handler(req, res) {

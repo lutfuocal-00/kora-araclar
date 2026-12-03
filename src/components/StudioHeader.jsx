@@ -143,6 +143,16 @@ export const TOOLS_LIST = [
     accent: '#06B6D4',
     desc: 'Ping, jitter, indirme ve yükleme hızınızı tek ekranda reklamsız olarak ölçün.',
   },
+  {
+    id: 'drop',
+    slug: '/kora-drop',
+    name: 'Kora Drop (P2P Aktarım)',
+    short: 'Kora Drop',
+    category: 'AĞ & BAĞLANTI',
+    tag: 'WebRTC P2P',
+    accent: '#10B981',
+    desc: 'Aynı Wi-Fi veya 4 haneli kodla fotoğraf, 4K video ve dosyaları sunucuya yüklemeden orijinal kalitede cihazdan cihaza gönderin.',
+  },
 ];
 
 export default function StudioHeader({

@@ -29,6 +29,7 @@ const SecretNoteTool = lazy(() => import('./tools/SecretNoteTool'));
 const PasswordBreachTool = lazy(() => import('./tools/PasswordBreachTool'));
 const FileVaultTool = lazy(() => import('./tools/FileVaultTool'));
 const CurrencyGoldTool = lazy(() => import('./tools/CurrencyGoldTool'));
+const KoraDropTool = lazy(() => import('./tools/KoraDropTool'));
 const SnowOverlay = lazy(() => import('./components/SnowOverlay'));
 
 const DEFAULT_THEME = THEME_PRESETS[0];
@@ -111,6 +112,7 @@ const TOOL_COMPONENTS = {
   image: ImageTool,
   color: ColorTool,
   speedtest: SpeedTestTool,
+  drop: KoraDropTool,
 };
 
 export default function App() {

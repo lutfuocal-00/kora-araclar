@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   StickyNote,
+  Wifi,
   X,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
@@ -47,6 +48,7 @@ const DOCK_ICONS = {
   image: ImageDown,
   color: Palette,
   speedtest: Gauge,
+  drop: Wifi,
 };
 
 function loadDockIds() {

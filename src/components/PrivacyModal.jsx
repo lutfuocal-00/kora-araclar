@@ -53,7 +53,7 @@ export default function PrivacyModal({ open, onClose }) {
                   1. Tarayıcı İçi (İstemci Taraflı) Çalışma
                 </h3>
                 <p className="mt-1">
-                  PDF düzenleme, AES-256 dosya şifreleme, görsel sıkıştırma, EXIF silme, steganografi ve QR kod üretimi gibi araçların tamamı doğrudan cihazınızın tarayıcısında çalışır. Seçtiğiniz dosya veya görseller sunucularımıza yüklenmez.
+                  PDF düzenleme, AES-256 dosya şifreleme, görsel sıkıştırma, EXIF silme, steganografi ve QR kod üretimi gibi araçların tamamı doğrudan cihazınızın tarayıcısında çalışır; seçtiğiniz dosya veya görseller sunucularımıza yüklenmez. <strong>Kora Drop (P2P)</strong> aracında ise gönderdiğiniz fotoğraf, 4K video ve dosyalar sunucuya hiç uğramadan WebRTC (DTLS) ile doğrudan cihazdan cihaza orijinal kalitede aktarılır; sunucu yalnızca iki cihazı tanıştıran birkaç KB&apos;lık bağlantı sinyalini taşır.
                 </p>
               </section>
 

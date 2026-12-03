@@ -20,6 +20,7 @@ import {
   Check,
   RotateCcw,
   X,
+  Wifi,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 
@@ -38,6 +39,7 @@ const TOOL_ICONS = {
   image: ImageDown,
   color: Palette,
   speedtest: Gauge,
+  drop: Wifi,
 };
 
 function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent = true }) {

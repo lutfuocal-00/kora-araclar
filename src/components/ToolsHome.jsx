@@ -19,6 +19,7 @@ import {
   Coins,
   StickyNote,
   Shield,
+  Wifi,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 
@@ -37,6 +38,7 @@ const TOOL_ICONS = {
   image: ImageDown,
   color: Palette,
   speedtest: Gauge,
+  drop: Wifi,
 };
 
 export default function ToolsHome({

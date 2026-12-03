@@ -1,0 +1,160 @@
+import { checkRateLimit, getClientIp, getRedisClient, hashIp, readJsonBody, resolveBanForRequest } from './_lib/store.js';
+
+const NET_PREFIX = 'kora:drop:net:';
+const ROOM_PREFIX = 'kora:drop:room:';
+const INBOX_PREFIX = 'kora:drop:inbox:';
+const PEER_TTL_MS = 35_000;
+
+function getMemDrop() {
+  if (!globalThis.__koraDropMem) {
+    globalThis.__koraDropMem = {
+      nets: new Map(),
+      rooms: new Map(),
+      inboxes: new Map(),
+    };
+  }
+  return globalThis.__koraDropMem;
+}
+
+async function readBucket(redis, key, memMap) {
+  const now = Date.now();
+  let list = [];
+  if (redis) {
+    const raw = await redis.get(key);
+    list = Array.isArray(raw) ? raw : [];
+  } else {
+    list = memMap.get(key) || [];
+  }
+  return list.filter((p) => p && p.peerId && now - (p.seenAt || 0) < PEER_TTL_MS);
+}
+
+async function writeBucket(redis, key, memMap, list) {
+  if (redis) {
+    if (list.length === 0) {
+      await redis.del(key);
+    } else {
+      await redis.set(key, list, { ex: 60 });
+    }
+  } else {
+    memMap.set(key, list);
+  }
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+
+  try {
+    const ipHash = hashIp(getClientIp(req));
+    const ban = await resolveBanForRequest(req, res, ipHash);
+    if (ban) {
+      return res.status(403).json({
+        ok: false,
+        banned: true,
+        error: 'Güvenlik ihlali nedeniyle erişiminiz engellendi. (TCK m.243/244)',
+      });
+    }
+
+    const rl = await checkRateLimit(`drop:${ipHash}`, 240, 120);
+    if (!rl.allowed) {
+      return res.status(429).json({ ok: false, error: 'Çok fazla sinyal isteği.' });
+    }
+
+    const body = await readJsonBody(req);
+    const action = typeof body.action === 'string' ? body.action : '';
+    const peerId = typeof body.peerId === 'string' ? body.peerId.trim().slice(0, 40) : '';
+    if (!peerId || !/^[a-zA-Z0-9_-]{6,40}$/.test(peerId)) {
+      return res.status(400).json({ ok: false, error: 'Geçersiz cihaz kimliği.' });
+    }
+
+    const redis = getRedisClient();
+    const mem = getMemDrop();
+    const rawRoom = typeof body.roomCode === 'string' ? body.roomCode.trim().toUpperCase() : '';
+    const roomCode = /^[A-Z0-9]{4,8}$/.test(rawRoom) ? rawRoom : '';
+
+    if (action === 'announce' || action === 'poll') {
+      const name = typeof body.name === 'string' ? body.name.trim().slice(0, 32) : 'Cihaz';
+      const device = typeof body.device === 'string' ? body.device.trim().slice(0, 32) : 'Tarayıcı';
+      const now = Date.now();
+      const selfEntry = { peerId, name, device, seenAt: now };
+
+      const netKey = `${NET_PREFIX}${ipHash}`;
+      const netList = await readBucket(redis, netKey, mem.nets);
+      const nextNet = [selfEntry, ...netList.filter((p) => p.peerId !== peerId)].slice(0, 20);
+      await writeBucket(redis, netKey, mem.nets, nextNet);
+
+      let roomPeers = [];
+      if (roomCode) {
+        const roomKey = `${ROOM_PREFIX}${roomCode}`;
+        const rList = await readBucket(redis, roomKey, mem.rooms);
+        const nextRoom = [selfEntry, ...rList.filter((p) => p.peerId !== peerId)].slice(0, 12);
+        await writeBucket(redis, roomKey, mem.rooms, nextRoom);
+        roomPeers = nextRoom.filter((p) => p.peerId !== peerId);
+      }
+
+      // Pop inbox signals for this peer
+      const inboxKey = `${INBOX_PREFIX}${peerId}`;
+      let signals = [];
+      if (redis) {
+        const rawSig = await redis.get(inboxKey);
+        if (Array.isArray(rawSig) && rawSig.length > 0) {
+          signals = rawSig;
+          await redis.del(inboxKey);
+        }
+      } else {
+        signals = mem.inboxes.get(inboxKey) || [];
+        mem.inboxes.delete(inboxKey);
+      }
+
+      return res.status(200).json({
+        ok: true,
+        nearbyPeers: nextNet.filter((p) => p.peerId !== peerId),
+        roomPeers,
+        signals,
+      });
+    }
+
+    if (action === 'leave') {
+      const netKey = `${NET_PREFIX}${ipHash}`;
+      const netList = await readBucket(redis, netKey, mem.nets);
+      await writeBucket(redis, netKey, mem.nets, netList.filter((p) => p.peerId !== peerId));
+      if (roomCode) {
+        const roomKey = `${ROOM_PREFIX}${roomCode}`;
+        const rList = await readBucket(redis, roomKey, mem.rooms);
+        await writeBucket(redis, roomKey, mem.rooms, rList.filter((p) => p.peerId !== peerId));
+      }
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'signal') {
+      const toPeerId = typeof body.toPeerId === 'string' ? body.toPeerId.trim().slice(0, 40) : '';
+      if (!toPeerId || !/^[a-zA-Z0-9_-]{6,40}$/.test(toPeerId)) {
+        return res.status(400).json({ ok: false, error: 'Geçersiz hedef cihaz.' });
+      }
+      const msg = {
+        fromPeerId: peerId,
+        fromName: typeof body.fromName === 'string' ? body.fromName.trim().slice(0, 32) : 'Cihaz',
+        fromDevice: typeof body.fromDevice === 'string' ? body.fromDevice.trim().slice(0, 32) : '',
+        signalType: typeof body.signalType === 'string' ? body.signalType.slice(0, 20) : '',
+        payload: body.payload ?? null,
+        at: Date.now(),
+      };
+      const inboxKey = `${INBOX_PREFIX}${toPeerId}`;
+      if (redis) {
+        const existing = await redis.get(inboxKey);
+        const list = Array.isArray(existing) ? existing : [];
+        await redis.set(inboxKey, [...list, msg].slice(-30), { ex: 60 });
+      } else {
+        const list = mem.inboxes.get(inboxKey) || [];
+        mem.inboxes.set(inboxKey, [...list, msg].slice(-30));
+      }
+      return res.status(200).json({ ok: true });
+    }
+
+    return res.status(400).json({ ok: false, error: 'Geçersiz işlem.' });
+  } catch {
+    return res.status(400).json({ ok: false, error: 'Sinyal işlenemedi.' });
+  }
+}
