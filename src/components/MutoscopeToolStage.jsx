@@ -53,12 +53,28 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
         isBackground ? '' : 'backdrop-blur-md sm:backdrop-blur-xl'
       }`}
     >
+      {/* Dynamic Tool-Themed Backdrop */}
       <div
         aria-hidden="true"
         style={{
-          background: `radial-gradient(circle at 50% 0%, ${accent} 0%, transparent 70%)`,
+          background: `radial-gradient(circle at 50% 15%, ${accent} 0%, transparent 65%), radial-gradient(circle at 85% 90%, ${accent} 0%, transparent 55%)`,
         }}
-        className="pointer-events-none absolute inset-0 opacity-20"
+        className="pointer-events-none absolute inset-0 opacity-25"
+      />
+      <div
+        aria-hidden="true"
+        style={{
+          backgroundImage: `radial-gradient(circle, ${accent}33 1px, transparent 1px)`,
+          backgroundSize: '22px 22px',
+          maskImage: 'radial-gradient(circle at 50% 45%, black 15%, transparent 75%)',
+          WebkitMaskImage: 'radial-gradient(circle at 50% 45%, black 15%, transparent 75%)',
+        }}
+        className="pointer-events-none absolute inset-0 opacity-45"
+      />
+      <Icon
+        aria-hidden="true"
+        style={{ color: accent }}
+        className="pointer-events-none absolute -right-5 -bottom-5 h-36 w-36 rotate-12 opacity-[0.08] sm:-right-8 sm:-bottom-8 sm:h-56 sm:w-56"
       />
 
       {/* Top Tag Row */}
@@ -84,18 +100,19 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
         </div>
       </div>
 
-      {/* Centered Focal Content (Concept B) */}
+      {/* Centered Focal Content */}
       <div className="relative z-10 my-auto flex flex-col items-center text-center">
         <div
           style={{
-            borderColor: `color-mix(in srgb, ${accent} 38%, transparent)`,
-            backgroundColor: `color-mix(in srgb, ${accent} 14%, transparent)`,
+            borderColor: `color-mix(in srgb, ${accent} 50%, transparent)`,
+            backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
+            boxShadow: `0 0 36px -6px color-mix(in srgb, ${accent} 55%, transparent)`,
           }}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border sm:h-14 sm:w-14 sm:rounded-2xl"
+          className="inline-flex h-14 w-14 items-center justify-center rounded-2xl border sm:h-20 sm:w-20 sm:rounded-3xl"
         >
-          <Icon className="h-4 w-4 sm:h-6 sm:w-6" />
+          <Icon className="h-7 w-7 sm:h-10 sm:w-10" style={{ color: accent }} />
         </div>
-        <h3 className="mt-2.5 text-lg leading-tight font-semibold tracking-tight sm:mt-4 sm:text-3xl lg:text-4xl">
+        <h3 className="mt-3 text-lg leading-tight font-semibold tracking-tight sm:mt-5 sm:text-3xl lg:text-4xl">
           {tool.short || tool.name}
         </h3>
         <span
@@ -103,7 +120,7 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
             borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
             backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
           }}
-          className="mt-3 inline-flex items-center rounded-full border px-4 py-1 text-[11px] font-semibold text-[var(--ink-primary)] transition-transform active:scale-95 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs"
+          className="mt-3 inline-flex items-center rounded-full border px-5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] transition-transform active:scale-95 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs"
         >
           Aç
         </span>

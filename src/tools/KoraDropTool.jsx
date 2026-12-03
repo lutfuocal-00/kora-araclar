@@ -150,6 +150,8 @@ export default function KoraDropTool() {
   const [isRoomHost, setIsRoomHost] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [previewItem, setPreviewItem] = useState(null);
+  const [showRoomPanel, setShowRoomPanel] = useState(Boolean(roomCode));
   const [zipBuilding, setZipBuilding] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => {
     try {
@@ -1002,12 +1004,8 @@ export default function KoraDropTool() {
               {transferState.currentFile}
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono-tech text-sky-300">
-                {transferState.progress}% ({formatBytes(transferState.sentBytes)} /{' '}
-                {formatBytes(transferState.totalBytes)})
-                {transferState.speedBps > 0 && (
-                  <> · {formatBytes(transferState.speedBps)}/sn · Kalan: {formatEta(transferState.etaSec)}</>
-                )}
+              <span className="font-mono-tech text-sm font-semibold text-sky-300">
+                {transferState.progress}%
               </span>
               <button
                 type="button"
@@ -1179,9 +1177,6 @@ export default function KoraDropTool() {
               <p className="font-medium text-[var(--ink-primary)]">
                 Aynı Wi-Fi&apos;da cihaz aranıyor...
               </p>
-              <p className="mt-1 text-[11px]">
-                Diğer cihazda <strong>kora-araclar.vercel.app/kora-drop</strong> açıldığında burada görünür.
-              </p>
             </div>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2">
@@ -1223,83 +1218,88 @@ export default function KoraDropTool() {
             </div>
           )}
 
-          {/* Different Network: Collapsible Secure Room Code & Share Link */}
-          <details open={Boolean(roomCode)} className="border-t border-[var(--border-subtle)] pt-3">
-            <summary className="cursor-pointer list-none text-[11px] font-medium text-[var(--ink-muted)] select-none hover:text-[var(--ink-primary)]">
-              Farklı Ağ / Oda Kodu ▾
-            </summary>
-            <form onSubmit={joinRoomCode} className="mt-2.5 flex flex-wrap gap-2">
-              <input
-                type="text"
-                value={roomInput}
-                maxLength={10}
-                onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
-                placeholder="Oda Kodu"
-                className="font-mono-tech w-32 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs text-[var(--ink-primary)] uppercase focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="cursor-pointer rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-white/5"
-              >
-                Odaya Katıl
-              </button>
-              <button
-                type="button"
-                onClick={createRoomCode}
-                className="cursor-pointer rounded-xl bg-[var(--ink-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--bg-primary)]"
-              >
-                Oda Kur
-              </button>
-            </form>
+          {/* Different Network: Clear Button + Room Panel (URL hidden, action buttons only) */}
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <button
+              type="button"
+              onClick={() => setShowRoomPanel((prev) => !prev)}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/12 px-3 py-1.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/20"
+            >
+              <span>Farklı Ağda mısın? Oda Kodu / Link</span>
+              <span className="text-[10px] opacity-80">{showRoomPanel || roomCode ? '▲' : '▼'}</span>
+            </button>
 
-            {roomShareUrl && (
-              <div className="mt-3 flex flex-col gap-2 overflow-hidden rounded-xl border border-sky-400/30 bg-sky-500/10 p-3 text-[11px] sm:flex-row sm:items-center sm:justify-between">
-                <span className="font-mono-tech min-w-0 flex-1 truncate text-sky-200">
-                  {roomShareUrl}
-                </span>
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {(showRoomPanel || Boolean(roomCode)) && (
+              <div className="mt-2.5 space-y-2.5">
+                <form onSubmit={joinRoomCode} className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={roomInput}
+                    maxLength={10}
+                    onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
+                    placeholder="Oda Kodu"
+                    className="font-mono-tech w-32 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs text-[var(--ink-primary)] uppercase focus:outline-none"
+                  />
                   <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(roomShareUrl);
-                      setRoomLinkCopied(true);
-                      setTimeout(() => setRoomLinkCopied(false), 1600);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
+                    type="submit"
+                    className="cursor-pointer rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-white/5"
                   >
-                    {roomLinkCopied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
-                    {roomLinkCopied ? 'Kopyalandı' : 'Linki Kopyala'}
+                    Odaya Katıl
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowQrModal(true)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
+                    onClick={createRoomCode}
+                    className="cursor-pointer rounded-xl bg-[var(--ink-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--bg-primary)]"
                   >
-                    <QrCode className="h-3 w-3" />
-                    QR Göster
+                    Oda Kur
                   </button>
-                  {typeof navigator !== 'undefined' && navigator.share && (
+                </form>
+
+                {roomShareUrl && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 p-2.5">
                     <button
                       type="button"
                       onClick={() => {
-                        navigator
-                          .share({
-                            title: 'Kora Drop Odasına Katıl',
-                            text: `Doğrudan dosya aktarımı için odama katıl (#${roomCode})`,
-                            url: roomShareUrl,
-                          })
-                          .catch(() => {});
+                        navigator.clipboard?.writeText(roomShareUrl);
+                        setRoomLinkCopied(true);
+                        setTimeout(() => setRoomLinkCopied(false), 1600);
                       }}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-400"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
                     >
-                      <Share2 className="h-3 w-3" />
-                      Paylaş
+                      {roomLinkCopied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+                      {roomLinkCopied ? 'Kopyalandı' : 'Linki Kopyala'}
                     </button>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowQrModal(true)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
+                    >
+                      <QrCode className="h-3 w-3" />
+                      QR Göster
+                    </button>
+                    {typeof navigator !== 'undefined' && navigator.share && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator
+                            .share({
+                              title: 'Kora Drop Odasına Katıl',
+                              text: `Doğrudan dosya aktarımı için odama katıl (#${roomCode})`,
+                              url: roomShareUrl,
+                            })
+                            .catch(() => {});
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-400"
+                      >
+                        <Share2 className="h-3 w-3" />
+                        Paylaş
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
-          </details>
+          </div>
         </div>
       </div>
 
@@ -1383,21 +1383,34 @@ export default function KoraDropTool() {
                   <>
                     <div className="flex min-w-0 items-center gap-3">
                       {item.mime?.startsWith('image/') && (
-                        <img
-                          src={item.url}
-                          alt={item.name}
-                          className="h-12 w-12 shrink-0 rounded-lg border border-white/10 object-cover"
-                        />
+                        <button
+                          type="button"
+                          onClick={() => setPreviewItem(item)}
+                          title="Büyüt"
+                          className="shrink-0 cursor-pointer overflow-hidden rounded-lg border border-white/15 transition-transform hover:scale-105"
+                        >
+                          <img
+                            src={item.url}
+                            alt={item.name}
+                            className="h-12 w-12 object-cover"
+                          />
+                        </button>
                       )}
                       {item.mime?.startsWith('video/') && (
-                        <video
-                          src={item.url}
-                          muted
-                          playsInline
-                          preload="metadata"
-                          controls
-                          className="h-14 w-20 shrink-0 rounded-lg border border-white/10 bg-black object-cover"
-                        />
+                        <button
+                          type="button"
+                          onClick={() => setPreviewItem(item)}
+                          title="Büyüt ve Oynat"
+                          className="relative shrink-0 cursor-pointer overflow-hidden rounded-lg border border-white/15 bg-black transition-transform hover:scale-105"
+                        >
+                          <video
+                            src={item.url}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="h-14 w-20 object-cover"
+                          />
+                        </button>
                       )}
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-[var(--ink-primary)]">{item.name}</p>
@@ -1472,6 +1485,56 @@ export default function KoraDropTool() {
               </div>
             );
           })}
+        </div>
+      )}
+      {/* Fullscreen Media Lightbox Modal */}
+      {previewItem && (
+        <div
+          className="fixed inset-0 z-[98] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[90dvh] w-full max-w-3xl flex-col items-center gap-3 rounded-3xl border border-white/15 bg-[#0E121B] p-4 shadow-2xl"
+          >
+            <div className="flex w-full items-center justify-between gap-3">
+              <span className="truncate text-xs font-semibold text-white">{previewItem.name}</span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewItem.url}
+                  download={previewItem.name}
+                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  İndir
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewItem(null)}
+                  className="cursor-pointer rounded-full border border-white/15 bg-white/10 p-1.5 text-white hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            {previewItem.mime?.startsWith('image/') ? (
+              <img
+                src={previewItem.url}
+                alt={previewItem.name}
+                className="max-h-[75dvh] w-auto rounded-2xl object-contain"
+              />
+            ) : (
+              <video
+                src={previewItem.url}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-[75dvh] w-full rounded-2xl bg-black"
+              />
+            )}
+          </div>
         </div>
       )}
     </div>

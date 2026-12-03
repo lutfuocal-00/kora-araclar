@@ -43,6 +43,7 @@ export default function CurrencyGoldTool() {
     { id: 'b1', qty: '100', code: 'USD' },
     { id: 'b2', qty: '1', code: 'CEYREK' },
   ]);
+  const [mainTab, setMainTab] = useState('rates'); // 'rates' | 'tools'
   const [calcTab, setCalcTab] = useState('converter'); // 'converter' | 'basket'
 
   const loadRates = useCallback(async (silent = false) => {
@@ -228,6 +229,34 @@ export default function CurrencyGoldTool() {
         </div>
       )}
 
+      {/* Main 2-Tab Switcher: Canlı Kurlar vs Çevirici & Sepet */}
+      <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-1">
+        <button
+          type="button"
+          onClick={() => setMainTab('rates')}
+          className={`cursor-pointer rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
+            mainTab === 'rates'
+              ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          Canlı Kurlar
+        </button>
+        <button
+          type="button"
+          onClick={() => setMainTab('tools')}
+          className={`cursor-pointer rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
+            mainTab === 'tools'
+              ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          Çevirici &amp; Sepet
+        </button>
+      </div>
+
+      {mainTab === 'tools' && (
+      <>
       {/* Mobile Tab Switcher (Converter / Basket) */}
       <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-1 lg:hidden">
         <button
@@ -391,7 +420,11 @@ export default function CurrencyGoldTool() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
+      {mainTab === 'rates' && (
+      <>
       {/* Filter & Search Bar */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="flex flex-wrap gap-1.5">
@@ -492,6 +525,8 @@ export default function CurrencyGoldTool() {
           );
         })}
       </div>
+      </>
+      )}
     </div>
   );
 }
