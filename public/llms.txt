@@ -11,7 +11,7 @@ Tüm Araçlar: https://kora-araclar.vercel.app/araclar
 - Android (Chrome → Uygulamayı Yükle) ve iOS (Safari → Paylaş → Ana Ekrana Ekle) desteği.
 - Topluluk yol haritası ("Sonraki Aracı Sen Seç") ile kullanıcı önerilerine göre sürekli gelişir.
 
-## Araçlar (14 Araç)
+## Araçlar (15 Araç)
 - [Siber Şef (CyberChef)](https://kora-araclar.vercel.app/siber-sef): Base32, Base64, Hex, XOR, ROT13, URL ve IP/URL ayıklama adımlarını zincirleyerek veri çözümleme.
 - [Hash & JWT Çözümleyici](https://kora-araclar.vercel.app/hash-jwt): Web Crypto ile SHA-256/512 özet üretme ve JWT başlık/veri içeriğini düzenleme.
 - [Şüpheli URL / Phishing İnceleyici](https://kora-araclar.vercel.app/url-inceleme): Punycode, "@" tuzağı, canlı DNS/RDAP domain yaşı ve gizli yönlendirmeleri analiz etme.
@@ -26,3 +26,4 @@ Tüm Araçlar: https://kora-araclar.vercel.app/araclar
 - [Görsel Sıkıştırıcı](https://kora-araclar.vercel.app/gorsel-sikistirici): Görselleri kaliteden ödün vermeden tarayıcıda sıkıştırma ve yeniden boyutlandırma.
 - [Renk & Kontrast](https://kora-araclar.vercel.app/renk-paleti): Otomatik renk paleti üretme ve WCAG AA/AAA erişilebilirlik kontrastını ölçme.
 - [İnternet Hız Testi](https://kora-araclar.vercel.app/hiz-testi): Ping, jitter, indirme ve yükleme hızını tek ekranda reklamsız ölçme.
+- [Kora Drop](https://kora-araclar.vercel.app/kora-drop): Aynı ağdaki veya oda koduyla bağlı cihazlar arasında sunucusuz P2P dosya, fotoğraf ve video aktarımı.
