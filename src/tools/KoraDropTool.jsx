@@ -18,6 +18,7 @@ import {
   Share2,
   ShieldCheck,
   Smartphone,
+  Trash2,
   Unlock,
   Upload,
   Volume2,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { createStoreZipBlob } from '../utils/storeZip';
+import { showToast } from '../utils/toast';
 
 const isImageFile = (item) =>
   item?.mime?.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(item?.name || '');
@@ -200,6 +202,22 @@ export default function KoraDropTool() {
   const [selectedPeer, setSelectedPeer] = useState(null);
 
   const [queuedFiles, setQueuedFiles] = useState([]);
+  const [queuedPreviews, setQueuedPreviews] = useState([]);
+
+  useEffect(() => {
+    const entries = queuedFiles.map((file) => {
+      const item = { name: file.name, mime: file.type };
+      const kind = isImageFile(item) ? 'image' : isVideoFile(item) ? 'video' : 'file';
+      const url = kind === 'file' ? '' : URL.createObjectURL(file);
+      return { kind, url };
+    });
+    setQueuedPreviews(entries);
+    return () => {
+      for (const e of entries) {
+        if (e.url) URL.revokeObjectURL(e.url);
+      }
+    };
+  }, [queuedFiles]);
   const [quickText, setQuickText] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -446,6 +464,7 @@ export default function KoraDropTool() {
       setQueuedFiles([]);
       setQuickText('');
       if (soundEnabledRef.current) playFeedback('done');
+      showToast(`${files.length} dosya aktarıldı!`);
       setStatusMsg(`${files.length} dosya orijinal kalitede "${targetPeerName}" cihazına aktarıldı.`);
     } catch {
       setTransferState(null);
@@ -608,6 +627,7 @@ export default function KoraDropTool() {
             releaseWakeLock();
             setTransferState(null);
             if (soundEnabledRef.current) playFeedback('done');
+            showToast('Aktarım tamamlandı!');
             setStatusMsg('Aktarım tamamlandı! Dosyalarınızı aşağıdan indirebilirsiniz.');
             setTimeout(() => {
               receivedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1446,27 +1466,62 @@ export default function KoraDropTool() {
 
           {queuedFiles.length > 0 && (
             <div className="space-y-1.5">
-              {queuedFiles.map((f, idx) => (
-                <div
-                  key={`${f.name}-${idx}`}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3 py-2 text-xs"
+              <div className="flex items-center justify-between px-1 text-[11px] text-[var(--ink-muted)]">
+                <span>Seçilenler ({queuedFiles.length})</span>
+                <button
+                  type="button"
+                  onClick={() => setQueuedFiles([])}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium text-rose-300 transition-colors hover:bg-rose-500/15"
                 >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <FileIcon className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                    <span className="truncate font-medium">{f.name}</span>
-                    <span className="font-mono-tech shrink-0 text-[10px] text-[var(--ink-muted)]">
-                      {formatBytes(f.size)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setQueuedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                    className="cursor-pointer text-rose-400 hover:text-rose-300"
+                  <Trash2 className="h-3 w-3" />
+                  <span>Temizle</span>
+                </button>
+              </div>
+              {queuedFiles.map((f, idx) => {
+                const preview = queuedPreviews[idx];
+                return (
+                  <div
+                    key={`${f.name}-${f.size}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-2.5 py-1.5 text-xs"
                   >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {preview?.kind === 'image' && preview.url ? (
+                        <img
+                          src={preview.url}
+                          alt={f.name}
+                          className="h-9 w-9 shrink-0 rounded-lg border border-white/15 object-cover"
+                        />
+                      ) : preview?.kind === 'video' && preview.url ? (
+                        <video
+                          src={`${preview.url}#t=0.1`}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="h-9 w-9 shrink-0 rounded-lg border border-white/15 bg-black object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-black/20">
+                          <FileIcon className="h-4 w-4 text-[var(--ink-muted)]" />
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{f.name}</p>
+                        <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                          {formatBytes(f.size)}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setQueuedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Kaldır"
+                      className="shrink-0 cursor-pointer p-1 text-rose-400 hover:text-rose-300"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -1613,6 +1668,7 @@ export default function KoraDropTool() {
                       onClick={() => {
                         navigator.clipboard?.writeText(roomShareUrl);
                         setRoomLinkCopied(true);
+                        showToast('Oda bağlantısı kopyalandı');
                         setTimeout(() => setRoomLinkCopied(false), 1600);
                       }}
                       className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
@@ -1836,6 +1892,7 @@ export default function KoraDropTool() {
                         onClick={() => {
                           navigator.clipboard?.writeText(item.text);
                           setCopiedId(item.id);
+                          showToast('Metin kopyalandı');
                           setTimeout(() => setCopiedId(null), 1500);
                         }}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"

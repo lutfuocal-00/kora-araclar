@@ -15,6 +15,7 @@ import PwaBottomBar from './components/PwaBottomBar';
 import CommandPaletteModal from './components/CommandPaletteModal';
 import PrivacyModal from './components/PrivacyModal';
 import SettingsModal from './components/SettingsModal';
+import ToastHost from './components/ToastHost';
 
 const CyberChefTool = lazy(() => import('./tools/CyberChefTool'));
 const SecurityHashJwtTool = lazy(() => import('./tools/SecurityHashJwtTool'));
@@ -125,6 +126,21 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ecoMode, setEcoMode] = useState(() => {
+    try {
+      return localStorage.getItem('kora-eco-mode-v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.eco = ecoMode ? 'true' : 'false';
+    try {
+      localStorage.setItem('kora-eco-mode-v1', ecoMode ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  }, [ecoMode]);
   const [drumCustomizerOpen, setDrumCustomizerOpen] = useState(false);
   const [dockCustomizerOpen, setDockCustomizerOpen] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
@@ -520,9 +536,9 @@ export default function App() {
             : ''
         }`}
       >
-        <AtmosBackground themeConfig={effectiveThemeConfig} transitionDir={drumDirection} />
+        <AtmosBackground themeConfig={effectiveThemeConfig} transitionDir={drumDirection} ecoMode={ecoMode} />
 
-        {!isAdminShell && (siteConfig.snowEnabled || siteConfig.snowmanEnabled) && (
+        {!isAdminShell && !ecoMode && (siteConfig.snowEnabled || siteConfig.snowmanEnabled) && (
           <Suspense fallback={null}>
             <SnowOverlay
               isLight={themeConfig.isLight}
@@ -757,6 +773,8 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           theme={themeConfig.isLight ? 'light' : 'dark'}
           onToggleTheme={toggleLightDark}
+          ecoMode={ecoMode}
+          onToggleEcoMode={() => setEcoMode((v) => !v)}
           onOpenCustomizer={() => setCustomizerOpen(true)}
           onOpenDrumCustomizer={() => {
             openView('drum');
@@ -788,6 +806,7 @@ export default function App() {
           </div>
         )}
         <PrivacyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+        <ToastHost />
       </div>
     </MotionConfig>
   );

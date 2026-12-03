@@ -13,13 +13,17 @@ import {
   Sparkles,
   Sun,
   X,
+  Zap,
 } from 'lucide-react';
+import { showToast } from '../utils/toast';
 
 export default function SettingsModal({
   open,
   onClose,
   theme = 'dark',
   onToggleTheme,
+  ecoMode = false,
+  onToggleEcoMode,
   onOpenCustomizer,
   onOpenDrumCustomizer,
   onOpenDockCustomizer,
@@ -101,6 +105,35 @@ export default function SettingsModal({
                   <span>Renkler</span>
                 </button>
               </div>
+              {onToggleEcoMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !ecoMode;
+                    onToggleEcoMode();
+                    showToast(next ? 'Saf Sade (Pil Dostu) Mod açıldı' : 'Saf Sade Mod kapatıldı', 'info');
+                  }}
+                  className={`flex w-full cursor-pointer items-center justify-between rounded-2xl border px-3.5 py-3 text-left text-xs font-medium transition-colors ${
+                    ecoMode
+                      ? 'border-emerald-400/45 bg-emerald-500/12 text-emerald-200'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 hover:border-[var(--ink-primary)]/35'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Zap className={`h-4 w-4 ${ecoMode ? 'text-emerald-400' : 'text-[var(--ink-muted)]'}`} />
+                    <span>Saf Sade / Pil Dostu Mod</span>
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      ecoMode
+                        ? 'bg-emerald-500 text-white'
+                        : 'border border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {ecoMode ? 'Açık' : 'Kapalı'}
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Özelleştirme */}

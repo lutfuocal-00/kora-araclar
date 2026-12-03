@@ -34,7 +34,7 @@ function createFibonacciSphere(numPoints) {
   return pts;
 }
 
-export default function AtmosBackground({ themeConfig, transitionDir = 1 }) {
+export default function AtmosBackground({ themeConfig, transitionDir = 1, ecoMode = false }) {
   const canvasRef = useRef(null);
   const horizonLayerRef = useRef(null);
   const ambientLayerRef = useRef(null);
@@ -84,6 +84,14 @@ export default function AtmosBackground({ themeConfig, transitionDir = 1 }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
+    if (ecoMode) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (horizonLayerRef.current) horizonLayerRef.current.style.opacity = '0';
+      if (bloomLayerRef.current) bloomLayerRef.current.style.opacity = '0';
+      if (ambientLayerRef.current) ambientLayerRef.current.style.background = bgColorRef.current;
+      return;
+    }
+    if (bloomLayerRef.current) bloomLayerRef.current.style.opacity = '1';
     let animId;
     let width = 0;
     let height = 0;
@@ -283,7 +291,7 @@ export default function AtmosBackground({ themeConfig, transitionDir = 1 }) {
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onMouseLeave);
     };
-  }, []);
+  }, [ecoMode]);
 
   const { r, g, b } = hexToRgb(horizonColor);
   const intensity = glowIntensity / 100;
