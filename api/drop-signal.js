@@ -2,6 +2,7 @@ import { checkRateLimit, getClientIp, getRedisClient, hashIp, readJsonBody, reso
 
 const NET_PREFIX = 'kora:drop:net:';
 const ROOM_PREFIX = 'kora:drop:room:';
+const ROOM_LOCK_PREFIX = 'kora:drop:lock:';
 const INBOX_PREFIX = 'kora:drop:inbox:';
 const PEER_TTL_MS = 35_000;
 
@@ -10,10 +11,35 @@ function getMemDrop() {
     globalThis.__koraDropMem = {
       nets: new Map(),
       rooms: new Map(),
+      locks: new Map(),
       inboxes: new Map(),
     };
   }
   return globalThis.__koraDropMem;
+}
+
+async function readRoomLock(redis, roomCode, mem) {
+  const key = `${ROOM_LOCK_PREFIX}${roomCode}`;
+  if (redis) {
+    const raw = await redis.get(key);
+    return raw && typeof raw === 'object' ? raw : null;
+  }
+  return mem.locks.get(key) || null;
+}
+
+async function writeRoomLock(redis, roomCode, mem, lockObj) {
+  const key = `${ROOM_LOCK_PREFIX}${roomCode}`;
+  if (redis) {
+    if (!lockObj) {
+      await redis.del(key);
+    } else {
+      await redis.set(key, lockObj, { ex: 3600 });
+    }
+  } else if (!lockObj) {
+    mem.locks.delete(key);
+  } else {
+    mem.locks.set(key, lockObj);
+  }
 }
 
 async function readBucket(redis, key, memMap) {
@@ -86,6 +112,8 @@ export default async function handler(req, res) {
       await writeBucket(redis, netKey, mem.nets, nextNet);
 
       let roomPeers = [];
+      let roomLocked = false;
+      let isRoomHost = false;
       if (roomCode) {
         // Anti-enumeration: track distinct rooms queried per IP in a 120s window
         const joinBucketKey = `drop-room-probe:${ipHash}:${roomCode}`;
@@ -102,6 +130,28 @@ export default async function handler(req, res) {
         }
         const roomKey = `${ROOM_PREFIX}${roomCode}`;
         const rList = await readBucket(redis, roomKey, mem.rooms);
+        let lockState = await readRoomLock(redis, roomCode, mem);
+
+        const alreadyInRoom = rList.some((p) => p.peerId === peerId);
+        if (lockState?.locked && !alreadyInRoom && lockState.hostPeerId !== peerId) {
+          return res.status(200).json({
+            ok: false,
+            roomLocked: true,
+            error: 'Bu oda kurucu tarafından kilitlendi. Yeni katılım kapalı.',
+          });
+        }
+
+        if (!lockState && rList.length === 0) {
+          lockState = { locked: false, hostPeerId: peerId, updatedAt: now };
+          await writeRoomLock(redis, roomCode, mem, lockState);
+        } else if (lockState && !lockState.hostPeerId && rList.length === 0) {
+          lockState = { ...lockState, hostPeerId: peerId, updatedAt: now };
+          await writeRoomLock(redis, roomCode, mem, lockState);
+        }
+
+        roomLocked = Boolean(lockState?.locked);
+        isRoomHost = lockState ? lockState.hostPeerId === peerId : rList.length === 0 || rList[0]?.peerId === peerId;
+
         const nextRoom = [selfEntry, ...rList.filter((p) => p.peerId !== peerId)].slice(0, 12);
         await writeBucket(redis, roomKey, mem.rooms, nextRoom);
         roomPeers = nextRoom.filter((p) => p.peerId !== peerId);
@@ -125,15 +175,38 @@ export default async function handler(req, res) {
         ok: true,
         nearbyPeers: nextNet.filter((p) => p.peerId !== peerId),
         roomPeers,
+        roomLocked,
+        isRoomHost,
         signals,
       });
+    }
+
+    if (action === 'lock_room') {
+      if (!roomCode) {
+        return res.status(400).json({ ok: false, error: 'Geçersiz oda kodu.' });
+      }
+      const lockState = await readRoomLock(redis, roomCode, mem);
+      if (lockState?.hostPeerId && lockState.hostPeerId !== peerId) {
+        return res.status(403).json({ ok: false, error: 'Sadece oda kurucusu odayı kilitleyebilir.' });
+      }
+      const locked = Boolean(body.locked);
+      await writeRoomLock(redis, roomCode, mem, {
+        locked,
+        hostPeerId: lockState?.hostPeerId || peerId,
+        updatedAt: Date.now(),
+      });
+      return res.status(200).json({ ok: true, roomLocked: locked });
     }
 
     if (action === 'leave') {
       if (roomCode) {
         const roomKey = `${ROOM_PREFIX}${roomCode}`;
         const rList = await readBucket(redis, roomKey, mem.rooms);
-        await writeBucket(redis, roomKey, mem.rooms, rList.filter((p) => p.peerId !== peerId));
+        const nextRoom = rList.filter((p) => p.peerId !== peerId);
+        await writeBucket(redis, roomKey, mem.rooms, nextRoom);
+        if (nextRoom.length === 0) {
+          await writeRoomLock(redis, roomCode, mem, null);
+        }
       } else {
         const netKey = `${NET_PREFIX}${ipHash}`;
         const netList = await readBucket(redis, netKey, mem.nets);

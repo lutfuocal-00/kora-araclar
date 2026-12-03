@@ -1,4 +1,5 @@
-const CACHE_NAME = 'kora-araclar-v8';
+const CACHE_NAME = 'kora-araclar-v9';
+const SHARE_CACHE_NAME = 'kora-drop-share-v1';
 const PRECACHE_URLS = [
   '/',
   '/araclar',
@@ -28,7 +29,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== SHARE_CACHE_NAME)
             .map((key) => caches.delete(key))
         )
       )
@@ -37,10 +38,52 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+
+  if (event.request.method === 'POST' && url.pathname === '/kora-drop-share') {
+    event.respondWith(
+      (async () => {
+        try {
+          const formData = await event.request.formData();
+          const cache = await caches.open(SHARE_CACHE_NAME);
+          const meta = {
+            title: formData.get('title') || '',
+            text: formData.get('text') || '',
+            url: formData.get('url') || '',
+          };
+          if (meta.title || meta.text || meta.url) {
+            await cache.put(
+              '/__kora_share_meta__',
+              new Response(JSON.stringify(meta), {
+                headers: { 'Content-Type': 'application/json' },
+              })
+            );
+          }
+          const files = formData.getAll('files');
+          let idx = 0;
+          for (const file of files) {
+            if (file && typeof file.arrayBuffer === 'function' && file.size > 0) {
+              const name = encodeURIComponent(file.name || `paylasim-${Date.now()}-${idx}`);
+              await cache.put(
+                `/__kora_share_file__/${idx}?name=${name}`,
+                new Response(file, {
+                  headers: { 'Content-Type': file.type || 'application/octet-stream' },
+                })
+              );
+              idx += 1;
+            }
+          }
+        } catch {
+          // ignore share target parse errors
+        }
+        return Response.redirect('/kora-drop?shared=1', 303);
+      })()
+    );
+    return;
+  }
+
+  if (event.request.method !== 'GET') return;
   if (url.pathname.startsWith('/api/')) return;
 
   // Content-hashed Vite assets are immutable: Cache-First for instant repeat loads

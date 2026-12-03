@@ -1,23 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import {
+  Archive,
   Check,
   Copy,
   Download,
+  ExternalLink,
   File as FileIcon,
   Image as ImageIcon,
   Laptop,
+  Lock,
   Pencil,
+  QrCode,
   Send,
   Share2,
   ShieldCheck,
   Smartphone,
+  Unlock,
   Upload,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from 'lucide-react';
+import { createStoreZipBlob } from '../utils/storeZip';
 
 const DEVICE_NAME_KEY = 'kora-drop-device-name-v1';
 const PEER_ID_KEY = 'kora-drop-peer-id-v1';
+const SOUND_PREF_KEY = 'kora-drop-sound-v1';
+const SHARE_CACHE_NAME = 'kora-drop-share-v1';
 
 function detectDeviceIdentity() {
   let peerId = '';
@@ -73,6 +84,43 @@ function formatBytes(bytes) {
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
+function formatEta(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '1 sn';
+  if (seconds < 60) return `${seconds} sn`;
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins} dk ${secs} sn`;
+}
+
+function playFeedback(kind) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(kind === 'offer' ? [120, 60, 120] : [70]);
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = kind === 'offer' ? [587.33, 880] : [659.25, 987.77];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + i * 0.11;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.17);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 600);
+  } catch {
+    // ignore audio/vibrate blocks
+  }
+}
+
 const ICE_CONFIG = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -98,6 +146,18 @@ export default function KoraDropTool() {
     return /^[A-Z0-9]{6,10}$/.test(clean) ? clean : '';
   });
   const [roomLinkCopied, setRoomLinkCopied] = useState(false);
+  const [roomLocked, setRoomLocked] = useState(false);
+  const [isRoomHost, setIsRoomHost] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [zipBuilding, setZipBuilding] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(SOUND_PREF_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
   const galleryInputRef = useRef(null);
   const [nearbyPeers, setNearbyPeers] = useState([]);
   const [roomPeers, setRoomPeers] = useState([]);
@@ -109,7 +169,7 @@ export default function KoraDropTool() {
   const [errorMsg, setErrorMsg] = useState('');
 
   // Transfer progress & incoming state
-  const [transferState, setTransferState] = useState(null); // { direction: 'send'|'recv', peerName, progress, currentFile, totalBytes, sentBytes }
+  const [transferState, setTransferState] = useState(null); // { direction: 'send'|'recv', peerId, peerName, progress, currentFile, totalBytes, sentBytes, speedBps, etaSec }
   const [incomingOffer, setIncomingOffer] = useState(null); // { peerId, peerName, files: [{name,size,mime}], text }
   const [receivedItems, setReceivedItems] = useState([]); // { id, kind: 'file'|'text', name?, size?, mime?, url?, text? }
   const [copiedId, setCopiedId] = useState(null);
@@ -119,6 +179,10 @@ export default function KoraDropTool() {
   const receivedRef = useRef(null);
   const pcMapRef = useRef(new Map());
   const dcRef = useRef(null);
+  const transferStartedAtRef = useRef(0);
+  const transferCancelRef = useRef(false);
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
   const sendQueueRef = useRef({ files: [], text: '', peer: null });
   const recvBufferRef = useRef({
     metaFiles: [],
@@ -154,14 +218,17 @@ export default function KoraDropTool() {
     }
   }, []);
 
-  const sendQueuedOverChannel = useCallback(async (dc, targetPeerName) => {
+  const sendQueuedOverChannel = useCallback(async (dc, targetPeerId, targetPeerName) => {
     const { files, text } = sendQueueRef.current;
     const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
     let sentBytes = 0;
+    transferStartedAtRef.current = performance.now();
+    transferCancelRef.current = false;
 
     try {
       if (text && !files.length) {
         dc.send(JSON.stringify({ type: 'text_only', text }));
+        if (soundEnabledRef.current) playFeedback('done');
         setStatusMsg(`Metin "${targetPeerName}" cihazına P2P ile gönderildi.`);
         setQuickText('');
         return;
@@ -180,6 +247,7 @@ export default function KoraDropTool() {
         });
 
       for (let i = 0; i < files.length; i += 1) {
+        if (transferCancelRef.current) break;
         const file = files[i];
         dc.send(
           JSON.stringify({
@@ -193,26 +261,40 @@ export default function KoraDropTool() {
 
         let offset = 0;
         while (offset < file.size) {
+          if (transferCancelRef.current) break;
           if (dc.readyState !== 'open') throw new Error('Bağlantı kapandı');
           if (dc.bufferedAmount > 512 * 1024) {
             await waitBuffer();
           }
+          if (transferCancelRef.current) break;
           const slice = file.slice(offset, offset + CHUNK_SIZE);
           const buf = await slice.arrayBuffer();
           dc.send(buf);
           offset += buf.byteLength;
           sentBytes += buf.byteLength;
+          const elapsedSec = Math.max(0.25, (performance.now() - transferStartedAtRef.current) / 1000);
+          const speedBps = sentBytes / elapsedSec;
+          const etaSec = speedBps > 0 ? Math.max(0, Math.round((totalBytes - sentBytes) / speedBps)) : 0;
           setTransferState({
             direction: 'send',
+            peerId: targetPeerId,
             peerName: targetPeerName,
             currentFile: file.name,
             progress: totalBytes > 0 ? Math.min(100, Math.round((sentBytes / totalBytes) * 100)) : 100,
             sentBytes,
             totalBytes,
+            speedBps,
+            etaSec,
           });
         }
 
+        if (transferCancelRef.current) break;
         dc.send(JSON.stringify({ type: 'file_end', index: i }));
+      }
+
+      if (transferCancelRef.current) {
+        setTransferState(null);
+        return;
       }
 
       if (text) {
@@ -223,10 +305,13 @@ export default function KoraDropTool() {
       setTransferState(null);
       setQueuedFiles([]);
       setQuickText('');
+      if (soundEnabledRef.current) playFeedback('done');
       setStatusMsg(`${files.length} dosya orijinal kalitede "${targetPeerName}" cihazına aktarıldı.`);
     } catch {
       setTransferState(null);
-      setErrorMsg('Aktarım sırasında bağlantı kesildi.');
+      if (!transferCancelRef.current) {
+        setErrorMsg('Aktarım sırasında bağlantı kesildi.');
+      }
     }
   }, []);
 
@@ -270,6 +355,7 @@ export default function KoraDropTool() {
                 },
                 ...prev,
               ]);
+              if (soundEnabledRef.current) playFeedback('done');
               setStatusMsg(`"${msg.peerName || peerName}" size bir metin gönderdi.`);
               return;
             }
@@ -280,8 +366,10 @@ export default function KoraDropTool() {
               chunks: [],
               receivedBytes: 0,
               totalBytes,
+              peerId,
               peerName: msg.peerName || peerName,
             };
+            if (soundEnabledRef.current) playFeedback('offer');
             setIncomingOffer({
               peerId,
               peerName: msg.peerName || peerName,
@@ -289,11 +377,18 @@ export default function KoraDropTool() {
               text: msg.text || '',
             });
           } else if (msg.type === 'accept') {
-            sendQueuedOverChannel(dc, peerName);
+            sendQueuedOverChannel(dc, peerId, peerName);
           } else if (msg.type === 'reject') {
             setErrorMsg(`"${peerName}" aktarım isteğini reddetti.`);
             setTransferState(null);
             closeActivePeer(peerId);
+          } else if (msg.type === 'cancel') {
+            transferCancelRef.current = true;
+            recvBufferRef.current.chunks = [];
+            setIncomingOffer(null);
+            setTransferState(null);
+            closeActivePeer(peerId);
+            setStatusMsg(`"${peerName}" aktarımı iptal etti.`);
           } else if (msg.type === 'file_start') {
             recvBufferRef.current.currentIndex = msg.index;
             recvBufferRef.current.currentMeta = {
@@ -328,6 +423,7 @@ export default function KoraDropTool() {
             ]);
           } else if (msg.type === 'all_done') {
             setTransferState(null);
+            if (soundEnabledRef.current) playFeedback('done');
             setStatusMsg('Aktarım tamamlandı! Dosyalarınızı aşağıdan indirebilirsiniz.');
             setTimeout(() => {
               receivedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -339,13 +435,20 @@ export default function KoraDropTool() {
           recvBufferRef.current.chunks.push(buf);
           recvBufferRef.current.receivedBytes += buf.byteLength;
           const total = recvBufferRef.current.totalBytes || 1;
+          const recvBytes = recvBufferRef.current.receivedBytes;
+          const elapsedSec = Math.max(0.25, (performance.now() - transferStartedAtRef.current) / 1000);
+          const speedBps = recvBytes / elapsedSec;
+          const etaSec = speedBps > 0 ? Math.max(0, Math.round((total - recvBytes) / speedBps)) : 0;
           setTransferState({
             direction: 'recv',
+            peerId: recvBufferRef.current.peerId || peerId,
             peerName: recvBufferRef.current.peerName,
             currentFile: recvBufferRef.current.currentMeta?.name || 'Dosya',
-            progress: Math.min(100, Math.round((recvBufferRef.current.receivedBytes / total) * 100)),
-            sentBytes: recvBufferRef.current.receivedBytes,
+            progress: Math.min(100, Math.round((recvBytes / total) * 100)),
+            sentBytes: recvBytes,
             totalBytes: total,
+            speedBps,
+            etaSec,
           });
         }
       };
@@ -405,9 +508,21 @@ export default function KoraDropTool() {
           device: identity.device,
           roomCode: roomCodeRef.current,
         });
-        if (!active || !data?.ok) return;
+        if (!active) return;
+        if (data?.roomLocked && !data?.ok) {
+          roomCodeRef.current = '';
+          setRoomCode('');
+          setRoomPeers([]);
+          setRoomLocked(false);
+          setIsRoomHost(false);
+          setErrorMsg(data.error || 'Bu oda kurucu tarafından kilitlendi.');
+          return;
+        }
+        if (!data?.ok) return;
         setNearbyPeers(Array.isArray(data.nearbyPeers) ? data.nearbyPeers : []);
         setRoomPeers(Array.isArray(data.roomPeers) ? data.roomPeers : []);
+        setRoomLocked(Boolean(data.roomLocked));
+        setIsRoomHost(Boolean(data.isRoomHost));
 
         if (Array.isArray(data.signals)) {
           for (const sig of data.signals) {
@@ -472,6 +587,97 @@ export default function KoraDropTool() {
     };
   }, [createPeerConnection, identity.device, identity.peerId, postSignal]);
 
+  // Generate QR code data URL when QR modal is open
+  useEffect(() => {
+    if (!showQrModal || !roomCode) {
+      setQrDataUrl('');
+      return;
+    }
+    const url = `${window.location.origin}/kora-drop?oda=${roomCode}`;
+    QRCode.toDataURL(url, {
+      width: 260,
+      margin: 2,
+      color: { dark: '#0A0B10', light: '#FFFFFF' },
+    })
+      .then((dataUrl) => setQrDataUrl(dataUrl))
+      .catch(() => setQrDataUrl(''));
+  }, [roomCode, showQrModal]);
+
+  // Global Ctrl+V / paste support for screenshots, files, and text
+  useEffect(() => {
+    const onPaste = (e) => {
+      const cd = e.clipboardData;
+      if (!cd) return;
+      const files = Array.from(cd.files || []);
+      if (files.length > 0) {
+        e.preventDefault();
+        const normalized = files.map((f, idx) => {
+          if (f.name && f.name !== 'image.png') return f;
+          const ext = (f.type || 'image/png').split('/')[1] || 'png';
+          return new File([f], `ekran-goruntusu-${Date.now()}-${idx + 1}.${ext}`, {
+            type: f.type || 'image/png',
+          });
+        });
+        setQueuedFiles((prev) => [...prev, ...normalized]);
+        setStatusMsg(`${normalized.length} dosya/ekran görüntüsü panodan eklendi. Göndermek için cihaz seçin.`);
+        return;
+      }
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      const pastedText = cd.getData('text/plain');
+      if (pastedText && pastedText.trim()) {
+        e.preventDefault();
+        setQuickText(pastedText.trim());
+        setStatusMsg('Panodaki metin eklendi. Göndermek için cihaz seçin.');
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
+
+  // Hydrate files/text shared from Android/OS Share Sheet via PWA Share Target
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('caches' in window)) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('shared') !== '1') return;
+
+    (async () => {
+      try {
+        const cache = await caches.open(SHARE_CACHE_NAME);
+        const keys = await cache.keys();
+        const sharedFiles = [];
+        let sharedText = '';
+
+        for (const req of keys) {
+          const res = await cache.match(req);
+          if (!res) continue;
+          const reqUrl = new URL(req.url);
+          if (reqUrl.pathname === '/__kora_share_meta__') {
+            const meta = await res.json().catch(() => ({}));
+            const parts = [meta.title, meta.text, meta.url].filter(Boolean);
+            if (parts.length) sharedText = parts.join(' ').trim();
+          } else {
+            const blob = await res.blob();
+            const rawName = decodeURIComponent(reqUrl.searchParams.get('name') || `paylasim-${Date.now()}`);
+            sharedFiles.push(new File([blob], rawName, { type: blob.type || 'application/octet-stream' }));
+          }
+          await cache.delete(req);
+        }
+
+        if (sharedFiles.length) setQueuedFiles((prev) => [...prev, ...sharedFiles]);
+        if (sharedText) setQuickText((prev) => (prev ? `${prev}\n${sharedText}` : sharedText));
+        if (sharedFiles.length || sharedText) {
+          setStatusMsg('Paylaşım menüsünden gelen içerik hazır! Göndermek istediğiniz cihazı seçin.');
+        }
+        params.delete('shared');
+        const nextSearch = params.toString();
+        history.replaceState(null, '', `/kora-drop${nextSearch ? `?${nextSearch}` : ''}`);
+      } catch {
+        // ignore share cache errors
+      }
+    })();
+  }, []);
+
   const handleStartSend = async (peer) => {
     if (!queuedFiles.length && !quickText.trim()) {
       setErrorMsg('Göndermek için önce fotoğraf, video, dosya veya metin ekleyin.');
@@ -502,6 +708,8 @@ export default function KoraDropTool() {
 
   const handleAcceptIncoming = () => {
     if (!incomingOffer || !dcRef.current) return;
+    transferStartedAtRef.current = performance.now();
+    transferCancelRef.current = false;
     dcRef.current.send(JSON.stringify({ type: 'accept' }));
     setIncomingOffer(null);
     setStatusMsg('Aktarım kabul edildi, indiriliyor...');
@@ -522,6 +730,60 @@ export default function KoraDropTool() {
     setIncomingOffer(null);
   };
 
+  const handleCancelTransfer = () => {
+    transferCancelRef.current = true;
+    try {
+      if (dcRef.current && dcRef.current.readyState === 'open') {
+        dcRef.current.send(JSON.stringify({ type: 'cancel' }));
+      }
+    } catch {
+      // ignore
+    }
+    if (transferState?.peerId) {
+      closeActivePeer(transferState.peerId);
+    }
+    recvBufferRef.current.chunks = [];
+    setTransferState(null);
+    setStatusMsg('Aktarım iptal edildi.');
+  };
+
+  const toggleRoomLock = async () => {
+    if (!roomCode) return;
+    const nextLocked = !roomLocked;
+    try {
+      const res = await postSignal({
+        action: 'lock_room',
+        peerId: identity.peerId,
+        roomCode,
+        locked: nextLocked,
+      });
+      if (res?.ok) {
+        setRoomLocked(Boolean(res.roomLocked));
+        setStatusMsg(
+          res.roomLocked
+            ? 'Oda kilitlendi! Artık dışarıdan yeni kimse katılamaz.'
+            : 'Oda kilidi açıldı, yeni cihazlar katılabilir.'
+        );
+      } else {
+        setErrorMsg(res?.error || 'Oda kilidi değiştirilemedi.');
+      }
+    } catch {
+      setErrorMsg('Oda kilidi güncellenemedi.');
+    }
+  };
+
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SOUND_PREF_KEY, next ? 'on' : 'off');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
   const createRoomCode = () => {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const rand = new Uint8Array(8);
@@ -531,9 +793,11 @@ export default function KoraDropTool() {
       code += alphabet[rand[i] % alphabet.length];
     }
     setErrorMsg('');
+    setRoomLocked(false);
+    setIsRoomHost(true);
     setRoomCode(code);
     setRoomInput(code);
-    setStatusMsg(`Güvenli oda (${code}) açıldı. Linki paylaşarak karşı cihazı doğrudan odaya alabilirsin.`);
+    setStatusMsg(`Güvenli oda (${code}) açıldı. Linki veya QR kodu paylaşarak karşı cihazı doğrudan odaya alabilirsin.`);
   };
 
   const joinRoomCode = (e) => {
@@ -544,8 +808,9 @@ export default function KoraDropTool() {
       return;
     }
     setErrorMsg('');
+    setRoomLocked(false);
     setRoomCode(clean);
-    setStatusMsg(`"${clean}" odasına bağlanıldı. Aynı odadaki cihazlar aşağıda listelenir.`);
+    setStatusMsg(`"${clean}" odasına bağlanılıyor...`);
   };
 
   const roomShareUrl =
@@ -560,6 +825,9 @@ export default function KoraDropTool() {
     setRoomCode('');
     setRoomInput('');
     setRoomPeers([]);
+    setRoomLocked(false);
+    setIsRoomHost(false);
+    setShowQrModal(false);
     setSelectedPeer(null);
     for (const pid of Array.from(pcMapRef.current.keys())) {
       closeActivePeer(pid);
@@ -589,6 +857,33 @@ export default function KoraDropTool() {
         a.remove();
       }, idx * 240);
     });
+  };
+
+  const downloadAllAsZip = async () => {
+    const files = receivedItems.filter((item) => item.kind === 'file' && item.url);
+    if (!files.length || zipBuilding) return;
+    setZipBuilding(true);
+    try {
+      const entries = await Promise.all(
+        files.map(async (item) => ({
+          name: item.name,
+          blob: await fetch(item.url).then((r) => r.blob()),
+        }))
+      );
+      const zipBlob = await createStoreZipBlob(entries);
+      const zipUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = zipUrl;
+      a.download = `kora-drop-${files.length}-dosya.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(zipUrl), 5000);
+    } catch {
+      setErrorMsg('ZIP paketi oluşturulurken hata oluştu.');
+    } finally {
+      setZipBuilding(false);
+    }
   };
 
   const combinedPeers = [
@@ -635,6 +930,14 @@ export default function KoraDropTool() {
           <div className="flex shrink-0 items-center gap-1.5">
             <Pencil className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
             <span className="font-mono-tech text-[10px] text-emerald-300">{identity.device}</span>
+            <button
+              type="button"
+              onClick={toggleSound}
+              title={soundEnabled ? 'Ses & Titreşim Açık' : 'Ses & Titreşim Kapalı'}
+              className="ml-1 inline-flex cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/5 p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            >
+              {soundEnabled ? <Volume2 className="h-3.5 w-3.5 text-emerald-300" /> : <VolumeX className="h-3.5 w-3.5" />}
+            </button>
           </div>
         </div>
       </div>
@@ -697,15 +1000,28 @@ export default function KoraDropTool() {
       <div ref={progressRef}>
       {transferState && (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-4">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-medium text-[var(--ink-primary)]">
               {transferState.direction === 'send' ? 'Gönderiliyor:' : 'Alınıyor:'}{' '}
               {transferState.currentFile}
             </span>
-            <span className="font-mono-tech text-sky-300">
-              {transferState.progress}% ({formatBytes(transferState.sentBytes)} /{' '}
-              {formatBytes(transferState.totalBytes)})
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono-tech text-sky-300">
+                {transferState.progress}% ({formatBytes(transferState.sentBytes)} /{' '}
+                {formatBytes(transferState.totalBytes)})
+                {transferState.speedBps > 0 && (
+                  <> · {formatBytes(transferState.speedBps)}/sn · Kalan: {formatEta(transferState.etaSec)}</>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={handleCancelTransfer}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25"
+              >
+                <X className="h-3 w-3" />
+                İptal Et
+              </button>
+            </div>
           </div>
           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div
@@ -779,7 +1095,7 @@ export default function KoraDropTool() {
           >
             <Upload className="h-5 w-5 text-[var(--ink-muted)]" />
             <p className="mt-1.5 text-xs font-medium text-[var(--ink-primary)]">
-              Veya buraya sürükleyip bırakın
+              Veya buraya sürükleyip bırakın · Ctrl+V ile yapıştır
             </p>
             <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
               Sıkıştırma uygulanmaz · Orijinal dosya olarak gider
@@ -831,10 +1147,29 @@ export default function KoraDropTool() {
               <span>2. Yakındaki / Odadaki Cihazı Seç</span>
             </h2>
             {roomCode && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <span className="font-mono-tech rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-sky-200">
                   Oda #{roomCode}
                 </span>
+                {isRoomHost ? (
+                  <button
+                    type="button"
+                    onClick={toggleRoomLock}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                      roomLocked
+                        ? 'border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                        : 'border-white/15 bg-white/5 text-[var(--ink-primary)] hover:bg-white/10'
+                    }`}
+                  >
+                    {roomLocked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
+                    {roomLocked ? 'Kilitli (Aç)' : 'Odayı Kilitle'}
+                  </button>
+                ) : roomLocked ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                    <Lock className="h-2.5 w-2.5" />
+                    Kilitli
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   onClick={leaveRoom}
@@ -942,6 +1277,14 @@ export default function KoraDropTool() {
                     {roomLinkCopied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
                     {roomLinkCopied ? 'Kopyalandı' : 'Linki Kopyala'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowQrModal(true)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
+                  >
+                    <QrCode className="h-3 w-3" />
+                    QR Göster
+                  </button>
                   {typeof navigator !== 'undefined' && navigator.share && (
                     <button
                       type="button"
@@ -967,6 +1310,46 @@ export default function KoraDropTool() {
         </div>
       </div>
 
+      {/* QR Code Modal */}
+      {showQrModal && roomShareUrl && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-3xl border border-sky-400/40 bg-[#121622] p-6 text-center text-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-mono-tech text-xs font-semibold text-sky-300">
+                Oda #{roomCode}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                className="cursor-pointer rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 flex justify-center rounded-2xl bg-white p-3">
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt={`Oda ${roomCode} QR Kodu`} className="h-52 w-52" />
+              ) : (
+                <div className="flex h-52 w-52 items-center justify-center text-xs text-slate-500">
+                  QR hazırlanıyor...
+                </div>
+              )}
+            </div>
+            <p className="mt-3 text-xs text-white/75">
+              Diğer cihazın kamerasıyla okutarak doğrudan odaya katılabilirsiniz.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Received Files & Texts */}
       {receivedItems.length > 0 && (
         <div ref={receivedRef} className="space-y-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
@@ -975,90 +1358,127 @@ export default function KoraDropTool() {
               Alınan Dosya &amp; Metinler ({receivedItems.length})
             </h3>
             {receivedItems.some((item) => item.kind === 'file') && (
-              <button
-                type="button"
-                onClick={downloadAllReceived}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Tümünü İndir
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={zipBuilding}
+                  onClick={downloadAllAsZip}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-60"
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  {zipBuilding ? 'ZIP Hazırlanıyor...' : 'ZIP Olarak İndir'}
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadAllReceived}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tümünü İndir
+                </button>
+              </div>
             )}
           </div>
-          {receivedItems.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80 px-4 py-2.5 text-xs"
-            >
-              {item.kind === 'file' ? (
-                <>
-                  <div className="flex min-w-0 items-center gap-3">
-                    {item.mime?.startsWith('image/') && (
-                      <img
-                        src={item.url}
-                        alt={item.name}
-                        className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-[var(--ink-primary)]">{item.name}</p>
-                      <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
-                        {formatBytes(item.size)} · Gönderen: {item.from}
-                      </p>
+          {receivedItems.map((item) => {
+            const isUrl = item.kind === 'text' && /^https?:\/\/\S+$/i.test((item.text || '').trim());
+            return (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/80 px-4 py-2.5 text-xs"
+              >
+                {item.kind === 'file' ? (
+                  <>
+                    <div className="flex min-w-0 items-center gap-3">
+                      {item.mime?.startsWith('image/') && (
+                        <img
+                          src={item.url}
+                          alt={item.name}
+                          className="h-12 w-12 shrink-0 rounded-lg border border-white/10 object-cover"
+                        />
+                      )}
+                      {item.mime?.startsWith('video/') && (
+                        <video
+                          src={item.url}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          controls
+                          className="h-14 w-20 shrink-0 rounded-lg border border-white/10 bg-black object-cover"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-[var(--ink-primary)]">{item.name}</p>
+                        <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                          {formatBytes(item.size)} · Gönderen: {item.from}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {typeof navigator !== 'undefined' && navigator.share && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {typeof navigator !== 'undefined' && navigator.share && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const blob = await fetch(item.url).then((r) => r.blob());
+                              const file = new File([blob], item.name, { type: item.mime });
+                              if (navigator.canShare?.({ files: [file] })) {
+                                await navigator.share({ files: [file], title: item.name });
+                              }
+                            } catch {
+                              // user cancelled
+                            }
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                          Galeriye Kaydet
+                        </button>
+                      )}
+                      <a
+                        href={item.url}
+                        download={item.name}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        İndir
+                      </a>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-mono-tech max-w-xl break-all text-xs text-[var(--ink-primary)]">
+                      {item.text}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isUrl && (
+                        <a
+                          href={item.text.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Aç
+                        </a>
+                      )}
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            const blob = await fetch(item.url).then((r) => r.blob());
-                            const file = new File([blob], item.name, { type: item.mime });
-                            if (navigator.canShare?.({ files: [file] })) {
-                              await navigator.share({ files: [file], title: item.name });
-                            }
-                          } catch {
-                            // user cancelled
-                          }
+                        onClick={() => {
+                          navigator.clipboard?.writeText(item.text);
+                          setCopiedId(item.id);
+                          setTimeout(() => setCopiedId(null), 1500);
                         }}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
                       >
-                        <Share2 className="h-3.5 w-3.5" />
-                        Galeriye Kaydet
+                        {copiedId === item.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedId === item.id ? 'Kopyalandı' : 'Kopyala'}
                       </button>
-                    )}
-                    <a
-                      href={item.url}
-                      download={item.name}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      İndir
-                    </a>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p className="font-mono-tech max-w-xl break-all text-xs text-[var(--ink-primary)]">
-                    {item.text}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(item.text);
-                      setCopiedId(item.id);
-                      setTimeout(() => setCopiedId(null), 1500);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
-                  >
-                    {copiedId === item.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedId === item.id ? 'Kopyalandı' : 'Kopyala'}
-                  </button>
-                </>
-              )}
-            </div>
-          ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
