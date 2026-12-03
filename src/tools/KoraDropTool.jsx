@@ -33,7 +33,7 @@ const SHARE_CACHE_NAME = 'kora-drop-share-v1';
 function detectDeviceIdentity() {
   let peerId = '';
   try {
-    const savedId = localStorage.getItem(PEER_ID_KEY) || '';
+    const savedId = sessionStorage.getItem(PEER_ID_KEY) || '';
     if (/^[a-zA-Z0-9_-]{6,40}$/.test(savedId)) {
       peerId = savedId;
     }
@@ -43,7 +43,7 @@ function detectDeviceIdentity() {
   if (!peerId) {
     peerId = `kd_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
     try {
-      localStorage.setItem(PEER_ID_KEY, peerId);
+      sessionStorage.setItem(PEER_ID_KEY, peerId);
     } catch {
       // ignore
     }
