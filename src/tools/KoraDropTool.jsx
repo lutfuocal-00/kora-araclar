@@ -300,20 +300,25 @@ export default function KoraDropTool() {
       let isLanDirect = false;
       try {
         if (pc?.getStats) {
-          const stats = await pc.getStats();
-          let activePair = null;
-          const candidates = new Map();
-          stats.forEach((report) => {
-            if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
-              candidates.set(report.id, report.candidateType);
-            } else if (report.type === 'candidate-pair' && (report.nominated || report.state === 'succeeded')) {
-              activePair = report;
+          const stats = await Promise.race([
+            pc.getStats(),
+            new Promise((resolve) => setTimeout(() => resolve(null), 150)),
+          ]);
+          if (stats) {
+            let activePair = null;
+            const candidates = new Map();
+            stats.forEach((report) => {
+              if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+                candidates.set(report.id, report.candidateType);
+              } else if (report.type === 'candidate-pair' && (report.nominated || report.state === 'succeeded')) {
+                activePair = report;
+              }
+            });
+            if (activePair) {
+              const localType = candidates.get(activePair.localCandidateId);
+              const remoteType = candidates.get(activePair.remoteCandidateId);
+              isLanDirect = localType === 'host' && remoteType === 'host';
             }
-          });
-          if (activePair) {
-            const localType = candidates.get(activePair.localCandidateId);
-            const remoteType = candidates.get(activePair.remoteCandidateId);
-            isLanDirect = localType === 'host' && remoteType === 'host';
           }
         }
       } catch {
@@ -321,10 +326,10 @@ export default function KoraDropTool() {
       }
 
       const maxSctpMsg = pc?.sctp?.maxMessageSize || 65536;
-      const targetChunk = isLanDirect ? 128 * 1024 : 24 * 1024;
+      const targetChunk = isLanDirect ? 63 * 1024 : 24 * 1024;
       const chunkSize = Math.min(targetChunk, Math.max(CHUNK_SIZE, maxSctpMsg - 1024));
-      const lowThreshold = isLanDirect ? 1024 * 1024 : 128 * 1024;
-      const highWaterMark = isLanDirect ? 4 * 1024 * 1024 : 512 * 1024;
+      const lowThreshold = isLanDirect ? 512 * 1024 : 128 * 1024;
+      const highWaterMark = isLanDirect ? 2 * 1024 * 1024 : 512 * 1024;
       dc.bufferedAmountLowThreshold = lowThreshold;
 
       const waitBuffer = () =>
@@ -638,12 +643,14 @@ export default function KoraDropTool() {
       };
 
       dc.onerror = () => {
+        if (dcRef.current !== dc) return;
         recvBufferRef.current.chunks = [];
         releaseWakeLock();
         setTransferState(null);
       };
 
       dc.onclose = () => {
+        if (dcRef.current !== dc) return;
         recvBufferRef.current.chunks = [];
         releaseWakeLock();
       };
@@ -1008,6 +1015,8 @@ export default function KoraDropTool() {
   const handleAcceptIncoming = () => {
     if (!incomingOffer) return;
     const targetPeerId = incomingOffer.peerId;
+    const firstFile = incomingOffer.files?.[0];
+    const totalBytes = (incomingOffer.files || []).reduce((acc, f) => acc + (f.size || 0), 0);
     setIncomingOffer(null);
     acquireWakeLock();
     if (dcRef.current && dcRef.current.readyState === 'open') {
@@ -1016,6 +1025,19 @@ export default function KoraDropTool() {
       transferCancelRef.current = false;
       dcRef.current.send(JSON.stringify({ type: 'accept' }));
       setStatusMsg('Aktarım kabul edildi, indiriliyor...');
+      if (firstFile) {
+        setTransferState({
+          direction: 'recv',
+          peerId: targetPeerId,
+          peerName: incomingOffer.peerName,
+          currentFile: firstFile.name,
+          progress: 0,
+          sentBytes: 0,
+          totalBytes: totalBytes || 1,
+          speedBps: 0,
+          etaSec: 0,
+        });
+      }
     } else {
       pendingAcceptPeerRef.current = targetPeerId;
       setStatusMsg('Bağlantı kuruluyor, indirme başlayacak...');
