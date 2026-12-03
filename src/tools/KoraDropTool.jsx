@@ -321,10 +321,10 @@ export default function KoraDropTool() {
       }
 
       const maxSctpMsg = pc?.sctp?.maxMessageSize || 65536;
-      const targetChunk = isLanDirect ? 63 * 1024 : 24 * 1024;
+      const targetChunk = isLanDirect ? 128 * 1024 : 24 * 1024;
       const chunkSize = Math.min(targetChunk, Math.max(CHUNK_SIZE, maxSctpMsg - 1024));
-      const lowThreshold = isLanDirect ? 512 * 1024 : 128 * 1024;
-      const highWaterMark = isLanDirect ? 2 * 1024 * 1024 : 512 * 1024;
+      const lowThreshold = isLanDirect ? 1024 * 1024 : 128 * 1024;
+      const highWaterMark = isLanDirect ? 4 * 1024 * 1024 : 512 * 1024;
       dc.bufferedAmountLowThreshold = lowThreshold;
 
       const waitBuffer = () =>
@@ -638,7 +638,14 @@ export default function KoraDropTool() {
       };
 
       dc.onerror = () => {
+        recvBufferRef.current.chunks = [];
+        releaseWakeLock();
         setTransferState(null);
+      };
+
+      dc.onclose = () => {
+        recvBufferRef.current.chunks = [];
+        releaseWakeLock();
       };
     },
     [closeActivePeer, sendQueuedOverChannel]
