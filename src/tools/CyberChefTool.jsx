@@ -133,6 +133,25 @@ export default function CyberChefTool() {
       else if (/^begin\s+[0-7]{3,4}\s+\S+/m.test(trimmed)) {
         matched = { id: 'from_uuencode', name: 'UUEncode Çöz' };
       }
+      // 1c. ASCII85 / Base85
+      else if (/^<~[\s\S]+~>$/.test(trimmed)) {
+        matched = { id: 'from_base85', name: 'ASCII85 / Base85 Çöz' };
+      }
+      // 1d. Braille
+      else if (/^[\u2800-\u28FF\s]+$/.test(trimmed) && /[\u2801-\u28FF]/.test(trimmed)) {
+        matched = { id: 'from_braille', name: 'Braille Alfabesi Çöz' };
+      }
+      // 1e. Punycode
+      else if (/xn--[a-zA-Z0-9-]+/i.test(trimmed)) {
+        matched = { id: 'from_punycode', name: 'Punycode (xn--) Çöz' };
+      }
+      // 1f. Cryptographic Hash Identification (32/40/56/64/96/128 hex or bcrypt/argon2)
+      else if (
+        /^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{56}|[a-fA-F0-9]{64}|[a-fA-F0-9]{96}|[a-fA-F0-9]{128})$/.test(trimmed) ||
+        /^\$(?:2[aby]|argon2|6)\$/.test(trimmed)
+      ) {
+        matched = { id: 'identify_hash', name: 'Hash Türü Tanımla (Analiz)' };
+      }
       // 2. Gzip Base64 (magic prefix H4sI)
       else if (/^H4sI[A-Za-z0-9+/]+=*$/.test(trimmed)) {
         try {

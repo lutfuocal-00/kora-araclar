@@ -42,6 +42,14 @@ export const CYBER_OPERATIONS = [
   { id: 'from_uuencode', name: 'UUEncode Çöz', category: 'Kodlama' },
   { id: 'to_uuencode', name: 'UUEncode Kodla', category: 'Kodlama' },
   { id: 'from_qp', name: 'Quoted-Printable Çöz', category: 'Kodlama' },
+  { id: 'to_base85', name: 'ASCII85 / Base85 Kodla', category: 'Kodlama' },
+  { id: 'from_base85', name: 'ASCII85 / Base85 Çöz', category: 'Kodlama' },
+  { id: 'to_base45', name: 'Base45 Kodla', category: 'Kodlama' },
+  { id: 'from_base45', name: 'Base45 Çöz', category: 'Kodlama' },
+  { id: 'to_braille', name: 'Braille Alfabesi Kodla', category: 'Kodlama' },
+  { id: 'from_braille', name: 'Braille Alfabesi Çöz', category: 'Kodlama' },
+  { id: 'to_punycode', name: 'Punycode (IDN) Kodla', category: 'Kodlama' },
+  { id: 'from_punycode', name: 'Punycode (xn--) Çöz', category: 'Kodlama' },
 
   // Şifreleme (23)
   { id: 'aes_gcm_enc', name: 'AES-GCM Şifrele (Base64)', category: 'Şifreleme', param: 'key', defaultParam: 'kora-gizli' },
@@ -71,8 +79,13 @@ export const CYBER_OPERATIONS = [
   { id: 'from_a1z26', name: 'A1Z26 Çöz', category: 'Şifreleme' },
   { id: 'to_nato', name: 'NATO Fonetik Kodla', category: 'Şifreleme' },
   { id: 'from_nato', name: 'NATO Fonetik Çöz', category: 'Şifreleme' },
+  { id: 'to_tap', name: 'Tap Code Kodla', category: 'Şifreleme' },
+  { id: 'from_tap', name: 'Tap Code Çöz', category: 'Şifreleme' },
+  { id: 'to_polybius', name: 'Polybius Karesi Kodla', category: 'Şifreleme' },
+  { id: 'from_polybius', name: 'Polybius Karesi Çöz', category: 'Şifreleme' },
 
-  // Hash (8)
+  // Hash (9)
+  { id: 'identify_hash', name: 'Hash Türü Tanımla (Analiz)', category: 'Hash' },
   { id: 'md5', name: 'MD5 Özet', category: 'Hash' },
   { id: 'sha256', name: 'SHA-256 Özet', category: 'Hash' },
   { id: 'sha384', name: 'SHA-384 Özet', category: 'Hash' },
@@ -320,6 +333,44 @@ export async function runCyberOperation(input, op) {
       return encodeUuencode(input);
     case 'from_qp':
       return decodeQuotedPrintable(input);
+    case 'to_base85':
+      return encodeAscii85(input);
+    case 'from_base85':
+      return decodeAscii85(input);
+    case 'to_base45':
+      return encodeBase45(input);
+    case 'from_base45':
+      return decodeBase45(input);
+    case 'to_braille':
+      return input
+        .toUpperCase()
+        .split('')
+        .map((c) => BRAILLE_MAP[c] || c)
+        .join('');
+    case 'from_braille':
+      return Array.from(input)
+        .map((c) => BRAILLE_REV[c] || c)
+        .join('');
+    case 'to_punycode': {
+      const clean = input.trim();
+      try {
+        return new URL(clean.includes('://') ? clean : `https://${clean}`).hostname;
+      } catch {
+        return clean;
+      }
+    }
+    case 'from_punycode':
+      return decodePunycodeText(input);
+    case 'to_tap':
+      return encodeTapCode(input);
+    case 'from_tap':
+      return decodeTapCode(input);
+    case 'to_polybius':
+      return encodePolybius(input);
+    case 'from_polybius':
+      return decodePolybius(input);
+    case 'identify_hash':
+      return identifyHashFormat(input);
     case 'to_unicode':
       return Array.from(input)
         .map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
@@ -871,6 +922,7 @@ function decodeUuencode(text) {
   return new TextDecoder().decode(new Uint8Array(bytes));
 }
 
+
 function encodeUuencode(text, filename = 'data.txt') {
   const bytes = new TextEncoder().encode(text);
   const out = [`begin 0644 ${filename}`];
@@ -907,4 +959,241 @@ function decodeQuotedPrintable(text) {
     }
   }
   return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+function identifyHashFormat(raw) {
+  const s = String(raw || '').trim();
+  const lines = [];
+  if (/^[a-fA-F0-9]{32}$/.test(s)) {
+    lines.push('Olası Türler: MD5 (128-bit), NTLM, MD4');
+  } else if (/^[a-fA-F0-9]{40}$/.test(s)) {
+    lines.push('Olası Türler: SHA-1 (160-bit), RIPEMD-160');
+  } else if (/^[a-fA-F0-9]{56}$/.test(s)) {
+    lines.push('Olası Türler: SHA-224, SHA3-224');
+  } else if (/^[a-fA-F0-9]{64}$/.test(s)) {
+    lines.push('Olası Türler: SHA-256 (256-bit), SHA3-256, BLAKE2s');
+  } else if (/^[a-fA-F0-9]{96}$/.test(s)) {
+    lines.push('Olası Türler: SHA-384 (384-bit), SHA3-384');
+  } else if (/^[a-fA-F0-9]{128}$/.test(s)) {
+    lines.push('Olası Türler: SHA-512 (512-bit), SHA3-512, Whirlpool');
+  } else if (/^\$2[aby]\$\d{2}\$/.test(s)) {
+    lines.push('Olası Tür: bcrypt');
+  } else if (/^\$argon2(id|i|d)\$/.test(s)) {
+    lines.push('Olası Tür: Argon2');
+  } else if (/^\$6\$/.test(s)) {
+    lines.push('Olası Tür: SHA-512 Crypt (Linux shadow)');
+  } else if (/^[a-fA-F0-9]{8}$/.test(s)) {
+    lines.push('Olası Tür: CRC32 / Adler-32');
+  } else {
+    lines.push('Standart sabit uzunluklu hash formatı eşleşmedi.');
+  }
+  lines.push(`Uzunluk: ${s.length} karakter`);
+  lines.push('Not: Kriptografik hash özetleri tek yönlüdür; doğrudan geri çözülemez (ancak sözlük/rainbow tablosu ile eşleştirilebilir).');
+  return lines.join('\n');
+}
+
+function encodeAscii85(text) {
+  const bytes = new TextEncoder().encode(text);
+  let out = '<~';
+  for (let i = 0; i < bytes.length; i += 4) {
+    const chunkLen = Math.min(4, bytes.length - i);
+    let val = 0;
+    for (let j = 0; j < 4; j++) {
+      val = val * 256 + (j < chunkLen ? bytes[i + j] : 0);
+    }
+    if (chunkLen === 4 && val === 0) {
+      out += 'z';
+      continue;
+    }
+    const chars = [];
+    for (let j = 4; j >= 0; j--) {
+      chars[j] = String.fromCharCode((val % 85) + 33);
+      val = Math.floor(val / 85);
+    }
+    out += chars.slice(0, chunkLen + 1).join('');
+  }
+  return out + '~>';
+}
+
+function decodeAscii85(text) {
+  let s = String(text || '').trim();
+  if (s.startsWith('<~')) s = s.slice(2);
+  if (s.endsWith('~>')) s = s.slice(0, -2);
+  s = s.replace(/\s+/g, '').replace(/z/g, '!!!!!');
+  const bytes = [];
+  for (let i = 0; i < s.length; i += 5) {
+    const chunk = s.slice(i, i + 5);
+    if (chunk.length < 2) break;
+    const pad = 5 - chunk.length;
+    const full = chunk + 'u'.repeat(pad);
+    let val = 0;
+    for (let j = 0; j < 5; j++) {
+      const code = full.charCodeAt(j) - 33;
+      if (code < 0 || code > 84) throw new Error('Geçersiz ASCII85 karakteri');
+      val = val * 85 + code;
+    }
+    const outBytes = [(val >>> 24) & 255, (val >>> 16) & 255, (val >>> 8) & 255, val & 255];
+    for (let j = 0; j < 4 - pad; j++) bytes.push(outBytes[j]);
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+const BASE45_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+
+function encodeBase45(text) {
+  const bytes = new TextEncoder().encode(text);
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 2) {
+    if (i + 1 < bytes.length) {
+      const n = bytes[i] * 256 + bytes[i + 1];
+      const e = Math.floor(n / (45 * 45));
+      const rem = n % (45 * 45);
+      const d = Math.floor(rem / 45);
+      const c = rem % 45;
+      out += BASE45_ALPHABET[c] + BASE45_ALPHABET[d] + BASE45_ALPHABET[e];
+    } else {
+      const n = bytes[i];
+      const d = Math.floor(n / 45);
+      const c = n % 45;
+      out += BASE45_ALPHABET[c] + BASE45_ALPHABET[d];
+    }
+  }
+  return out;
+}
+
+function decodeBase45(text) {
+  const s = String(text || '').toUpperCase().replace(/\r?\n/g, '');
+  const bytes = [];
+  for (let i = 0; i < s.length; i += 3) {
+    const c = BASE45_ALPHABET.indexOf(s[i]);
+    const d = BASE45_ALPHABET.indexOf(s[i + 1]);
+    if (c === -1 || d === -1) throw new Error('Geçersiz Base45 verisi');
+    if (i + 2 < s.length) {
+      const e = BASE45_ALPHABET.indexOf(s[i + 2]);
+      if (e === -1) throw new Error('Geçersiz Base45 verisi');
+      const n = c + d * 45 + e * 45 * 45;
+      if (n > 65535) throw new Error('Base45 taşması');
+      bytes.push((n >> 8) & 255, n & 255);
+    } else {
+      bytes.push((c + d * 45) & 255);
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+const BRAILLE_MAP = {
+  A: '⠁', B: '⠃', C: '⠉', D: '⠙', E: '⠑', F: '⠋', G: '⠛', H: '⠓', I: '⠊', J: '⠚',
+  K: '⠅', L: '⠇', M: '⠍', N: '⠝', O: '⠕', P: '⠏', Q: '⠟', R: '⠗', S: '⠎', T: '⠞',
+  U: '⠥', V: '⠧', W: '⠺', X: '⠭', Y: '⠽', Z: '⠵',
+  '1': '⠁', '2': '⠃', '3': '⠉', '4': '⠙', '5': '⠑', '6': '⠋', '7': '⠛', '8': '⠓', '9': '⠊', '0': '⠚',
+};
+const BRAILLE_REV = Object.fromEntries(
+  Object.entries(BRAILLE_MAP)
+    .filter(([k]) => /[A-Z]/.test(k))
+    .map(([k, v]) => [v, k])
+);
+
+const POLYBIUS_GRID = [
+  ['A', 'B', 'C', 'D', 'E'],
+  ['F', 'G', 'H', 'I', 'K'],
+  ['L', 'M', 'N', 'O', 'P'],
+  ['Q', 'R', 'S', 'T', 'U'],
+  ['V', 'W', 'X', 'Y', 'Z'],
+];
+
+function encodeTapCode(text) {
+  const out = [];
+  for (const ch of text.toUpperCase().replace(/J/g, 'I')) {
+    if (ch === ' ') { out.push('/'); continue; }
+    for (let r = 0; r < 5; r++) {
+      const c = POLYBIUS_GRID[r].indexOf(ch);
+      if (c !== -1) {
+        out.push(`${'.'.repeat(r + 1)} ${'.'.repeat(c + 1)}`);
+        break;
+      }
+    }
+  }
+  return out.join('  ');
+}
+
+function decodeTapCode(text) {
+  return String(text || '')
+    .trim()
+    .split(/\s{2,}|\s*\/\s*/)
+    .map((group) => {
+      const g = group.trim();
+      if (!g) return ' ';
+      const parts = g.split(/\s+/);
+      if (parts.length !== 2) return '';
+      const r = parts[0].length - 1;
+      const c = parts[1].length - 1;
+      return POLYBIUS_GRID[r]?.[c] || '';
+    })
+    .join('');
+}
+
+function encodePolybius(text) {
+  const out = [];
+  for (const ch of text.toUpperCase().replace(/J/g, 'I')) {
+    if (ch === ' ') { out.push(' '); continue; }
+    for (let r = 0; r < 5; r++) {
+      const c = POLYBIUS_GRID[r].indexOf(ch);
+      if (c !== -1) {
+        out.push(`${r + 1}${c + 1}`);
+        break;
+      }
+    }
+  }
+  return out.join(' ');
+}
+
+function decodePolybius(text) {
+  return String(text || '')
+    .trim()
+    .split(/\s+/)
+    .map((tok) => {
+      if (!/^[1-5]{2}$/.test(tok)) return tok;
+      return POLYBIUS_GRID[Number(tok[0]) - 1]?.[Number(tok[1]) - 1] || tok;
+    })
+    .join('');
+}
+
+function decodePunycodeText(text) {
+  return String(text || '').replace(/xn--[a-zA-Z0-9-]+/gi, (label) => {
+    try {
+      const encoded = label.slice(4).toLowerCase();
+      const base = 36, tMin = 1, tMax = 26, skew = 38, damp = 700, initialBias = 72;
+      let n = 128, i = 0, bias = initialBias;
+      const output = [];
+      let basic = encoded.lastIndexOf('-');
+      if (basic < 0) basic = 0;
+      for (let j = 0; j < basic; j++) output.push(encoded.charCodeAt(j));
+      for (let idx = basic > 0 ? basic + 1 : 0; idx < encoded.length;) {
+        const oldi = i;
+        let w = 1;
+        for (let k = base; ; k += base) {
+          if (idx >= encoded.length) throw new Error('bad');
+          const c = encoded.charCodeAt(idx++);
+          const digit = c >= 48 && c <= 57 ? c - 22 : c >= 97 && c <= 122 ? c - 97 : 36;
+          i += digit * w;
+          const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+          if (digit < t) break;
+          w *= base - t;
+        }
+        const outLen = output.length + 1;
+        let delta = i - oldi;
+        delta = oldi === 0 ? Math.floor(delta / damp) : delta >> 1;
+        delta += Math.floor(delta / outLen);
+        let k = 0;
+        for (; delta > ((base - tMin) * tMax) >> 1; k += base) delta = Math.floor(delta / (base - tMin));
+        bias = Math.floor(k + ((base - tMin + 1) * delta) / (delta + skew));
+        n += Math.floor(i / outLen);
+        i %= outLen;
+        output.splice(i++, 0, n);
+      }
+      return String.fromCodePoint(...output);
+    } catch {
+      return label;
+    }
+  });
 }
