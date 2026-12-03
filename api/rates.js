@@ -38,7 +38,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=60');
 
   const [truncgilRes, binanceRes] = await Promise.allSettled([
     fetch('https://finans.truncgil.com/today.json', {

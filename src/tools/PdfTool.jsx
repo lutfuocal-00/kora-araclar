@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
+import PdfEditorPanel from './PdfEditorPanel';
 import {
   FileText,
   Upload,
@@ -15,6 +16,8 @@ import {
   Check,
   ZoomIn,
   X,
+  PenTool,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 async function renderPdfThumbnails(bytes, onThumb) {
@@ -108,6 +111,8 @@ export default function PdfTool() {
   const [rangeText, setRangeText] = useState('1-2');
   const [splitChunkSize, setSplitChunkSize] = useState(1);
   const [splitOutputs, setSplitOutputs] = useState([]); // { name, bytes, pageLabel }
+  const imgInputRef = useRef(null);
+  const [imgFiles, setImgFiles] = useState([]); // { id, name, size, type, url, bytes }
 
   const handleAddMergeFiles = async (fileList) => {
     const files = Array.from(fileList || []).filter(
@@ -322,6 +327,74 @@ export default function PdfTool() {
     }
   };
 
+  const handleAddImgFiles = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    setError('');
+    setStatusMsg('');
+    const loaded = [];
+    for (const f of files) {
+      const url = URL.createObjectURL(f);
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      loaded.push({
+        id: `${f.name}-${f.size}-${Math.random().toString(36).slice(2, 7)}`,
+        name: f.name,
+        size: f.size,
+        type: f.type,
+        url,
+        bytes,
+      });
+    }
+    setImgFiles((prev) => [...prev, ...loaded]);
+  };
+
+  const handleBuildImgPdf = async () => {
+    if (!imgFiles.length) return;
+    setError('');
+    setStatusMsg('');
+    setBusy(true);
+    try {
+      const doc = await PDFDocument.create();
+      for (const item of imgFiles) {
+        let embedded;
+        if (item.type === 'image/jpeg' || item.type === 'image/jpg') {
+          embedded = await doc.embedJpg(item.bytes);
+        } else if (item.type === 'image/png') {
+          embedded = await doc.embedPng(item.bytes);
+        } else {
+          // WebP / other image -> convert to PNG via canvas
+          const imgEl = await new Promise((resolve, reject) => {
+            const i = new Image();
+            i.onload = () => resolve(i);
+            i.onerror = reject;
+            i.src = item.url;
+          });
+          const c = document.createElement('canvas');
+          c.width = imgEl.naturalWidth || imgEl.width;
+          c.height = imgEl.naturalHeight || imgEl.height;
+          c.getContext('2d').drawImage(imgEl, 0, 0);
+          const pngBlob = await new Promise((res) => c.toBlob(res, 'image/png'));
+          const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+          embedded = await doc.embedPng(pngBytes);
+        }
+        const page = doc.addPage([embedded.width, embedded.height]);
+        page.drawImage(embedded, {
+          x: 0,
+          y: 0,
+          width: embedded.width,
+          height: embedded.height,
+        });
+      }
+      const outBytes = await doc.save();
+      downloadBytes(outBytes, 'kora-gorseller.pdf');
+      setStatusMsg(`${imgFiles.length} görsel tek PDF olarak birleştirildi ve indirildi.`);
+    } catch {
+      setError('Görseller PDF’e dönüştürülürken hata oluştu.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Privacy Banner + Mode Tabs */}
@@ -336,6 +409,8 @@ export default function PdfTool() {
             { id: 'merge', label: 'Birleştir', icon: Layers },
             { id: 'pages', label: 'Sayfa Sil', icon: Trash2 },
             { id: 'split', label: 'Böl / Ayır', icon: Scissors },
+            { id: 'edit', label: 'Düzenle & İmzala', icon: PenTool },
+            { id: 'img2pdf', label: 'Görsel → PDF', icon: ImageIcon },
           ].map((tab) => {
             const TabIcon = tab.icon;
             const active = mode === tab.id;
@@ -734,6 +809,137 @@ export default function PdfTool() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === 'edit' && (
+        <PdfEditorPanel
+          singlePdf={singlePdf}
+          onLoadSinglePdf={handleLoadSinglePdf}
+          onError={setError}
+          onStatus={setStatusMsg}
+        />
+      )}
+
+      {mode === 'img2pdf' && (
+        <div className="space-y-4">
+          <input
+            ref={imgInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              handleAddImgFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+
+          <div
+            onClick={() => imgInputRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              handleAddImgFiles(e.dataTransfer.files);
+            }}
+            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-primary)]/35 px-6 py-10 text-center transition-colors hover:border-[var(--ink-primary)]/45"
+          >
+            <ImageIcon className="h-7 w-7 text-[var(--ink-muted)]" />
+            <p className="mt-3 text-sm font-medium text-[var(--ink-primary)]">
+              PDF&apos;e dönüştürmek istediğiniz görselleri seçin veya sürükleyin
+            </p>
+            <p className="mt-1 text-xs text-[var(--ink-muted)]">
+              JPG, PNG veya WebP fotoğrafları sırayla tek PDF dosyasında birleştirir
+            </p>
+          </div>
+
+          {imgFiles.length > 0 && (
+            <div className="space-y-2.5">
+              {imgFiles.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 px-4 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <img
+                      src={item.url}
+                      alt={item.name}
+                      className="h-10 w-10 shrink-0 rounded-lg border border-[var(--border-subtle)] object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[var(--ink-primary)]">
+                        {item.name}
+                      </p>
+                      <p className="font-mono-tech text-[11px] text-[var(--ink-muted)]">
+                        Sayfa {idx + 1} · {formatBytes(item.size)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => {
+                        setImgFiles((prev) => {
+                          const next = [...prev];
+                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                          return next;
+                        });
+                      }}
+                      className="cursor-pointer rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-30"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === imgFiles.length - 1}
+                      onClick={() => {
+                        setImgFiles((prev) => {
+                          const next = [...prev];
+                          [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                          return next;
+                        });
+                      }}
+                      className="cursor-pointer rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-30"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        URL.revokeObjectURL(item.url);
+                        setImgFiles((prev) => prev.filter((f) => f.id !== item.id));
+                      }}
+                      className="cursor-pointer rounded-lg border border-[var(--border-subtle)] p-1.5 text-rose-400 hover:bg-rose-500/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => imgInputRef.current?.click()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--ink-primary)]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Görsel Ekle
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleBuildImgPdf}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--ink-primary)] px-5 py-2 text-xs font-semibold text-[var(--bg-primary)] transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{busy ? 'Oluşturuluyor...' : "PDF'e Dönüştür ve İndir"}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
