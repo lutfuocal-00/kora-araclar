@@ -16,9 +16,26 @@ import {
 } from 'lucide-react';
 
 const DEVICE_NAME_KEY = 'kora-drop-device-name-v1';
+const PEER_ID_KEY = 'kora-drop-peer-id-v1';
 
 function detectDeviceIdentity() {
-  const peerId = `kd_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+  let peerId = '';
+  try {
+    const savedId = localStorage.getItem(PEER_ID_KEY) || '';
+    if (/^[a-zA-Z0-9_-]{6,40}$/.test(savedId)) {
+      peerId = savedId;
+    }
+  } catch {
+    // ignore
+  }
+  if (!peerId) {
+    peerId = `kd_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+    try {
+      localStorage.setItem(PEER_ID_KEY, peerId);
+    } catch {
+      // ignore
+    }
+  }
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
 
   let browser = 'Tarayıcı';
@@ -439,9 +456,24 @@ export default function KoraDropTool() {
     tick();
     const id = setInterval(tick, 1800);
 
+    const onPageHide = () => {
+      try {
+        const payload = JSON.stringify({
+          action: 'leave',
+          peerId: identity.peerId,
+          roomCode: roomCodeRef.current,
+        });
+        navigator.sendBeacon?.('/api/drop-signal', new Blob([payload], { type: 'application/json' }));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
+
     return () => {
       active = false;
       clearInterval(id);
+      window.removeEventListener('pagehide', onPageHide);
       postSignal({
         action: 'leave',
         peerId: identity.peerId,
