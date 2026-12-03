@@ -895,15 +895,11 @@ export default function KoraDropTool() {
 
   return (
     <div className="space-y-5">
-      {/* Zero-Server Privacy Banner */}
-      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 sm:flex-row sm:items-center">
-        <div className="flex items-start gap-2.5 text-xs text-emerald-200">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-          <p className="leading-relaxed">
-            <strong>WebRTC Uçtan Uca P2P:</strong> Fotoğraf, 4K video ve dosyalarınız{' '}
-            <strong>hiçbir sunucuya yüklenmez</strong>; kalite bozulmadan doğrudan cihazdan cihaza
-            şifreli (DTLS) aktarılır.
-          </p>
+      {/* Compact Privacy & Identity Bar */}
+      <div className="flex flex-col justify-between gap-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2 text-xs text-emerald-200">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span className="font-medium">Sunucusuz · Uçtan Uca Şifreli (DTLS)</span>
         </div>
 
         <div className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-white/15 bg-black/30 px-3 py-1.5 text-xs sm:w-auto sm:shrink-0">
@@ -1035,9 +1031,9 @@ export default function KoraDropTool() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Left: Files / Text to Send */}
-        <div className="min-w-0 space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4">
+        <div className="min-w-0 space-y-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4">
           <h2 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)] uppercase">
-            1. Gönderilecek Fotoğraf, Video veya Metin
+            1. Gönderilecekler
           </h2>
 
           <input
@@ -1091,14 +1087,11 @@ export default function KoraDropTool() {
               const list = Array.from(e.dataTransfer.files || []);
               if (list.length) setQueuedFiles((prev) => [...prev, ...list]);
             }}
-            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-4 py-5 text-center transition-colors hover:border-[var(--ink-primary)]/45"
+            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-4 py-4 text-center transition-colors hover:border-[var(--ink-primary)]/45"
           >
-            <Upload className="h-5 w-5 text-[var(--ink-muted)]" />
-            <p className="mt-1.5 text-xs font-medium text-[var(--ink-primary)]">
-              Veya buraya sürükleyip bırakın · Ctrl+V ile yapıştır
-            </p>
-            <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-              Sıkıştırma uygulanmaz · Orijinal dosya olarak gider
+            <Upload className="h-4 w-4 text-[var(--ink-muted)]" />
+            <p className="mt-1 text-xs font-medium text-[var(--ink-primary)]">
+              Sürükle bırak · Ctrl+V ile yapıştır
             </p>
           </div>
 
@@ -1133,7 +1126,7 @@ export default function KoraDropTool() {
               type="text"
               value={quickText}
               onChange={(e) => setQuickText(e.target.value)}
-              placeholder="Veya hızlı metin / link yapıştır..."
+              placeholder="Hızlı metin / link..."
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--ink-primary)] focus:outline-none"
             />
           </div>
@@ -1144,7 +1137,7 @@ export default function KoraDropTool() {
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[var(--ink-muted)] uppercase">
               <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              <span>2. Yakındaki / Odadaki Cihazı Seç</span>
+              <span>2. Cihaz Seç</span>
             </h2>
             {roomCode && (
               <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -1182,12 +1175,12 @@ export default function KoraDropTool() {
           </div>
 
           {combinedPeers.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 p-5 text-center text-xs text-[var(--ink-muted)]">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 p-4 text-center text-xs text-[var(--ink-muted)]">
               <p className="font-medium text-[var(--ink-primary)]">
-                Aynı Wi-Fi ağında açık başka cihaz aranıyor...
+                Aynı Wi-Fi&apos;da cihaz aranıyor...
               </p>
               <p className="mt-1 text-[11px]">
-                Diğer cihazda (Android / iPhone / PC) <strong>kora-araclar.vercel.app/kora-drop</strong> sayfasını açtığında burada otomatik görünür.
+                Diğer cihazda <strong>kora-araclar.vercel.app/kora-drop</strong> açıldığında burada görünür.
               </p>
             </div>
           ) : (
@@ -1230,12 +1223,12 @@ export default function KoraDropTool() {
             </div>
           )}
 
-          {/* Different Network: Secure 8-Char Room Code & Share Link */}
-          <div className="border-t border-[var(--border-subtle)] pt-3">
-            <p className="text-[11px] text-[var(--ink-muted)]">
-              Farklı ağlarda mısınız (ör. 4G ↔ Wi-Fi)? Güvenli oda kodu kur veya link paylaş:
-            </p>
-            <form onSubmit={joinRoomCode} className="mt-2 flex flex-wrap gap-2">
+          {/* Different Network: Collapsible Secure Room Code & Share Link */}
+          <details open={Boolean(roomCode)} className="border-t border-[var(--border-subtle)] pt-3">
+            <summary className="cursor-pointer list-none text-[11px] font-medium text-[var(--ink-muted)] select-none hover:text-[var(--ink-primary)]">
+              Farklı Ağ / Oda Kodu ▾
+            </summary>
+            <form onSubmit={joinRoomCode} className="mt-2.5 flex flex-wrap gap-2">
               <input
                 type="text"
                 value={roomInput}
@@ -1306,7 +1299,7 @@ export default function KoraDropTool() {
                 </div>
               </div>
             )}
-          </div>
+          </details>
         </div>
       </div>
 

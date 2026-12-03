@@ -660,7 +660,7 @@ export default function App() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-12 sm:px-6 sm:pt-28 sm:pb-14"
+            className="relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-24 sm:px-6 sm:pt-28 lg:pb-14"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -685,13 +685,13 @@ export default function App() {
               </span>
             </div>
 
-            <div className="mt-3.5 sm:mt-5">
+            <div className="mt-3.5 flex items-center justify-between gap-2 sm:mt-5">
               <h1 className="text-xl font-semibold tracking-tight sm:text-3xl">
-                {currentMeta?.name}
+                {currentMeta?.short || currentMeta?.name}
               </h1>
-              <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-muted)] sm:text-sm">
-                {currentMeta?.desc}
-              </p>
+              <span className="font-mono-tech rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[10px] text-[var(--ink-muted)] sm:hidden">
+                {currentMeta?.tag}
+              </span>
             </div>
 
             <div className="mt-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-4 shadow-2xl backdrop-blur-2xl sm:mt-6 sm:p-8">
@@ -731,7 +731,7 @@ export default function App() {
           </motion.main>
         )}
 
-        {isStandalone && activeView !== 'admin' && (
+        {activeView !== 'admin' && (
           <PwaBottomBar
             tools={visibleTools}
             activeView={activeView}

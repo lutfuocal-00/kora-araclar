@@ -26,9 +26,9 @@ import {
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 
-const DOCK_STORAGE_KEY = 'kora-dock-items-v1';
-const DEFAULT_DOCK_IDS = ['drum', 'all', 'secretnote', 'currency', 'suggest'];
-const MAX_DOCK_ITEMS = 5;
+const DOCK_STORAGE_KEY = 'kora-dock-items-v2';
+const DEFAULT_DOCK_IDS = ['drum', 'all', 'drop'];
+const MAX_DOCK_ITEMS = 3;
 
 const DOCK_ICONS = {
   drum: Layers,
@@ -205,7 +205,7 @@ export default function PwaBottomBar({
               ? '0 14px 36px rgba(0,0,0,0.48), inset 0 1px 1px rgba(255,255,255,0.34), inset 0 -1px 1px rgba(255,255,255,0.10)'
               : '0 12px 30px rgba(0,0,0,0.12), inset 0 1px 1px rgba(255,255,255,0.95), inset 0 -1px 1px rgba(0,0,0,0.06)',
           }}
-          className={`pointer-events-auto relative flex w-full max-w-[350px] touch-none items-center overflow-hidden rounded-full border p-1.5 select-none ${
+          className={`pointer-events-auto relative flex w-full max-w-[290px] touch-none items-center overflow-hidden rounded-full border p-1.5 select-none ${
             isDark
               ? 'border-white/22 bg-[#10141E]/48 text-white'
               : 'border-black/10 bg-white/52 text-[#121212]'
