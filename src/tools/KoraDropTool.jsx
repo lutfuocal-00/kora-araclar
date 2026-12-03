@@ -541,6 +541,39 @@ export default function KoraDropTool() {
       ? `${window.location.origin}/kora-drop?oda=${roomCode}`
       : '';
 
+  const leaveRoom = () => {
+    const prevRoom = roomCode;
+    setRoomCode('');
+    setRoomInput('');
+    setRoomPeers([]);
+    setSelectedPeer(null);
+    setStatusMsg('Odadan ayrıldınız.');
+    if (typeof window !== 'undefined' && window.location.search.includes('oda=')) {
+      history.replaceState(null, '', '/kora-drop');
+    }
+    if (prevRoom) {
+      postSignal({
+        action: 'leave',
+        peerId: identity.peerId,
+        roomCode: prevRoom,
+      }).catch(() => {});
+    }
+  };
+
+  const downloadAllReceived = () => {
+    const files = receivedItems.filter((item) => item.kind === 'file' && item.url);
+    files.forEach((item, idx) => {
+      setTimeout(() => {
+        const a = document.createElement('a');
+        a.href = item.url;
+        a.download = item.name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, idx * 240);
+    });
+  };
+
   const combinedPeers = [
     ...nearbyPeers.map((p) => ({ ...p, via: 'Aynı Wi-Fi' })),
     ...roomPeers
@@ -600,36 +633,45 @@ export default function KoraDropTool() {
         </div>
       )}
 
-      {/* Incoming Transfer Request Prompt */}
+      {/* Incoming Transfer Request Modal (Centered) */}
       {incomingOffer && (
-        <div className="rounded-2xl border border-amber-400/45 bg-amber-500/15 p-4 shadow-lg">
-          <p className="text-sm font-semibold text-amber-200">
-            📥 &ldquo;{incomingOffer.peerName}&rdquo; size dosya göndermek istiyor
-          </p>
-          <ul className="mt-2 space-y-1 text-xs text-amber-100/85">
-            {incomingOffer.files.map((f, idx) => (
-              <li key={idx} className="font-mono-tech">
-                • {f.name} ({formatBytes(f.size)})
-              </li>
-            ))}
-          </ul>
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={handleAcceptIncoming}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-400"
-            >
-              <Check className="h-3.5 w-3.5" />
-              Kabul Et (Orijinal Kalite)
-            </button>
-            <button
-              type="button"
-              onClick={handleRejectIncoming}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-4 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
-            >
-              <X className="h-3.5 w-3.5" />
-              Reddet
-            </button>
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-3xl border border-amber-400/50 bg-[#121622] p-6 text-white shadow-2xl"
+          >
+            <p className="text-base font-semibold text-amber-200">
+              📥 &ldquo;{incomingOffer.peerName}&rdquo; size dosya göndermek istiyor
+            </p>
+            <p className="mt-1 text-xs text-white/70">
+              Dosyalar sunucuya yüklenmeden doğrudan cihazınıza aktarılacaktır.
+            </p>
+            <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-2xl border border-white/10 bg-black/30 p-3 text-xs text-amber-100/90">
+              {incomingOffer.files.map((f, idx) => (
+                <li key={idx} className="font-mono-tech truncate">
+                  • {f.name} ({formatBytes(f.size)})
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={handleAcceptIncoming}
+                className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-400"
+              >
+                <Check className="h-4 w-4" />
+                Kabul Et (Orijinal Kalite)
+              </button>
+              <button
+                type="button"
+                onClick={handleRejectIncoming}
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+              >
+                <X className="h-4 w-4" />
+                Reddet
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -770,9 +812,18 @@ export default function KoraDropTool() {
               <span>2. Yakındaki / Odadaki Cihazı Seç</span>
             </h2>
             {roomCode && (
-              <span className="font-mono-tech rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-sky-200">
-                Oda #{roomCode}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono-tech rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                  Oda #{roomCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={leaveRoom}
+                  className="cursor-pointer rounded-full border border-rose-400/35 bg-rose-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                >
+                  Odadan Ayrıl
+                </button>
+              </div>
             )}
           </div>
 
@@ -900,9 +951,21 @@ export default function KoraDropTool() {
       {/* Received Files & Texts */}
       {receivedItems.length > 0 && (
         <div className="space-y-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
-          <h3 className="text-xs font-semibold text-emerald-300">
-            Alınan Dosya &amp; Metinler ({receivedItems.length})
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-emerald-300">
+              Alınan Dosya &amp; Metinler ({receivedItems.length})
+            </h3>
+            {receivedItems.some((item) => item.kind === 'file') && (
+              <button
+                type="button"
+                onClick={downloadAllReceived}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Tümünü İndir
+              </button>
+            )}
+          </div>
           {receivedItems.map((item) => (
             <div
               key={item.id}
