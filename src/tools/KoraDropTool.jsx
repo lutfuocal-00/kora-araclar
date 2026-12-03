@@ -6,6 +6,7 @@ import {
   File as FileIcon,
   Image as ImageIcon,
   Laptop,
+  Pencil,
   Send,
   Share2,
   ShieldCheck,
@@ -38,21 +39,13 @@ function detectDeviceIdentity() {
   }
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
 
-  let browser = 'Tarayıcı';
-  if (/Edg/i.test(ua)) browser = 'Edge';
-  else if (/CriOS|Chrome/i.test(ua)) browser = 'Chrome';
-  else if (/Safari/i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari';
-  else if (/Firefox/i.test(ua)) browser = 'Firefox';
-
   let osLabel = 'Bilgisayar';
   if (/iPhone/i.test(ua)) osLabel = 'iPhone';
   else if (/iPad/i.test(ua)) osLabel = 'iPad';
-  else if (/Android/i.test(ua)) {
-    const modelMatch = ua.match(/Android[^;]*;\s*([^;)]+)/i);
-    const rawModel = modelMatch?.[1]?.trim();
-    osLabel = rawModel && rawModel !== 'K' && !/^wv$/i.test(rawModel) ? rawModel : 'Android Telefon';
-  } else if (/Windows/i.test(ua)) osLabel = 'Windows PC';
+  else if (/Android/i.test(ua)) osLabel = 'Android';
+  else if (/Windows/i.test(ua)) osLabel = 'Windows PC';
   else if (/Macintosh|Mac OS/i.test(ua)) osLabel = 'Mac';
+  else if (/Linux/i.test(ua)) osLabel = 'Linux PC';
 
   let savedName = '';
   try {
@@ -63,10 +56,8 @@ function detectDeviceIdentity() {
 
   return {
     peerId,
-    name: savedName.trim() || `${osLabel} (${browser})`,
+    name: savedName.trim() || osLabel,
     device: osLabel,
-    hasSavedName: Boolean(savedName.trim()),
-    browser,
   };
 }
 
@@ -92,26 +83,9 @@ const ICE_CONFIG = {
 const CHUNK_SIZE = 64 * 1024;
 
 export default function KoraDropTool() {
-  const [identity, setIdentity] = useState(detectDeviceIdentity);
+  const [identity] = useState(detectDeviceIdentity);
   const [displayName, setDisplayName] = useState(identity.name);
   const galleryInputRef = useRef(null);
-
-  useEffect(() => {
-    if (identity.hasSavedName) return;
-    const uad = navigator?.userAgentData;
-    if (!uad?.getHighEntropyValues) return;
-    uad
-      .getHighEntropyValues(['model', 'platform'])
-      .then((info) => {
-        const model = typeof info?.model === 'string' ? info.model.trim() : '';
-        if (model) {
-          const next = `${model} (${identity.browser})`;
-          setDisplayName(next);
-          setIdentity((prev) => ({ ...prev, device: model }));
-        }
-      })
-      .catch(() => {});
-  }, [identity.browser, identity.hasSavedName]);
   const [roomCode, setRoomCode] = useState('');
   const [roomInput, setRoomInput] = useState('');
   const [nearbyPeers, setNearbyPeers] = useState([]);
@@ -564,12 +538,13 @@ export default function KoraDropTool() {
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-1.5 text-xs">
-          <span className="text-[var(--ink-muted)]">Cihazın:</span>
+        <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-black/30 px-3 py-1.5 text-xs">
+          <span className="text-[var(--ink-muted)]">Adın:</span>
           <input
             type="text"
             value={displayName}
             maxLength={30}
+            placeholder={identity.device}
             onChange={(e) => {
               const v = e.target.value;
               setDisplayName(v);
@@ -580,8 +555,9 @@ export default function KoraDropTool() {
                 // ignore
               }
             }}
-            className="w-36 bg-transparent font-semibold text-[var(--ink-primary)] focus:outline-none"
+            className="w-32 border-b border-dashed border-white/25 bg-transparent pb-0.5 font-semibold text-[var(--ink-primary)] focus:border-emerald-400 focus:outline-none"
           />
+          <Pencil className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
           <span className="font-mono-tech text-[10px] text-emerald-300">{identity.device}</span>
         </div>
       </div>
