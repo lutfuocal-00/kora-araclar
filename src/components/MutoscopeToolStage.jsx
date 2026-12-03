@@ -292,6 +292,15 @@ export default function MutoscopeToolStage({
             <ToolDrumCard tool={nextTool} control={toolControls[nextTool.id]} isBackground dynamicAccent={dynamicAccent} />
           </motion.div>
 
+          {/* Ambient Glow behind Active Card */}
+          <div
+            aria-hidden="true"
+            style={{
+              background: `radial-gradient(ellipse at center, ${dynamicAccent}32 0%, transparent 70%)`,
+            }}
+            className="pointer-events-none absolute z-20 h-[72%] w-[86%] max-w-[860px] rounded-full blur-3xl transition-colors duration-500"
+          />
+
           {/* Active Card */}
           <AnimatePresence mode="popLayout" custom={direction}>
             <motion.div
@@ -316,7 +325,10 @@ export default function MutoscopeToolStage({
               animate="center"
               exit="exit"
               transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-              style={{ willChange: 'transform, opacity' }}
+              style={{
+                willChange: 'transform, opacity',
+                boxShadow: `0 28px 80px rgba(0,0,0,0.48), 0 0 42px -12px ${dynamicAccent}55, inset 0 1px 0 rgba(255,255,255,0.18)`,
+              }}
               onClick={() => onSelectTool(activeTool.id)}
               role="button"
               tabIndex={0}

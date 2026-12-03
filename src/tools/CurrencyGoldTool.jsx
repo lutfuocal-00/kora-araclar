@@ -27,6 +27,7 @@ export default function CurrencyGoldTool() {
   const [loading, setLoading] = useState(true);
   const [liveStream, setLiveStream] = useState(true);
   const [ticks, setTicks] = useState({}); // { [code]: 'up' | 'down' }
+  const [historyMap, setHistoryMap] = useState({}); // { [code]: number[] }
   const prevSellRef = useRef({});
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all'); // 'all' | 'currency' | 'metal'
@@ -78,6 +79,14 @@ export default function CurrencyGoldTool() {
         metals: nextMetals,
         updatedAt: json.updatedAt || '',
         source: json.source || '',
+      });
+      setHistoryMap((prev) => {
+        const next = { ...prev };
+        for (const item of [...nextCurrencies, ...nextMetals]) {
+          const arr = Array.isArray(next[item.code]) ? next[item.code] : [];
+          next[item.code] = [...arr, item.sell].slice(-12);
+        }
+        return next;
       });
     } catch (err) {
       if (!silent) setError(err?.message || 'Canlı kur verisi alınamadı.');
@@ -487,20 +496,59 @@ export default function CurrencyGoldTool() {
                     {item.name}
                   </h3>
                 </div>
-                <span
-                  className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${
-                    isUp
-                      ? 'bg-emerald-500/15 text-emerald-400'
-                      : 'bg-rose-500/15 text-rose-400'
-                  }`}
-                >
-                  {isUp ? (
-                    <TrendingUp className="h-3 w-3" />
-                  ) : (
-                    <TrendingDown className="h-3 w-3" />
-                  )}
-                  <span>%{Math.abs(item.change).toFixed(2)}</span>
-                </span>
+                <div className="flex flex-col items-end gap-1.5">
+                  <span
+                    className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${
+                      isUp
+                        ? 'bg-emerald-500/15 text-emerald-400'
+                        : 'bg-rose-500/15 text-rose-400'
+                    }`}
+                  >
+                    {isUp ? (
+                      <TrendingUp className="h-3 w-3" />
+                    ) : (
+                      <TrendingDown className="h-3 w-3" />
+                    )}
+                    <span>%{Math.abs(item.change).toFixed(2)}</span>
+                  </span>
+                  {(() => {
+                    const rawPts = historyMap[item.code] || [];
+                    const openVal =
+                      item.change !== 0 ? item.sell / (1 + item.change / 100) : item.sell;
+                    const pts =
+                      rawPts.length >= 2
+                        ? rawPts
+                        : [openVal, (openVal + item.sell) / 2, item.sell];
+                    const min = Math.min(...pts);
+                    const max = Math.max(...pts);
+                    const span = max - min || 1;
+                    const poly = pts
+                      .map((v, idx) => {
+                        const x = (idx / Math.max(1, pts.length - 1)) * 52;
+                        const y = 14 - ((v - min) / span) * 11;
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      })
+                      .join(' ');
+                    return (
+                      <svg
+                        width="54"
+                        height="16"
+                        viewBox="0 0 54 16"
+                        aria-hidden="true"
+                        className="overflow-visible"
+                      >
+                        <polyline
+                          fill="none"
+                          stroke={isUp ? '#34d399' : '#fb7185'}
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={poly}
+                        />
+                      </svg>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-3 font-mono-tech text-xs">

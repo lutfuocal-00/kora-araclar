@@ -19,9 +19,11 @@ import {
   Coins,
   StickyNote,
   Shield,
+  Star,
   Wifi,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
+import { showToast } from '../utils/toast';
 
 const TOOL_ICONS = {
   cyberchef: ShieldAlert,
@@ -51,7 +53,30 @@ export default function ToolsHome({
 }) {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('all'); // 'all' | 'security' | 'daily' | 'other'
+  const [favoriteIds, setFavoriteIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kora-favorite-tools-v1') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
   const lastLoggedQueryRef = useRef('');
+
+  const toggleFavorite = (e, tool) => {
+    e.stopPropagation();
+    setFavoriteIds((prev) => {
+      const exists = prev.includes(tool.id);
+      const next = exists ? prev.filter((id) => id !== tool.id) : [tool.id, ...prev];
+      try {
+        localStorage.setItem('kora-favorite-tools-v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      showToast(exists ? `${tool.short} favorilerden çıkarıldı` : `${tool.short} favorilere sabitlendi`, 'info');
+      return next;
+    });
+  };
 
   useEffect(() => {
     const q = query.trim().toLocaleLowerCase('tr-TR');
@@ -71,17 +96,23 @@ export default function ToolsHome({
     .map((id) => tools.find((t) => t.id === id))
     .filter(Boolean);
 
-  const filtered = tools.filter((t) => {
-    const matchesQuery =
-      t.name.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR')) ||
-      t.desc.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR')) ||
-      t.tag.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR'));
-    if (!matchesQuery) return false;
-    if (cat === 'security') return t.category.includes('GÜVENLİK');
-    if (cat === 'daily') return t.category.includes('GÜNLÜK');
-    if (cat === 'other') return !t.category.includes('GÜVENLİK') && !t.category.includes('GÜNLÜK');
-    return true;
-  });
+  const filtered = tools
+    .filter((t) => {
+      const matchesQuery =
+        t.name.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR')) ||
+        t.desc.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR')) ||
+        t.tag.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR'));
+      if (!matchesQuery) return false;
+      if (cat === 'security') return t.category.includes('GÜVENLİK');
+      if (cat === 'daily') return t.category.includes('GÜNLÜK');
+      if (cat === 'other') return !t.category.includes('GÜVENLİK') && !t.category.includes('GÜNLÜK');
+      return true;
+    })
+    .sort((a, b) => {
+      const aFav = favoriteIds.includes(a.id) ? 0 : 1;
+      const bFav = favoriteIds.includes(b.id) ? 0 : 1;
+      return aFav - bFav;
+    });
 
   return (
     <section className="relative z-10 mx-auto max-w-6xl px-4 pt-24 pb-24 sm:px-6 sm:pt-32 lg:pb-16">
@@ -160,15 +191,27 @@ export default function ToolsHome({
         {filtered.map((tool, idx) => {
           const Icon = TOOL_ICONS[tool.id];
           const ctrl = toolControls[tool.id] || {};
+          const isFav = favoriteIds.includes(tool.id);
           return (
-            <motion.button
+            <motion.div
               key={tool.id}
-              type="button"
+              role="button"
+              tabIndex={0}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.22, delay: Math.min(idx, 5) * 0.025 }}
               onClick={() => onSelectTool(tool.id)}
-              className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 p-4 text-left transition-colors hover:border-[var(--ink-primary)]/35 hover:bg-[var(--bg-secondary)] sm:p-6"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectTool(tool.id);
+                }
+              }}
+              className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-colors sm:p-6 ${
+                isFav
+                  ? 'border-amber-400/40 bg-[var(--bg-secondary)]/95 hover:border-amber-400/70'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 hover:border-[var(--ink-primary)]/35 hover:bg-[var(--bg-secondary)]'
+              }`}
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -189,6 +232,19 @@ export default function ToolsHome({
                     <span className="font-mono-tech hidden rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[10px] text-[var(--ink-muted)] sm:inline-block">
                       {tool.tag}
                     </span>
+                    <button
+                      type="button"
+                      onClick={(e) => toggleFavorite(e, tool)}
+                      aria-label={isFav ? 'Favorilerden çıkar' : 'Favorilere sabitle'}
+                      title={isFav ? 'Favorilerden çıkar' : 'Favorilere sabitle'}
+                      className={`cursor-pointer rounded-full p-1.5 transition-colors ${
+                        isFav
+                          ? 'text-amber-400 hover:bg-amber-400/15'
+                          : 'text-[var(--ink-muted)] opacity-55 hover:bg-[var(--bg-primary)]/50 hover:text-[var(--ink-primary)] hover:opacity-100'
+                      }`}
+                    >
+                      <Star className={`h-3.5 w-3.5 ${isFav ? 'fill-amber-400' : ''}`} />
+                    </button>
                   </div>
                 </div>
 
@@ -204,7 +260,7 @@ export default function ToolsHome({
                 <span>Aç</span>
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 sm:h-4 sm:w-4" />
               </div>
-            </motion.button>
+            </motion.div>
           );
         })}
       </div>

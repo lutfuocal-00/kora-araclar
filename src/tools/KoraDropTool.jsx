@@ -1587,7 +1587,30 @@ export default function KoraDropTool() {
           ) : (
             <div className="grid gap-2 sm:grid-cols-2">
               {combinedPeers.map((peer) => {
-                const isMobilePeer = /iPhone|Android|iPad/i.test(peer.device);
+                const dev = peer.device || '';
+                const isIos = /iPhone|iPad/i.test(dev);
+                const isAndroid = /Android/i.test(dev);
+                const isMac = /Mac/i.test(dev);
+                const isWin = /Windows/i.test(dev);
+                const isMobilePeer = isIos || isAndroid;
+                const badgeCls = isAndroid
+                  ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
+                  : isIos
+                  ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
+                  : isMac
+                  ? 'border-violet-400/35 bg-violet-500/15 text-violet-300'
+                  : isWin
+                  ? 'border-amber-400/35 bg-amber-500/15 text-amber-300'
+                  : 'border-white/15 bg-white/5 text-[var(--ink-muted)]';
+                const badgeLabel = isAndroid
+                  ? 'Android'
+                  : isIos
+                  ? 'iOS'
+                  : isMac
+                  ? 'Mac'
+                  : isWin
+                  ? 'Windows'
+                  : dev || 'Cihaz';
                 const isSel = selectedPeer?.peerId === peer.peerId;
                 return (
                   <button
@@ -1601,7 +1624,9 @@ export default function KoraDropTool() {
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-sky-300">
+                      <span
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${badgeCls}`}
+                      >
                         {isMobilePeer ? (
                           <Smartphone className="h-4 w-4" />
                         ) : (
@@ -1609,11 +1634,18 @@ export default function KoraDropTool() {
                         )}
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-[var(--ink-primary)]">
-                          {peer.name}
-                        </p>
-                        <p className="text-[10px] text-[var(--ink-muted)]">
-                          {peer.device} · {peer.via}
+                        <div className="flex items-center gap-1.5">
+                          <p className="truncate text-xs font-semibold text-[var(--ink-primary)]">
+                            {peer.name}
+                          </p>
+                          <span
+                            className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold leading-none ${badgeCls}`}
+                          >
+                            {badgeLabel}
+                          </span>
+                        </div>
+                        <p className="truncate text-[10px] text-[var(--ink-muted)]">
+                          {peer.via}
                         </p>
                       </div>
                     </div>
