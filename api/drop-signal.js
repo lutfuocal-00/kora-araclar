@@ -130,13 +130,14 @@ export default async function handler(req, res) {
     }
 
     if (action === 'leave') {
-      const netKey = `${NET_PREFIX}${ipHash}`;
-      const netList = await readBucket(redis, netKey, mem.nets);
-      await writeBucket(redis, netKey, mem.nets, netList.filter((p) => p.peerId !== peerId));
       if (roomCode) {
         const roomKey = `${ROOM_PREFIX}${roomCode}`;
         const rList = await readBucket(redis, roomKey, mem.rooms);
         await writeBucket(redis, roomKey, mem.rooms, rList.filter((p) => p.peerId !== peerId));
+      } else {
+        const netKey = `${NET_PREFIX}${ipHash}`;
+        const netList = await readBucket(redis, netKey, mem.nets);
+        await writeBucket(redis, netKey, mem.nets, netList.filter((p) => p.peerId !== peerId));
       }
       return res.status(200).json({ ok: true });
     }

@@ -115,6 +115,8 @@ export default function KoraDropTool() {
   const [copiedId, setCopiedId] = useState(null);
 
   const fileInputRef = useRef(null);
+  const progressRef = useRef(null);
+  const receivedRef = useRef(null);
   const pcMapRef = useRef(new Map());
   const dcRef = useRef(null);
   const sendQueueRef = useRef({ files: [], text: '', peer: null });
@@ -327,6 +329,9 @@ export default function KoraDropTool() {
           } else if (msg.type === 'all_done') {
             setTransferState(null);
             setStatusMsg('Aktarım tamamlandı! Dosyalarınızı aşağıdan indirebilirsiniz.');
+            setTimeout(() => {
+              receivedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 140);
           }
         } else {
           // Binary chunk
@@ -500,6 +505,13 @@ export default function KoraDropTool() {
     dcRef.current.send(JSON.stringify({ type: 'accept' }));
     setIncomingOffer(null);
     setStatusMsg('Aktarım kabul edildi, indiriliyor...');
+    setTimeout(() => {
+      if (progressRef.current) {
+        progressRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, 80);
   };
 
   const handleRejectIncoming = () => {
@@ -542,11 +554,16 @@ export default function KoraDropTool() {
       : '';
 
   const leaveRoom = () => {
-    const prevRoom = roomCode;
+    const prevRoom = roomCodeRef.current || roomCode;
+    // Update ref synchronously so any in-flight poll stops re-announcing to prevRoom immediately
+    roomCodeRef.current = '';
     setRoomCode('');
     setRoomInput('');
     setRoomPeers([]);
     setSelectedPeer(null);
+    for (const pid of Array.from(pcMapRef.current.keys())) {
+      closeActivePeer(pid);
+    }
     setStatusMsg('Odadan ayrıldınız.');
     if (typeof window !== 'undefined' && window.location.search.includes('oda=')) {
       history.replaceState(null, '', '/kora-drop');
@@ -677,6 +694,7 @@ export default function KoraDropTool() {
       )}
 
       {/* Progress Bar */}
+      <div ref={progressRef}>
       {transferState && (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-4">
           <div className="flex items-center justify-between text-xs">
@@ -697,6 +715,7 @@ export default function KoraDropTool() {
           </div>
         </div>
       )}
+      </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Left: Files / Text to Send */}
@@ -950,7 +969,7 @@ export default function KoraDropTool() {
 
       {/* Received Files & Texts */}
       {receivedItems.length > 0 && (
-        <div className="space-y-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+        <div ref={receivedRef} className="space-y-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-emerald-300">
               Alınan Dosya &amp; Metinler ({receivedItems.length})
