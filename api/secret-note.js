@@ -45,6 +45,20 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     try {
+      const ipHash = hashIp(getClientIp(req));
+      const ban = await resolveBanForRequest(req, res, ipHash);
+      if (ban) {
+        return res.status(403).json({
+          ok: false,
+          banned: true,
+          error: 'Güvenlik ihlali nedeniyle erişiminiz engellendi. (TCK m.243/244)',
+        });
+      }
+      const rl = await checkRateLimit(`note-read:${ipHash}`, 60, 300);
+      if (!rl.allowed) {
+        return res.status(429).json({ ok: false, error: 'Çok fazla istek, biraz bekleyin.' });
+      }
+
       const id = typeof req.query?.id === 'string' ? req.query.id.trim() : '';
       if (!id || !/^[A-Za-z0-9_-]{6,20}$/.test(id)) {
         return res.status(400).json({ ok: false, error: 'Geçersiz not kimliği.' });

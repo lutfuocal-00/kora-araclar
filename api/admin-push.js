@@ -1,7 +1,14 @@
 import {
+  analyzeSuspiciousInput,
+  appendAuditLog,
+  checkRateLimit,
   getAdminFcmTokens,
   getAdminPushSubs,
+  getClientIp,
+  hashIp,
   readJsonBody,
+  recordSecurityEvent,
+  resolveBanForRequest,
   saveAdminFcmTokens,
   saveAdminPushSubs,
   sendAdminPush,
@@ -11,11 +18,50 @@ import {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
+  const ipHash = hashIp(getClientIp(req));
+  const activeBan = await resolveBanForRequest(req, res, ipHash);
+  if (activeBan) {
+    return res.status(403).json({
+      ok: false,
+      banned: true,
+      error: 'Güvenlik ihlali nedeniyle erişiminiz engellendi. (5237 sayılı TCK m.243/244)',
+    });
+  }
+
   const auth = verifyAdminPassword(req);
   if (auth.notConfigured) {
     return res.status(503).json({ ok: false, error: 'ADMIN_PASSWORD tanımlı değil.' });
   }
   if (!auth.ok) {
+    const rl = await checkRateLimit(`admin-fail:${ipHash}`, 5, 900);
+    const attemptNum = 5 - rl.remaining;
+    const providedPass = typeof req.headers['x-admin-password'] === 'string' ? req.headers['x-admin-password'] : '';
+    const analysis = analyzeSuspiciousInput(providedPass, { maskPlain: true });
+    await Promise.all([
+      appendAuditLog({
+        type: 'failed_login',
+        detail: rl.allowed
+          ? `Hatalı push API şifresi (${attemptNum}/5) — ${analysis.category}`
+          : '5 hatalı deneme aşıldı — IP 15 dk kilitlendi',
+        ipHash,
+      }),
+      recordSecurityEvent({
+        type: analysis.suspicious ? 'injection' : rl.allowed ? 'auth_fail' : 'lockout',
+        ipHash,
+        country: req.headers['x-vercel-ip-country'] || '',
+        city: req.headers['x-vercel-ip-city'] || '',
+        device: String(req.headers['user-agent'] || '').slice(0, 36),
+        category: rl.allowed ? analysis.category : 'Kilit Aşımı (5/5)',
+        preview: analysis.preview,
+        target: '/api/admin-push',
+      }),
+    ]);
+    if (!rl.allowed) {
+      return res.status(429).json({
+        ok: false,
+        error: 'Çok fazla hatalı deneme. Güvenlik için 15 dakika kilitlendi.',
+      });
+    }
     return res.status(401).json({ ok: false, error: 'Yetkisiz erişim.' });
   }
 

@@ -156,7 +156,7 @@ export function getClientIp(req) {
 }
 
 export function hashIp(ip) {
-  const salt = process.env.ADMIN_PASSWORD || 'kora-araclar-ip-salt';
+  const salt = process.env.IP_HASH_SALT || process.env.ADMIN_PASSWORD || 'kora-araclar-ip-salt';
   return crypto.createHash('sha256').update(`${salt}:${ip}`).digest('hex').slice(0, 24);
 }
 
