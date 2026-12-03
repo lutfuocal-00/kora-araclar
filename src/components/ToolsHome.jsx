@@ -45,6 +45,7 @@ export default function ToolsHome({
   toolControls = {},
   onSelectTool,
   onOpenSuggestions,
+  onOpenPrivacy,
 }) {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('all'); // 'all' | 'security' | 'daily' | 'other'
@@ -249,6 +250,19 @@ export default function ToolsHome({
               Evet. Android&apos;de Chrome menüsünden &ldquo;Uygulamayı Yükle&rdquo;, iOS&apos;ta Safari Paylaş menüsünden &ldquo;Ana Ekrana Ekle&rdquo; diyerek mobil uygulama olarak kullanabilirsiniz.
             </p>
           </div>
+        </div>
+
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-5 text-xs text-[var(--ink-muted)]">
+          <span>© {new Date().getFullYear()} Kora Araçlar · Ücretsiz &amp; Reklamsız</span>
+          {onOpenPrivacy && (
+            <button
+              type="button"
+              onClick={onOpenPrivacy}
+              className="cursor-pointer underline decoration-[var(--border-subtle)] underline-offset-4 transition-colors hover:text-[var(--ink-primary)]"
+            >
+              Gizlilik, KVKK Aydınlatma &amp; Koşullar
+            </button>
+          )}
         </div>
       </div>
     </section>

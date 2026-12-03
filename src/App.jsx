@@ -13,6 +13,7 @@ import MutoscopeToolStage from './components/MutoscopeToolStage';
 import ToolsHome from './components/ToolsHome';
 import PwaBottomBar from './components/PwaBottomBar';
 import CommandPaletteModal from './components/CommandPaletteModal';
+import PrivacyModal from './components/PrivacyModal';
 
 const CyberChefTool = lazy(() => import('./tools/CyberChefTool'));
 const SecurityHashJwtTool = lazy(() => import('./tools/SecurityHashJwtTool'));
@@ -119,6 +120,7 @@ export default function App() {
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [recentToolIds, setRecentToolIds] = useState(loadRecentToolIds);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [siteConfig, setSiteConfig] = useState({
@@ -597,6 +599,7 @@ export default function App() {
                 toolControls={siteConfig.toolControls}
                 onSelectTool={openView}
                 onOpenSuggestions={() => setSuggestionsOpen(true)}
+                onOpenPrivacy={() => setPrivacyOpen(true)}
               />
             )}
           </main>
@@ -690,6 +693,7 @@ export default function App() {
             theme={themeConfig.isLight ? 'light' : 'dark'}
           />
         )}
+        <PrivacyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
       </div>
     </MotionConfig>
   );
