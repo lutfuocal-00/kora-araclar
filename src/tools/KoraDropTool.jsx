@@ -33,6 +33,28 @@ const isImageFile = (item) =>
 const isVideoFile = (item) =>
   item?.mime?.startsWith('video/') || /\.(mp4|mov|webm|m4v|mkv|ogv)$/i.test(item?.name || '');
 
+function inferMimeType(name, mime) {
+  if (mime && mime !== 'application/octet-stream') return mime;
+  const ext = (name || '').split('.').pop()?.toLowerCase() || '';
+  const map = {
+    mp4: 'video/mp4',
+    m4v: 'video/mp4',
+    mov: 'video/quicktime',
+    webm: 'video/webm',
+    mkv: 'video/x-matroska',
+    ogv: 'video/ogg',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    avif: 'image/avif',
+    svg: 'image/svg+xml',
+    bmp: 'image/bmp',
+  };
+  return map[ext] || mime || 'application/octet-stream';
+}
+
 const DEVICE_NAME_KEY = 'kora-drop-device-name-v1';
 const PEER_ID_KEY = 'kora-drop-peer-id-v1';
 const SOUND_PREF_KEY = 'kora-drop-sound-v1';
@@ -159,6 +181,7 @@ export default function KoraDropTool() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [previewItem, setPreviewItem] = useState(null);
+  const [videoError, setVideoError] = useState(false);
   const [showRoomPanel, setShowRoomPanel] = useState(Boolean(roomCode));
   const [zipBuilding, setZipBuilding] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => {
@@ -191,6 +214,9 @@ export default function KoraDropTool() {
   const dcRef = useRef(null);
   const transferStartedAtRef = useRef(0);
   const transferCancelRef = useRef(false);
+  const fastPollUntilRef = useRef(0);
+  const pendingAcceptPeerRef = useRef(null);
+  const triggerFastPollRef = useRef(null);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
   const sendQueueRef = useRef({ files: [], text: '', peer: null });
@@ -265,7 +291,7 @@ export default function KoraDropTool() {
             index: i,
             name: file.name,
             size: file.size,
-            mime: file.type || 'application/octet-stream',
+            mime: inferMimeType(file.name, file.type),
           })
         );
 
@@ -337,11 +363,21 @@ export default function KoraDropTool() {
             JSON.stringify({
               type: 'meta',
               peerName: displayNameRef.current,
-              files: files.map((f) => ({ name: f.name, size: f.size, mime: f.type })),
+              files: files.map((f) => ({
+                name: f.name,
+                size: f.size,
+                mime: inferMimeType(f.name, f.type),
+              })),
               text,
             })
           );
           setStatusMsg(`"${peerName}" cihazının onaylaması bekleniyor...`);
+        } else if (pendingAcceptPeerRef.current === peerId) {
+          pendingAcceptPeerRef.current = null;
+          transferStartedAtRef.current = performance.now();
+          transferCancelRef.current = false;
+          dc.send(JSON.stringify({ type: 'accept' }));
+          setStatusMsg('Aktarım kabul edildi, indiriliyor...');
         }
       };
 
@@ -370,6 +406,11 @@ export default function KoraDropTool() {
               return;
             }
             const totalBytes = (msg.files || []).reduce((acc, f) => acc + (f.size || 0), 0);
+            const alreadyNotified =
+              recvBufferRef.current?.peerId === peerId &&
+              Array.isArray(recvBufferRef.current?.metaFiles) &&
+              recvBufferRef.current.metaFiles.length > 0;
+
             recvBufferRef.current = {
               metaFiles: msg.files || [],
               currentIndex: -1,
@@ -379,13 +420,25 @@ export default function KoraDropTool() {
               peerId,
               peerName: msg.peerName || peerName,
             };
-            if (soundEnabledRef.current) playFeedback('offer');
-            setIncomingOffer({
-              peerId,
-              peerName: msg.peerName || peerName,
-              files: msg.files || [],
-              text: msg.text || '',
-            });
+
+            if (pendingAcceptPeerRef.current === peerId) {
+              pendingAcceptPeerRef.current = null;
+              transferStartedAtRef.current = performance.now();
+              transferCancelRef.current = false;
+              dc.send(JSON.stringify({ type: 'accept' }));
+              setStatusMsg('Aktarım kabul edildi, indiriliyor...');
+              return;
+            }
+
+            if (!alreadyNotified) {
+              if (soundEnabledRef.current) playFeedback('offer');
+              setIncomingOffer({
+                peerId,
+                peerName: msg.peerName || peerName,
+                files: msg.files || [],
+                text: msg.text || '',
+              });
+            }
           } else if (msg.type === 'accept') {
             sendQueuedOverChannel(dc, peerId, peerName);
           } else if (msg.type === 'reject') {
@@ -404,21 +457,22 @@ export default function KoraDropTool() {
             recvBufferRef.current.currentMeta = {
               name: msg.name,
               size: msg.size,
-              mime: msg.mime || 'application/octet-stream',
+              mime: inferMimeType(msg.name, msg.mime),
             };
             recvBufferRef.current.chunks = [];
           } else if (msg.type === 'file_end') {
             const meta = recvBufferRef.current.currentMeta;
             if (meta) {
-              const blob = new Blob(recvBufferRef.current.chunks, { type: meta.mime });
+              const resolvedMime = inferMimeType(meta.name, meta.mime);
+              const blob = new Blob(recvBufferRef.current.chunks, { type: resolvedMime });
               const url = URL.createObjectURL(blob);
               setReceivedItems((prev) => [
                 {
                   id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                   kind: 'file',
                   name: meta.name,
-                  size: meta.size,
-                  mime: meta.mime,
+                  size: blob.size || meta.size,
+                  mime: resolvedMime,
                   url,
                   from: recvBufferRef.current.peerName,
                 },
@@ -442,8 +496,9 @@ export default function KoraDropTool() {
         } else {
           // Binary chunk
           const buf = ev.data;
+          const chunkSize = buf?.byteLength ?? buf?.size ?? 0;
           recvBufferRef.current.chunks.push(buf);
-          recvBufferRef.current.receivedBytes += buf.byteLength;
+          recvBufferRef.current.receivedBytes += chunkSize;
           const total = recvBufferRef.current.totalBytes || 1;
           const recvBytes = recvBufferRef.current.receivedBytes;
           const elapsedSec = Math.max(0.25, (performance.now() - transferStartedAtRef.current) / 1000);
@@ -504,12 +559,27 @@ export default function KoraDropTool() {
     [closeActivePeer, identity.device, identity.peerId, postSignal, setupDataChannel]
   );
 
-  // Signaling polling loop
+  // Signaling polling loop (adaptive fast-poll burst during handshake)
   useEffect(() => {
     let active = true;
+    let timerId = null;
+    let inFlight = false;
+
+    const scheduleNext = () => {
+      if (!active) return;
+      clearTimeout(timerId);
+      const isBurst = Date.now() < fastPollUntilRef.current;
+      timerId = setTimeout(tick, isBurst ? 300 : 1200);
+    };
 
     const tick = async () => {
-      if (!active || document.visibilityState === 'hidden') return;
+      if (!active) return;
+      if (document.visibilityState === 'hidden') {
+        scheduleNext();
+        return;
+      }
+      if (inFlight) return;
+      inFlight = true;
       try {
         const data = await postSignal({
           action: 'poll',
@@ -534,11 +604,34 @@ export default function KoraDropTool() {
         setRoomLocked(Boolean(data.roomLocked));
         setIsRoomHost(Boolean(data.isRoomHost));
 
-        if (Array.isArray(data.signals)) {
+        if (Array.isArray(data.signals) && data.signals.length > 0) {
+          fastPollUntilRef.current = Date.now() + 5000;
           for (const sig of data.signals) {
             if (sig.signalType === 'offer') {
+              const sdp = sig.payload?.sdp || sig.payload;
+              const offerMeta = sig.payload?.meta;
+              if (offerMeta && Array.isArray(offerMeta.files) && offerMeta.files.length > 0) {
+                const totalBytes = offerMeta.files.reduce((acc, f) => acc + (f.size || 0), 0);
+                recvBufferRef.current = {
+                  metaFiles: offerMeta.files,
+                  currentIndex: -1,
+                  chunks: [],
+                  receivedBytes: 0,
+                  totalBytes,
+                  peerId: sig.fromPeerId,
+                  peerName: offerMeta.peerName || sig.fromName,
+                };
+                if (soundEnabledRef.current) playFeedback('offer');
+                setIncomingOffer({
+                  peerId: sig.fromPeerId,
+                  peerName: offerMeta.peerName || sig.fromName,
+                  files: offerMeta.files,
+                  text: offerMeta.text || '',
+                });
+              }
+
               const pc = createPeerConnection(sig.fromPeerId, sig.fromName, false);
-              await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+              await pc.setRemoteDescription(new RTCSessionDescription(sdp));
               const answer = await pc.createAnswer();
               await pc.setLocalDescription(answer);
               await postSignal({
@@ -565,11 +658,19 @@ export default function KoraDropTool() {
         }
       } catch {
         // ignore transient network errors
+      } finally {
+        inFlight = false;
+        scheduleNext();
       }
     };
 
+    triggerFastPollRef.current = () => {
+      fastPollUntilRef.current = Date.now() + 5000;
+      clearTimeout(timerId);
+      tick();
+    };
+
     tick();
-    const id = setInterval(tick, 1800);
 
     const onPageHide = () => {
       try {
@@ -587,7 +688,8 @@ export default function KoraDropTool() {
 
     return () => {
       active = false;
-      clearInterval(id);
+      clearTimeout(timerId);
+      triggerFastPollRef.current = null;
       window.removeEventListener('pagehide', onPageHide);
       postSignal({
         action: 'leave',
@@ -709,20 +811,39 @@ export default function KoraDropTool() {
         fromDevice: identity.device,
         toPeerId: peer.peerId,
         signalType: 'offer',
-        payload: offer,
+        payload: {
+          sdp: offer,
+          meta: {
+            peerName: displayNameRef.current,
+            files: queuedFiles.map((f) => ({
+              name: f.name,
+              size: f.size,
+              mime: inferMimeType(f.name, f.type),
+            })),
+            text: quickText.trim(),
+          },
+        },
       });
+      triggerFastPollRef.current?.();
     } catch {
       setErrorMsg('P2P bağlantısı başlatılamadı.');
     }
   };
 
   const handleAcceptIncoming = () => {
-    if (!incomingOffer || !dcRef.current) return;
-    transferStartedAtRef.current = performance.now();
-    transferCancelRef.current = false;
-    dcRef.current.send(JSON.stringify({ type: 'accept' }));
+    if (!incomingOffer) return;
+    const targetPeerId = incomingOffer.peerId;
     setIncomingOffer(null);
-    setStatusMsg('Aktarım kabul edildi, indiriliyor...');
+    if (dcRef.current && dcRef.current.readyState === 'open') {
+      pendingAcceptPeerRef.current = null;
+      transferStartedAtRef.current = performance.now();
+      transferCancelRef.current = false;
+      dcRef.current.send(JSON.stringify({ type: 'accept' }));
+      setStatusMsg('Aktarım kabul edildi, indiriliyor...');
+    } else {
+      pendingAcceptPeerRef.current = targetPeerId;
+      setStatusMsg('Bağlantı kuruluyor, indirme başlayacak...');
+    }
     setTimeout(() => {
       if (progressRef.current) {
         progressRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -733,6 +854,7 @@ export default function KoraDropTool() {
   };
 
   const handleRejectIncoming = () => {
+    pendingAcceptPeerRef.current = null;
     if (incomingOffer && dcRef.current && dcRef.current.readyState === 'open') {
       dcRef.current.send(JSON.stringify({ type: 'reject' }));
     }
@@ -1405,7 +1527,10 @@ export default function KoraDropTool() {
                       {isImageFile(item) && (
                         <button
                           type="button"
-                          onClick={() => setPreviewItem(item)}
+                          onClick={() => {
+                            setVideoError(false);
+                            setPreviewItem(item);
+                          }}
                           title="Büyüt"
                           className="shrink-0 cursor-pointer overflow-hidden rounded-lg border border-white/15 transition-transform hover:scale-105"
                         >
@@ -1419,7 +1544,10 @@ export default function KoraDropTool() {
                       {isVideoFile(item) && (
                         <button
                           type="button"
-                          onClick={() => setPreviewItem(item)}
+                          onClick={() => {
+                            setVideoError(false);
+                            setPreviewItem(item);
+                          }}
                           title="Büyüt ve Oynat"
                           className="relative shrink-0 cursor-pointer overflow-hidden rounded-lg border border-white/15 bg-black transition-transform hover:scale-105"
                         >
@@ -1551,17 +1679,31 @@ export default function KoraDropTool() {
                   alt={previewItem.name}
                   className="max-h-[75dvh] w-auto rounded-2xl object-contain"
                 />
+              ) : videoError ? (
+                <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-black/50 p-6 text-center text-xs text-white/80">
+                  <p>Bu video biçimi tarayıcıda ön izlenemiyor. İndirip cihazınızda açabilirsiniz.</p>
+                  <a
+                    href={previewItem.url}
+                    download={previewItem.name}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-400"
+                  >
+                    <Download className="h-4 w-4" />
+                    Videoyu İndir
+                  </a>
+                </div>
               ) : (
                 <video
                   key={previewItem.id}
-                  src={previewItem.url}
                   controls
                   autoPlay
                   muted
                   playsInline
                   preload="auto"
+                  onError={() => setVideoError(true)}
                   className="max-h-[75dvh] w-full rounded-2xl bg-black"
-                />
+                >
+                  <source src={previewItem.url} type={previewItem.mime || 'video/mp4'} />
+                </video>
               )}
             </div>
           </div>,
