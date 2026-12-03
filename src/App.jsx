@@ -131,6 +131,7 @@ export default function App() {
     specialTheme: { enabled: false, label: '', accentColor: '#F59E0B' },
     snowEnabled: false,
     snowmanEnabled: false,
+    toolOrder: [],
     toolControls: {},
   });
   const [activeView, setActiveView] = useState(resolveViewFromLocation); // 'drum' | 'all' | 'admin' | toolId
@@ -332,13 +333,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
-  const visibleTools = useMemo(
-    () =>
-      TOOLS_LIST.filter(
-        (t) => siteConfig.toolControls?.[t.id]?.visibility !== 'hidden'
-      ),
-    [siteConfig.toolControls]
-  );
+  const visibleTools = useMemo(() => {
+    const order = Array.isArray(siteConfig.toolOrder) ? siteConfig.toolOrder : [];
+    const ordered =
+      order.length > 0
+        ? [...TOOLS_LIST].sort((a, b) => {
+            const ia = order.indexOf(a.id);
+            const ib = order.indexOf(b.id);
+            return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+          })
+        : TOOLS_LIST;
+    return ordered.filter((t) => siteConfig.toolControls?.[t.id]?.visibility !== 'hidden');
+  }, [siteConfig.toolControls, siteConfig.toolOrder]);
 
   const drumTools = useMemo(() => {
     if (!Array.isArray(customDrumIds) || customDrumIds.length === 0) {

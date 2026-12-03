@@ -4,8 +4,10 @@ import {
   Copy,
   Download,
   File as FileIcon,
+  Image as ImageIcon,
   Laptop,
   Send,
+  Share2,
   ShieldCheck,
   Smartphone,
   Upload,
@@ -13,20 +15,42 @@ import {
   X,
 } from 'lucide-react';
 
-const ADJECTIVES = ['Mavi', 'Kuzey', 'Gümüş', 'Altın', 'Hızlı', 'Parlak', 'Sessiz', 'Kristal'];
-const NOUNS = ['Tilki', 'Kartal', 'Yıldız', 'Kutup', 'Martı', 'Puma', 'Şahin', 'Deniz'];
+const DEVICE_NAME_KEY = 'kora-drop-device-name-v1';
 
-function generateDeviceIdentity() {
+function detectDeviceIdentity() {
   const peerId = `kd_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
-  const adj = ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)];
-  const noun = NOUNS[Math.floor(Math.random() * NOUNS.length)];
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  let device = 'Masaüstü';
-  if (/iPhone|iPad|iPod/i.test(ua)) device = 'iPhone / iPad';
-  else if (/Android/i.test(ua)) device = 'Android';
-  else if (/Windows/i.test(ua)) device = 'Windows PC';
-  else if (/Mac/i.test(ua)) device = 'Mac';
-  return { peerId, name: `${adj} ${noun}`, device };
+
+  let browser = 'Tarayıcı';
+  if (/Edg/i.test(ua)) browser = 'Edge';
+  else if (/CriOS|Chrome/i.test(ua)) browser = 'Chrome';
+  else if (/Safari/i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari';
+  else if (/Firefox/i.test(ua)) browser = 'Firefox';
+
+  let osLabel = 'Bilgisayar';
+  if (/iPhone/i.test(ua)) osLabel = 'iPhone';
+  else if (/iPad/i.test(ua)) osLabel = 'iPad';
+  else if (/Android/i.test(ua)) {
+    const modelMatch = ua.match(/Android[^;]*;\s*([^;)]+)/i);
+    const rawModel = modelMatch?.[1]?.trim();
+    osLabel = rawModel && rawModel !== 'K' && !/^wv$/i.test(rawModel) ? rawModel : 'Android Telefon';
+  } else if (/Windows/i.test(ua)) osLabel = 'Windows PC';
+  else if (/Macintosh|Mac OS/i.test(ua)) osLabel = 'Mac';
+
+  let savedName = '';
+  try {
+    savedName = localStorage.getItem(DEVICE_NAME_KEY) || '';
+  } catch {
+    // ignore
+  }
+
+  return {
+    peerId,
+    name: savedName.trim() || `${osLabel} (${browser})`,
+    device: osLabel,
+    hasSavedName: Boolean(savedName.trim()),
+    browser,
+  };
 }
 
 function formatBytes(bytes) {
@@ -51,8 +75,26 @@ const ICE_CONFIG = {
 const CHUNK_SIZE = 64 * 1024;
 
 export default function KoraDropTool() {
-  const [identity] = useState(generateDeviceIdentity);
+  const [identity, setIdentity] = useState(detectDeviceIdentity);
   const [displayName, setDisplayName] = useState(identity.name);
+  const galleryInputRef = useRef(null);
+
+  useEffect(() => {
+    if (identity.hasSavedName) return;
+    const uad = navigator?.userAgentData;
+    if (!uad?.getHighEntropyValues) return;
+    uad
+      .getHighEntropyValues(['model', 'platform'])
+      .then((info) => {
+        const model = typeof info?.model === 'string' ? info.model.trim() : '';
+        if (model) {
+          const next = `${model} (${identity.browser})`;
+          setDisplayName(next);
+          setIdentity((prev) => ({ ...prev, device: model }));
+        }
+      })
+      .catch(() => {});
+  }, [identity.browser, identity.hasSavedName]);
   const [roomCode, setRoomCode] = useState('');
   const [roomInput, setRoomInput] = useState('');
   const [nearbyPeers, setNearbyPeers] = useState([]);
@@ -495,9 +537,18 @@ export default function KoraDropTool() {
           <input
             type="text"
             value={displayName}
-            maxLength={24}
-            onChange={(e) => setDisplayName(e.target.value)}
-            className="w-28 bg-transparent font-semibold text-[var(--ink-primary)] focus:outline-none"
+            maxLength={30}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDisplayName(v);
+              try {
+                if (v.trim()) localStorage.setItem(DEVICE_NAME_KEY, v.trim());
+                else localStorage.removeItem(DEVICE_NAME_KEY);
+              } catch {
+                // ignore
+              }
+            }}
+            className="w-36 bg-transparent font-semibold text-[var(--ink-primary)] focus:outline-none"
           />
           <span className="font-mono-tech text-[10px] text-emerald-300">{identity.device}</span>
         </div>
@@ -588,6 +639,37 @@ export default function KoraDropTool() {
               e.target.value = '';
             }}
           />
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*,video/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              const list = Array.from(e.target.files || []);
+              if (list.length) setQueuedFiles((prev) => [...prev, ...list]);
+              e.target.value = '';
+            }}
+          />
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => galleryInputRef.current?.click()}
+              className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25"
+            >
+              <ImageIcon className="h-4 w-4" />
+              <span>Galeri (Foto / Video)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3 py-2.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]/40"
+            >
+              <Upload className="h-4 w-4" />
+              <span>Dosya Seç</span>
+            </button>
+          </div>
 
           <div
             onClick={() => fileInputRef.current?.click()}
@@ -597,11 +679,11 @@ export default function KoraDropTool() {
               const list = Array.from(e.dataTransfer.files || []);
               if (list.length) setQueuedFiles((prev) => [...prev, ...list]);
             }}
-            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-4 py-7 text-center transition-colors hover:border-[var(--ink-primary)]/45"
+            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-4 py-5 text-center transition-colors hover:border-[var(--ink-primary)]/45"
           >
-            <Upload className="h-6 w-6 text-[var(--ink-muted)]" />
-            <p className="mt-2 text-xs font-medium text-[var(--ink-primary)]">
-              Fotoğraf, 4K Video veya Dosya Seçin / Sürükleyin
+            <Upload className="h-5 w-5 text-[var(--ink-muted)]" />
+            <p className="mt-1.5 text-xs font-medium text-[var(--ink-primary)]">
+              Veya buraya sürükleyip bırakın
             </p>
             <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
               Sıkıştırma uygulanmaz · Orijinal dosya olarak gider
@@ -753,20 +835,51 @@ export default function KoraDropTool() {
             >
               {item.kind === 'file' ? (
                 <>
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-[var(--ink-primary)]">{item.name}</p>
-                    <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
-                      {formatBytes(item.size)} · Gönderen: {item.from}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    {item.mime?.startsWith('image/') && (
+                      <img
+                        src={item.url}
+                        alt={item.name}
+                        className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[var(--ink-primary)]">{item.name}</p>
+                      <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                        {formatBytes(item.size)} · Gönderen: {item.from}
+                      </p>
+                    </div>
                   </div>
-                  <a
-                    href={item.url}
-                    download={item.name}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    İndir
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {typeof navigator !== 'undefined' && navigator.share && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const blob = await fetch(item.url).then((r) => r.blob());
+                            const file = new File([blob], item.name, { type: item.mime });
+                            if (navigator.canShare?.({ files: [file] })) {
+                              await navigator.share({ files: [file], title: item.name });
+                            }
+                          } catch {
+                            // user cancelled
+                          }
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        Galeriye Kaydet
+                      </button>
+                    )}
+                    <a
+                      href={item.url}
+                      download={item.name}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      İndir
+                    </a>
+                  </div>
                 </>
               ) : (
                 <>

@@ -204,6 +204,7 @@ export default async function handler(req, res) {
           specialTheme: body.specialTheme,
           snowEnabled: body.snowEnabled,
           snowmanEnabled: body.snowmanEnabled,
+          toolOrder: body.toolOrder,
           toolControls: body.toolControls,
           adminNotifications: body.adminNotifications,
         });

@@ -53,6 +53,7 @@ const DEFAULT_SITE_CONFIG = {
   },
   snowEnabled: false,
   snowmanEnabled: false,
+  toolOrder: [],
   toolControls: {},
   adminNotifications: {
     onNewVote: true,
@@ -269,6 +270,7 @@ export async function getSiteConfig() {
         specialTheme: { ...DEFAULT_SITE_CONFIG.specialTheme, ...(raw.specialTheme || {}) },
         snowEnabled: Boolean(raw.snowEnabled),
         snowmanEnabled: Boolean(raw.snowmanEnabled),
+        toolOrder: Array.isArray(raw.toolOrder) ? raw.toolOrder.filter((id) => VALID_TOOL_IDS.has(id)) : [],
         toolControls: raw.toolControls && typeof raw.toolControls === 'object' ? raw.toolControls : {},
         adminNotifications: {
           ...DEFAULT_SITE_CONFIG.adminNotifications,
@@ -281,6 +283,7 @@ export async function getSiteConfig() {
       specialTheme: { ...DEFAULT_SITE_CONFIG.specialTheme },
       snowEnabled: false,
       snowmanEnabled: false,
+      toolOrder: [],
       toolControls: {},
       adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
     };
@@ -330,6 +333,11 @@ export async function saveSiteConfig(config) {
       config?.snowmanEnabled !== undefined
         ? Boolean(config.snowmanEnabled)
         : Boolean(prev.snowmanEnabled),
+    toolOrder: Array.isArray(config?.toolOrder)
+      ? config.toolOrder.filter((id) => VALID_TOOL_IDS.has(id))
+      : Array.isArray(prev.toolOrder)
+        ? prev.toolOrder
+        : [],
     toolControls:
       config?.toolControls && typeof config.toolControls === 'object'
         ? config.toolControls

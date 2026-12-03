@@ -141,6 +141,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
   });
   const [snowEnabled, setSnowEnabled] = useState(false);
   const [snowmanEnabled, setSnowmanEnabled] = useState(false);
+  const [toolOrder, setToolOrder] = useState(() => TOOLS_LIST.map((t) => t.id));
   const [toolControls, setToolControls] = useState({});
   const [adminNotifications, setAdminNotifications] = useState({
     onNewVote: true,
@@ -246,6 +247,16 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         });
         setSnowEnabled(Boolean(data.config.snowEnabled));
         setSnowmanEnabled(Boolean(data.config.snowmanEnabled));
+        if (Array.isArray(data.config.toolOrder) && data.config.toolOrder.length > 0) {
+          const baseIds = TOOLS_LIST.map((t) => t.id);
+          const merged = [
+            ...data.config.toolOrder.filter((id) => baseIds.includes(id)),
+            ...baseIds.filter((id) => !data.config.toolOrder.includes(id)),
+          ];
+          setToolOrder(merged);
+        } else {
+          setToolOrder(TOOLS_LIST.map((t) => t.id));
+        }
         setToolControls(data.config.toolControls || {});
         if (data.config.adminNotifications) {
           setAdminNotifications((prev) => ({ ...prev, ...data.config.adminNotifications }));
@@ -1721,6 +1732,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                           specialTheme,
                           snowEnabled,
                           snowmanEnabled,
+                          toolOrder,
                           toolControls,
                           adminNotifications,
                         },
@@ -1929,48 +1941,91 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                 </div>
               </div>
 
-              {/* Tool Visibility & Badges */}
+              {/* Tool Visibility, Order & Badges */}
               <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
-                <h2 className="text-sm font-semibold">Araç Görünürlüğü, Bakım Modu & Rozetler</h2>
+                <h2 className="text-sm font-semibold">3D Kart Sıralaması, Görünürlük &amp; Rozetler</h2>
                 <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-                  Her aracı tek tıkla Aktif, Bakımda veya Gizli yapabilir; üzerine YENİ / BETA etiketi ekleyebilirsin.
+                  Oklarla 3D vitrin sırasını değiştir, tek tıkla YENİ / BETA etiketi ekle veya bakım moduna al.
                 </p>
 
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                  {TOOLS_LIST.map((tool) => {
-                    const ctrl = toolControls[tool.id] || { visibility: 'active', badge: '' };
-                    return (
-                      <div
-                        key={tool.id}
-                        className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-4"
-                      >
-                        <div>
-                          <p className="text-xs font-semibold">{tool.name}</p>
-                          <p className="text-[11px] text-[var(--ink-muted)]">{tool.category}</p>
+                  {toolOrder
+                    .map((id) => TOOLS_LIST.find((t) => t.id === id))
+                    .filter(Boolean)
+                    .map((tool, idx, arr) => {
+                      const ctrl = toolControls[tool.id] || { visibility: 'active', badge: '' };
+                      const moveOrder = (dir) => {
+                        const target = idx + dir;
+                        if (target < 0 || target >= arr.length) return;
+                        setToolOrder((prev) => {
+                          const next = [...prev];
+                          const a = next.indexOf(tool.id);
+                          const b = next.indexOf(arr[target].id);
+                          if (a !== -1 && b !== -1) {
+                            [next[a], next[b]] = [next[b], next[a]];
+                          }
+                          return next;
+                        });
+                      };
+                      return (
+                        <div
+                          key={tool.id}
+                          className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-4"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-xs font-semibold">
+                                <span className="font-mono-tech mr-1.5 text-[10px] text-[var(--ink-muted)]">
+                                  #{idx + 1}
+                                </span>
+                                {tool.name}
+                              </p>
+                              <p className="text-[11px] text-[var(--ink-muted)]">{tool.category}</p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveOrder(-1)}
+                                title="Yukarı taşı"
+                                className="cursor-pointer rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-30"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === arr.length - 1}
+                                onClick={() => moveOrder(1)}
+                                title="Aşağı taşı"
+                                className="cursor-pointer rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-30"
+                              >
+                                ↓
+                              </button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={ctrl.visibility || 'active'}
+                              onChange={(e) => updateToolControl(tool.id, 'visibility', e.target.value)}
+                              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-xs focus:outline-none"
+                            >
+                              <option value="active">Aktif</option>
+                              <option value="maintenance">Bakımda</option>
+                              <option value="hidden">Gizli</option>
+                            </select>
+                            <select
+                              value={ctrl.badge || ''}
+                              onChange={(e) => updateToolControl(tool.id, 'badge', e.target.value)}
+                              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-xs focus:outline-none"
+                            >
+                              <option value="">Rozet Yok</option>
+                              <option value="YENİ">YENİ</option>
+                              <option value="BETA">BETA</option>
+                            </select>
+                          </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <select
-                            value={ctrl.visibility || 'active'}
-                            onChange={(e) => updateToolControl(tool.id, 'visibility', e.target.value)}
-                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-xs focus:outline-none"
-                          >
-                            <option value="active">Aktif</option>
-                            <option value="maintenance">Bakımda</option>
-                            <option value="hidden">Gizli</option>
-                          </select>
-                          <select
-                            value={ctrl.badge || ''}
-                            onChange={(e) => updateToolControl(tool.id, 'badge', e.target.value)}
-                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-xs focus:outline-none"
-                          >
-                            <option value="">Rozet Yok</option>
-                            <option value="YENİ">YENİ</option>
-                            <option value="BETA">BETA</option>
-                          </select>
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
                 </div>
 
                 <div className="mt-5 flex justify-end">
@@ -1985,6 +2040,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                           specialTheme,
                           snowEnabled,
                           snowmanEnabled,
+                          toolOrder,
                           toolControls,
                           adminNotifications,
                         },
