@@ -12,7 +12,7 @@ const MORSE_MAP = {
 };
 const MORSE_REV = Object.fromEntries(Object.entries(MORSE_MAP).map(([k, v]) => [v, k]));
 
-export const CYBER_CATEGORIES = ['Tümü', 'Kodlama', 'Şifreleme', 'Hash', 'Analiz', 'Biçim'];
+export const CYBER_CATEGORIES = ['Tümü', 'Kodlama', 'Şifreleme', 'Hash', 'Sıkıştırma', 'Analiz', 'Biçim'];
 
 export const CYBER_OPERATIONS = [
   // Kodlama (18)
@@ -40,25 +40,50 @@ export const CYBER_OPERATIONS = [
   { id: 'to_unicode', name: 'Unicode Escape (\\u)', category: 'Kodlama' },
   { id: 'from_unicode', name: 'Unicode Unescape', category: 'Kodlama' },
 
-  // Şifreleme (10)
+  // Şifreleme (23)
+  { id: 'aes_gcm_enc', name: 'AES-GCM Şifrele (Base64)', category: 'Şifreleme', param: 'key', defaultParam: 'kora-gizli' },
+  { id: 'aes_gcm_dec', name: 'AES-GCM Çöz (Base64)', category: 'Şifreleme', param: 'key', defaultParam: 'kora-gizli' },
+  { id: 'aes_cbc_enc', name: 'AES-CBC Şifrele (Base64)', category: 'Şifreleme', param: 'key', defaultParam: 'kora-gizli' },
+  { id: 'aes_cbc_dec', name: 'AES-CBC Çöz (Base64)', category: 'Şifreleme', param: 'key', defaultParam: 'kora-gizli' },
+  { id: 'rc4_enc', name: 'RC4 (ARC4) Şifrele → Hex', category: 'Şifreleme', param: 'key', defaultParam: 'kora' },
+  { id: 'rc4_dec', name: 'RC4 (ARC4) Çöz ← Hex', category: 'Şifreleme', param: 'key', defaultParam: 'kora' },
   { id: 'rot13', name: 'ROT13', category: 'Şifreleme' },
   { id: 'rot47', name: 'ROT47 (ASCII)', category: 'Şifreleme' },
   { id: 'caesar', name: 'Sezar (Caesar) Kaydır', category: 'Şifreleme', param: 'shift', defaultParam: '3' },
+  { id: 'caesar_brute', name: 'Sezar Brute-Force (ROT1-25)', category: 'Şifreleme' },
   { id: 'atbash', name: 'Atbash Şifresi', category: 'Şifreleme' },
+  { id: 'affine_enc', name: 'Affine Kodla (a,b)', category: 'Şifreleme', param: 'key', defaultParam: '5,8' },
+  { id: 'affine_dec', name: 'Affine Çöz (a,b)', category: 'Şifreleme', param: 'key', defaultParam: '5,8' },
+  { id: 'rail_fence_enc', name: 'Rail Fence (Çit) Kodla', category: 'Şifreleme', param: 'shift', defaultParam: '3' },
+  { id: 'rail_fence_dec', name: 'Rail Fence (Çit) Çöz', category: 'Şifreleme', param: 'shift', defaultParam: '3' },
   { id: 'vigenere_enc', name: 'Vigenère Kodla', category: 'Şifreleme', param: 'key', defaultParam: 'KORA' },
   { id: 'vigenere_dec', name: 'Vigenère Çöz', category: 'Şifreleme', param: 'key', defaultParam: 'KORA' },
   { id: 'xor', name: 'XOR (Anahtarlı)', category: 'Şifreleme', param: 'key', defaultParam: 'kora' },
+  { id: 'xor_brute', name: 'XOR Brute-Force (0-255)', category: 'Şifreleme' },
   { id: 'to_morse', name: 'Morse Kodu Kodla', category: 'Şifreleme' },
   { id: 'from_morse', name: 'Morse Kodu Çöz', category: 'Şifreleme' },
-  { id: 'to_bacon', name: 'Baconian Şifresi', category: 'Şifreleme' },
+  { id: 'to_bacon', name: 'Baconian Kodla', category: 'Şifreleme' },
+  { id: 'from_bacon', name: 'Baconian Çöz', category: 'Şifreleme' },
+  { id: 'to_a1z26', name: 'A1Z26 Kodla (1-26)', category: 'Şifreleme' },
+  { id: 'from_a1z26', name: 'A1Z26 Çöz', category: 'Şifreleme' },
+  { id: 'to_nato', name: 'NATO Fonetik Kodla', category: 'Şifreleme' },
+  { id: 'from_nato', name: 'NATO Fonetik Çöz', category: 'Şifreleme' },
 
-  // Hash (6)
+  // Hash (8)
+  { id: 'md5', name: 'MD5 Özet', category: 'Hash' },
   { id: 'sha256', name: 'SHA-256 Özet', category: 'Hash' },
   { id: 'sha384', name: 'SHA-384 Özet', category: 'Hash' },
   { id: 'sha512', name: 'SHA-512 Özet', category: 'Hash' },
   { id: 'sha1', name: 'SHA-1 Özet', category: 'Hash' },
   { id: 'crc32', name: 'CRC32 Sağlama', category: 'Hash' },
   { id: 'hmac_sha256', name: 'HMAC-SHA256 (Anahtar)', category: 'Hash', param: 'key', defaultParam: 'gizli-anahtar' },
+  { id: 'hmac_sha512', name: 'HMAC-SHA512 (Anahtar)', category: 'Hash', param: 'key', defaultParam: 'gizli-anahtar' },
+
+  // Sıkıştırma (4)
+  { id: 'gzip_b64', name: 'Gzip Sıkıştır → Base64', category: 'Sıkıştırma' },
+  { id: 'gunzip_b64', name: 'Gzip Aç ← Base64', category: 'Sıkıştırma' },
+  { id: 'deflate_b64', name: 'Deflate Sıkıştır → Base64', category: 'Sıkıştırma' },
+  { id: 'inflate_b64', name: 'Deflate Aç ← Base64', category: 'Sıkıştırma' },
 
   // Analiz (9)
   { id: 'extract_urls', name: 'URL & IPv4 Ayıkla', category: 'Analiz' },
@@ -425,7 +450,360 @@ export async function runCyberOperation(input, op) {
       return input.split('\n').map((l, i) => `${i + 1}: ${l}`).join('\n');
     case 'byte_stats':
       return `Karakter: ${input.length} | Bayt (UTF-8): ${enc.encode(input).length} | Satır: ${input.split('\n').length}`;
+    case 'md5':
+      return md5Hex(input);
+    case 'hmac_sha512': {
+      const keyData = enc.encode(op.paramVal || 'gizli-anahtar');
+      const cryptoKey = await crypto.subtle.importKey(
+        'raw',
+        keyData,
+        { name: 'HMAC', hash: 'SHA-512' },
+        false,
+        ['sign']
+      );
+      const sig = await crypto.subtle.sign('HMAC', cryptoKey, enc.encode(input));
+      return Array.from(new Uint8Array(sig))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+    case 'aes_gcm_enc':
+      return aesEncryptB64(input, op.paramVal || 'kora-gizli', 'AES-GCM');
+    case 'aes_gcm_dec':
+      return aesDecryptB64(input, op.paramVal || 'kora-gizli', 'AES-GCM');
+    case 'aes_cbc_enc':
+      return aesEncryptB64(input, op.paramVal || 'kora-gizli', 'AES-CBC');
+    case 'aes_cbc_dec':
+      return aesDecryptB64(input, op.paramVal || 'kora-gizli', 'AES-CBC');
+    case 'rc4_enc': {
+      const data = enc.encode(input);
+      const out = rc4Bytes(data, enc.encode(op.paramVal || 'kora'));
+      return Array.from(out).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    case 'rc4_dec': {
+      const hex = input.replace(/[^0-9a-fA-F]/g, '');
+      if (hex.length % 2 !== 0) throw new Error('Geçersiz RC4 Hex uzunluğu');
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      const out = rc4Bytes(bytes, enc.encode(op.paramVal || 'kora'));
+      return dec.decode(out);
+    }
+    case 'caesar_brute': {
+      const lines = [];
+      for (let s = 1; s <= 25; s++) {
+        lines.push(`ROT+${String(s).padStart(2, '0')}: ${caesarShift(input, s)}`);
+      }
+      return lines.join('\n');
+    }
+    case 'affine_enc':
+      return affineTransform(input, op.paramVal || '5,8', false);
+    case 'affine_dec':
+      return affineTransform(input, op.paramVal || '5,8', true);
+    case 'rail_fence_enc':
+      return railFenceEncrypt(input, parseInt(op.paramVal || '3', 10));
+    case 'rail_fence_dec':
+      return railFenceDecrypt(input, parseInt(op.paramVal || '3', 10));
+    case 'xor_brute': {
+      const bytes = enc.encode(input);
+      const candidates = [];
+      for (let k = 1; k < 256; k++) {
+        let score = 0;
+        let text = '';
+        for (let i = 0; i < bytes.length; i++) {
+          const ch = bytes[i] ^ k;
+          if ((ch >= 32 && ch <= 126) || ch === 10 || ch === 13) {
+            if ((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 32) score += 2;
+            else score += 1;
+            text += String.fromCharCode(ch);
+          } else {
+            score -= 5;
+            text += '.';
+          }
+        }
+        candidates.push({ k, score, text });
+      }
+      candidates.sort((a, b) => b.score - a.score);
+      return candidates
+        .slice(0, 10)
+        .map((c) => `Key 0x${c.k.toString(16).padStart(2, '0')} (${c.k}): ${c.text}`)
+        .join('\n');
+    }
+    case 'from_bacon': {
+      const clean = input.toUpperCase().replace(/[^AB]/g, '');
+      let out = '';
+      for (let i = 0; i + 5 <= clean.length; i += 5) {
+        const chunk = clean.slice(i, i + 5);
+        const val = parseInt(chunk.replace(/A/g, '0').replace(/B/g, '1'), 2);
+        if (val >= 0 && val < 26) out += String.fromCharCode(65 + val);
+      }
+      return out || 'Geçerli Baconian dizisi bulunamadı.';
+    }
+    case 'to_a1z26':
+      return input
+        .toUpperCase()
+        .split('')
+        .map((ch) => {
+          const code = ch.charCodeAt(0);
+          return code >= 65 && code <= 90 ? String(code - 64) : ch === ' ' ? '/' : '';
+        })
+        .filter(Boolean)
+        .join('-');
+    case 'from_a1z26':
+      return input
+        .split(/[\s,-]+/)
+        .map((tok) => {
+          if (tok === '/') return ' ';
+          const n = parseInt(tok, 10);
+          return n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : '';
+        })
+        .join('');
+    case 'to_nato':
+      return input
+        .toUpperCase()
+        .split('')
+        .map((ch) => NATO_MAP[ch] || (ch === ' ' ? '/' : ch))
+        .join(' ');
+    case 'from_nato':
+      return input
+        .trim()
+        .split(/\s+/)
+        .map((tok) => (tok === '/' ? ' ' : NATO_REV[tok.toUpperCase()] ?? tok))
+        .join('');
+    case 'gzip_b64':
+      return compressToB64(input, 'gzip');
+    case 'gunzip_b64':
+      return decompressFromB64(input, 'gzip');
+    case 'deflate_b64':
+      return compressToB64(input, 'deflate');
+    case 'inflate_b64':
+      return decompressFromB64(input, 'deflate');
     default:
       return input;
   }
+}
+
+const NATO_MAP = {
+  A: 'Alfa', B: 'Bravo', C: 'Charlie', D: 'Delta', E: 'Echo', F: 'Foxtrot',
+  G: 'Golf', H: 'Hotel', I: 'India', J: 'Juliett', K: 'Kilo', L: 'Lima',
+  M: 'Mike', N: 'November', O: 'Oscar', P: 'Papa', Q: 'Quebec', R: 'Romeo',
+  S: 'Sierra', T: 'Tango', U: 'Uniform', V: 'Victor', W: 'Whiskey', X: 'X-ray',
+  Y: 'Yankee', Z: 'Zulu', '0': 'Zero', '1': 'One', '2': 'Two', '3': 'Three',
+  '4': 'Four', '5': 'Five', '6': 'Six', '7': 'Seven', '8': 'Eight', '9': 'Nine',
+};
+const NATO_REV = Object.fromEntries(Object.entries(NATO_MAP).map(([k, v]) => [v.toUpperCase(), k]));
+
+function caesarShift(str, shift) {
+  const s = ((shift % 26) + 26) % 26;
+  return str.replace(/[a-zA-Z]/g, (c) => {
+    const base = c <= 'Z' ? 65 : 97;
+    return String.fromCharCode(((c.charCodeAt(0) - base + s) % 26) + base);
+  });
+}
+
+function modInverse(a, m) {
+  const norm = ((a % m) + m) % m;
+  for (let x = 1; x < m; x++) {
+    if ((norm * x) % m === 1) return x;
+  }
+  return -1;
+}
+
+function affineTransform(str, param, decrypt) {
+  const parts = String(param || '5,8').split(/[\s,;]+/).map((n) => parseInt(n, 10));
+  const a = Number.isFinite(parts[0]) ? parts[0] : 5;
+  const b = Number.isFinite(parts[1]) ? parts[1] : 8;
+  const aInv = decrypt ? modInverse(a, 26) : 1;
+  if (decrypt && aInv === -1) throw new Error("'a' katsayısı 26 ile aralarında asal olmalı (ör. 1,3,5,7,9,11,15,17,19,21,23,25)");
+  return str.replace(/[a-zA-Z]/g, (c) => {
+    const base = c <= 'Z' ? 65 : 97;
+    const x = c.charCodeAt(0) - base;
+    const y = decrypt ? ((aInv * (x - b)) % 26 + 26) % 26 : ((a * x + b) % 26 + 26) % 26;
+    return String.fromCharCode(y + base);
+  });
+}
+
+function railFenceEncrypt(text, railsRaw) {
+  const rails = Math.max(2, Math.min(20, Number.isFinite(railsRaw) ? railsRaw : 3));
+  const fence = Array.from({ length: rails }, () => '');
+  let row = 0;
+  let dir = 1;
+  for (const ch of text) {
+    fence[row] += ch;
+    if (row === 0) dir = 1;
+    else if (row === rails - 1) dir = -1;
+    row += dir;
+  }
+  return fence.join('');
+}
+
+function railFenceDecrypt(cipher, railsRaw) {
+  const rails = Math.max(2, Math.min(20, Number.isFinite(railsRaw) ? railsRaw : 3));
+  const chars = Array.from(cipher);
+  const len = chars.length;
+  if (len === 0) return '';
+  const pattern = new Array(len);
+  let row = 0;
+  let dir = 1;
+  for (let i = 0; i < len; i++) {
+    pattern[i] = row;
+    if (row === 0) dir = 1;
+    else if (row === rails - 1) dir = -1;
+    row += dir;
+  }
+  const counts = new Array(rails).fill(0);
+  for (const r of pattern) counts[r] += 1;
+  const buckets = [];
+  let idx = 0;
+  for (let r = 0; r < rails; r++) {
+    buckets.push(chars.slice(idx, idx + counts[r]));
+    idx += counts[r];
+  }
+  const pos = new Array(rails).fill(0);
+  let out = '';
+  for (const r of pattern) {
+    out += buckets[r][pos[r]++];
+  }
+  return out;
+}
+
+function rc4Bytes(data, key) {
+  const k = key.length ? key : new Uint8Array([0]);
+  const S = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) S[i] = i;
+  let j = 0;
+  for (let i = 0; i < 256; i++) {
+    j = (j + S[i] + k[i % k.length]) & 255;
+    [S[i], S[j]] = [S[j], S[i]];
+  }
+  const out = new Uint8Array(data.length);
+  let i = 0;
+  j = 0;
+  for (let n = 0; n < data.length; n++) {
+    i = (i + 1) & 255;
+    j = (j + S[i]) & 255;
+    [S[i], S[j]] = [S[j], S[i]];
+    out[n] = data[n] ^ S[(S[i] + S[j]) & 255];
+  }
+  return out;
+}
+
+async function deriveAesKey(password, salt, alg, usage) {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    baseKey,
+    { name: alg, length: 256 },
+    false,
+    [usage]
+  );
+}
+
+async function aesEncryptB64(plainText, password, alg) {
+  const enc = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const ivLen = alg === 'AES-GCM' ? 12 : 16;
+  const iv = crypto.getRandomValues(new Uint8Array(ivLen));
+  const key = await deriveAesKey(password, salt, alg, 'encrypt');
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: alg, iv }, key, enc.encode(plainText)));
+  const combined = new Uint8Array(salt.length + iv.length + ct.length);
+  combined.set(salt, 0);
+  combined.set(iv, salt.length);
+  combined.set(ct, salt.length + iv.length);
+  let bin = '';
+  for (const b of combined) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+async function aesDecryptB64(b64Text, password, alg) {
+  const clean = b64Text.replace(/\s+/g, '');
+  const bin = atob(clean);
+  const all = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) all[i] = bin.charCodeAt(i);
+  const ivLen = alg === 'AES-GCM' ? 12 : 16;
+  if (all.length <= 16 + ivLen) throw new Error('Geçersiz şifreli veri');
+  const salt = all.slice(0, 16);
+  const iv = all.slice(16, 16 + ivLen);
+  const ct = all.slice(16 + ivLen);
+  const key = await deriveAesKey(password, salt, alg, 'decrypt');
+  const plain = await crypto.subtle.decrypt({ name: alg, iv }, key, ct);
+  return new TextDecoder().decode(plain);
+}
+
+async function compressToB64(text, format) {
+  if (typeof CompressionStream === 'undefined') throw new Error('Tarayıcı CompressionStream desteklemiyor');
+  const stream = new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream(format));
+  const buf = await new Response(stream).arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+async function decompressFromB64(b64, format) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('Tarayıcı DecompressionStream desteklemiyor');
+  const bin = atob(b64.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+  const buf = await new Response(stream).arrayBuffer();
+  return new TextDecoder().decode(buf);
+}
+
+function md5Hex(str) {
+  const utf8 = unescape(encodeURIComponent(str));
+  const n = utf8.length;
+  const words = [];
+  for (let i = 0; i < n; i++) words[i >> 2] |= utf8.charCodeAt(i) << ((i % 4) * 8);
+  words[n >> 2] |= 0x80 << ((n % 4) * 8);
+  words[(((n + 8) >> 6) << 4) + 14] = n * 8;
+
+  const K = [
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+  ];
+  const S = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+  ];
+
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+
+  for (let i = 0; i < words.length; i += 16) {
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let j = 0; j < 64; j++) {
+      let F, g;
+      if (j < 16) { F = (B & C) | (~B & D); g = j; }
+      else if (j < 32) { F = (D & B) | (~D & C); g = (5 * j + 1) % 16; }
+      else if (j < 48) { F = B ^ C ^ D; g = (3 * j + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * j) % 16; }
+      const tmp = D;
+      D = C;
+      C = B;
+      const sum = (A + F + K[j] + (words[i + g] | 0)) | 0;
+      const rot = (sum << S[j]) | (sum >>> (32 - S[j]));
+      B = (B + rot) | 0;
+      A = tmp;
+    }
+    a0 = (a0 + A) | 0;
+    b0 = (b0 + B) | 0;
+    c0 = (c0 + C) | 0;
+    d0 = (d0 + D) | 0;
+  }
+
+  return [a0, b0, c0, d0]
+    .map((w) =>
+      [0, 8, 16, 24].map((sh) => ((w >>> sh) & 255).toString(16).padStart(2, '0')).join('')
+    )
+    .join('');
 }

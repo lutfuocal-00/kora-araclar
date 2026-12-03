@@ -129,19 +129,45 @@ export default function CyberChefTool() {
       if (/^[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+$/.test(trimmed)) {
         matched = { id: 'jwt_decode', name: 'JWT Çöz (Header+Payload)' };
       }
-      // 2. Hex Dump (xxd / hexdump -C)
+      // 2. Gzip Base64 (magic prefix H4sI)
+      else if (/^H4sI[A-Za-z0-9+/]+=*$/.test(trimmed)) {
+        try {
+          const testOut = await runCyberOperation(trimmed, { id: 'gunzip_b64' });
+          if (isMostlyPrintable(testOut)) {
+            matched = { id: 'gunzip_b64', name: 'Gzip Aç ← Base64' };
+          }
+        } catch {
+          // ignore
+        }
+      }
+      // 3. Hex Dump (xxd / hexdump -C)
       else if (/^\s*[0-9a-fA-F]{4,16}\s+(?:[0-9a-fA-F]{2}\s+){2,}/.test(trimmed)) {
         matched = { id: 'from_hexdump', name: 'Hex Dump (xxd) Çöz' };
       }
-      // 3. Binary
+      // 4. Binary
       else if (/^([01]{8}[\s\r\n]*)+$/.test(trimmed) && trimmed.replace(/\s+/g, '').length >= 8) {
         matched = { id: 'from_binary', name: 'Binary (01) Çöz' };
       }
-      // 4. Hex string
-      else if (/^([0-9a-fA-F]{2}[\s:-]*)+$/.test(trimmed) && trimmed.replace(/[^0-9a-fA-F]/g, '').length >= 4) {
-        matched = { id: 'from_hex', name: 'Hex Çöz' };
+      // 5. Morse Code
+      else if (/^[.\-\s/]+$/.test(trimmed) && (trimmed.includes('.') || trimmed.includes('-')) && /\s/.test(trimmed)) {
+        matched = { id: 'from_morse', name: 'Morse Kodu Çöz' };
       }
-      // 5. Base32 (checked BEFORE Base64 so uppercase+2-7+=== isn't misclassified as Base64)
+      // 6. Octal (3-digit groups separated by spaces)
+      else if (/^([0-7]{3}\s+){2,}[0-7]{3}$/.test(trimmed)) {
+        matched = { id: 'from_octal', name: "Octal (8'lik) Çöz" };
+      }
+      // 7. Hex string
+      else if (/^([0-9a-fA-F]{2}[\s:-]*)+$/.test(trimmed) && trimmed.replace(/[^0-9a-fA-F]/g, '').length >= 4) {
+        try {
+          const testOut = await runCyberOperation(trimmed, { id: 'from_hex' });
+          if (isMostlyPrintable(testOut)) {
+            matched = { id: 'from_hex', name: 'Hex Çöz' };
+          }
+        } catch {
+          // ignore
+        }
+      }
+      // 8. Base32 (checked BEFORE Base64 so uppercase+2-7+=== isn't misclassified as Base64)
       else if (/^[A-Z2-7\s]+=*$/.test(trimmed) && trimmed.replace(/\s+/g, '').length % 8 === 0) {
         try {
           const testOut = await runCyberOperation(trimmed, { id: 'from_base32' });
@@ -153,7 +179,7 @@ export default function CyberChefTool() {
         }
       }
 
-      // 6. Base64 / Base64URL
+      // 9. Base64 / Base64URL
       if (!matched && /^[A-Za-z0-9+/_-]+={0,2}$/.test(trimmed) && trimmed.length >= 4) {
         const opId = trimmed.includes('-') || trimmed.includes('_') ? 'from_base64url' : 'from_base64';
         const opName = opId === 'from_base64url' ? 'Base64URL Çöz' : 'Base64 Çöz';
@@ -167,7 +193,17 @@ export default function CyberChefTool() {
         }
       }
 
-      // 7. URL Encoded
+      // 10. Unicode Escape (\uXXXX)
+      if (!matched && /\\u[0-9a-fA-F]{4}/.test(trimmed)) {
+        matched = { id: 'from_unicode', name: 'Unicode Unescape' };
+      }
+
+      // 11. HTML Entity
+      if (!matched && /&(?:amp|lt|gt|quot|#\d+|#x[0-9a-fA-F]+);/.test(trimmed)) {
+        matched = { id: 'html_unescape', name: 'HTML Entity Çöz' };
+      }
+
+      // 12. URL Encoded
       if (!matched && /%[0-9a-fA-F]{2}/.test(trimmed)) {
         matched = { id: 'url_decode', name: 'URL Çöz' };
       }
