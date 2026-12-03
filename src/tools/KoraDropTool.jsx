@@ -85,9 +85,20 @@ const CHUNK_SIZE = 64 * 1024;
 export default function KoraDropTool() {
   const [identity] = useState(detectDeviceIdentity);
   const [displayName, setDisplayName] = useState(identity.name);
+  const [roomCode, setRoomCode] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const q = new URLSearchParams(window.location.search).get('oda') || '';
+    const clean = q.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return /^[A-Z0-9]{6,10}$/.test(clean) ? clean : '';
+  });
+  const [roomInput, setRoomInput] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const q = new URLSearchParams(window.location.search).get('oda') || '';
+    const clean = q.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return /^[A-Z0-9]{6,10}$/.test(clean) ? clean : '';
+  });
+  const [roomLinkCopied, setRoomLinkCopied] = useState(false);
   const galleryInputRef = useRef(null);
-  const [roomCode, setRoomCode] = useState('');
-  const [roomInput, setRoomInput] = useState('');
   const [nearbyPeers, setNearbyPeers] = useState([]);
   const [roomPeers, setRoomPeers] = useState([]);
   const [selectedPeer, setSelectedPeer] = useState(null);
@@ -500,23 +511,35 @@ export default function KoraDropTool() {
   };
 
   const createRoomCode = () => {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const rand = new Uint8Array(8);
+    crypto.getRandomValues(rand);
+    let code = '';
+    for (let i = 0; i < 8; i += 1) {
+      code += alphabet[rand[i] % alphabet.length];
+    }
+    setErrorMsg('');
     setRoomCode(code);
     setRoomInput(code);
-    setStatusMsg(`Oda ${code} açıldı. Karşı cihazdan bu 4 haneli kodu girin.`);
+    setStatusMsg(`Güvenli oda (${code}) açıldı. Linki paylaşarak karşı cihazı doğrudan odaya alabilirsin.`);
   };
 
   const joinRoomCode = (e) => {
     e.preventDefault();
     const clean = roomInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (clean.length < 4) {
-      setErrorMsg('En az 4 haneli oda kodu girin.');
+    if (clean.length < 6) {
+      setErrorMsg('En az 6 karakterli oda kodu girin.');
       return;
     }
     setErrorMsg('');
     setRoomCode(clean);
     setStatusMsg(`"${clean}" odasına bağlanıldı. Aynı odadaki cihazlar aşağıda listelenir.`);
   };
+
+  const roomShareUrl =
+    roomCode && typeof window !== 'undefined'
+      ? `${window.location.origin}/kora-drop?oda=${roomCode}`
+      : '';
 
   const combinedPeers = [
     ...nearbyPeers.map((p) => ({ ...p, via: 'Aynı Wi-Fi' })),
@@ -798,19 +821,19 @@ export default function KoraDropTool() {
             </div>
           )}
 
-          {/* Different Network: 4-Digit Room Code */}
+          {/* Different Network: Secure 8-Char Room Code & Share Link */}
           <div className="border-t border-[var(--border-subtle)] pt-3">
             <p className="text-[11px] text-[var(--ink-muted)]">
-              Farklı ağlarda mısınız (ör. 4G ↔ Wi-Fi)? 4 haneli kodla eşleşin:
+              Farklı ağlarda mısınız (ör. 4G ↔ Wi-Fi)? Güvenli oda kodu kur veya link paylaş:
             </p>
             <form onSubmit={joinRoomCode} className="mt-2 flex flex-wrap gap-2">
               <input
                 type="text"
                 value={roomInput}
-                maxLength={8}
+                maxLength={10}
                 onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
-                placeholder="Kod (ör. 4829)"
-                className="font-mono-tech w-28 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs text-[var(--ink-primary)] uppercase focus:outline-none"
+                placeholder="Oda Kodu"
+                className="font-mono-tech w-32 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs text-[var(--ink-primary)] uppercase focus:outline-none"
               />
               <button
                 type="submit"
@@ -823,9 +846,47 @@ export default function KoraDropTool() {
                 onClick={createRoomCode}
                 className="cursor-pointer rounded-xl bg-[var(--ink-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--bg-primary)]"
               >
-                Kod Oluştur
+                Oda Kur
               </button>
             </form>
+
+            {roomShareUrl && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[11px]">
+                <span className="font-mono-tech truncate text-sky-200">{roomShareUrl}</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(roomShareUrl);
+                      setRoomLinkCopied(true);
+                      setTimeout(() => setRoomLinkCopied(false), 1600);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
+                  >
+                    {roomLinkCopied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+                    {roomLinkCopied ? 'Kopyalandı' : 'Linki Kopyala'}
+                  </button>
+                  {typeof navigator !== 'undefined' && navigator.share && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator
+                          .share({
+                            title: 'Kora Drop Odasına Katıl',
+                            text: `Doğrudan dosya aktarımı için odama katıl (#${roomCode})`,
+                            url: roomShareUrl,
+                          })
+                          .catch(() => {});
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-400"
+                    >
+                      <Share2 className="h-3 w-3" />
+                      Paylaş
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

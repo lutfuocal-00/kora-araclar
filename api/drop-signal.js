@@ -72,7 +72,7 @@ export default async function handler(req, res) {
     const redis = getRedisClient();
     const mem = getMemDrop();
     const rawRoom = typeof body.roomCode === 'string' ? body.roomCode.trim().toUpperCase() : '';
-    const roomCode = /^[A-Z0-9]{4,8}$/.test(rawRoom) ? rawRoom : '';
+    const roomCode = /^[A-Z0-9]{6,10}$/.test(rawRoom) ? rawRoom : '';
 
     if (action === 'announce' || action === 'poll') {
       const name = typeof body.name === 'string' ? body.name.trim().slice(0, 32) : 'Cihaz';
@@ -87,6 +87,19 @@ export default async function handler(req, res) {
 
       let roomPeers = [];
       if (roomCode) {
+        // Anti-enumeration: track distinct rooms queried per IP in a 120s window
+        const joinBucketKey = `drop-room-probe:${ipHash}:${roomCode}`;
+        const probeSeen = await checkRateLimit(joinBucketKey, 1, 120);
+        if (probeSeen.allowed) {
+          // First time this IP queries this room in 2 min -> count against distinct room budget (max 8 distinct rooms / 2 min)
+          const roomBudget = await checkRateLimit(`drop-room-budget:${ipHash}`, 8, 120);
+          if (!roomBudget.allowed) {
+            return res.status(429).json({
+              ok: false,
+              error: 'Çok fazla farklı oda kodu denendi. Güvenlik için 2 dakika bekleyin.',
+            });
+          }
+        }
         const roomKey = `${ROOM_PREFIX}${roomCode}`;
         const rList = await readBucket(redis, roomKey, mem.rooms);
         const nextRoom = [selfEntry, ...rList.filter((p) => p.peerId !== peerId)].slice(0, 12);
