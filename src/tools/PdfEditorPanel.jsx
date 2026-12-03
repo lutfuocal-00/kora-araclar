@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { PDFDocument, degrees } from 'pdf-lib';
+import { PDFDocument, degrees, rgb } from 'pdf-lib';
 import {
   ChevronLeft,
   ChevronRight,
@@ -87,10 +87,14 @@ function hexToRgbNorm(hex) {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
-async function dataUrlToUint8(dataUrl) {
-  const res = await fetch(dataUrl);
-  const buf = await res.arrayBuffer();
-  return new Uint8Array(buf);
+function dataUrlToUint8(dataUrl) {
+  const base64 = String(dataUrl || '').split(',')[1] || '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
 }
 
 export default function PdfEditorPanel({ singlePdf, onLoadSinglePdf, onError, onStatus }) {
@@ -486,7 +490,7 @@ export default function PdfEditorPanel({ singlePdf, onLoadSinglePdf, onError, on
 
       const getEmbeddedPng = async (dataUrl) => {
         if (pngCache.has(dataUrl)) return pngCache.get(dataUrl);
-        const bytes = await dataUrlToUint8(dataUrl);
+        const bytes = dataUrlToUint8(dataUrl);
         const img = await doc.embedPng(bytes);
         pngCache.set(dataUrl, img);
         return img;
@@ -515,7 +519,6 @@ export default function PdfEditorPanel({ singlePdf, onLoadSinglePdf, onError, on
 
           if (ann.type === 'redact' || ann.type === 'whiteout') {
             const [r, g, b] = hexToRgbNorm(ann.bgColor || '#ffffff');
-            const { rgb } = await import('pdf-lib');
             page.drawRectangle({
               x: boxX,
               y: boxY,
@@ -624,6 +627,25 @@ export default function PdfEditorPanel({ singlePdf, onLoadSinglePdf, onError, on
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onLoadSinglePdf(f);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Başka PDF</span>
+          </button>
           <button
             type="button"
             onClick={() => rotateCurrentPage(-90)}
