@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { checkRateLimit, getActiveBan, getClientIp, getRedisClient, hashIp, readJsonBody } from './_lib/store.js';
+import { checkRateLimit, getClientIp, getRedisClient, hashIp, readJsonBody, resolveBanForRequest } from './_lib/store.js';
 
 const NOTE_PREFIX = 'kora:secret-note:v1:';
 const TTL_SECONDS = 60 * 60; // 1 saat
@@ -15,7 +15,7 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const ipHash = hashIp(getClientIp(req));
-      const ban = await getActiveBan(ipHash);
+      const ban = await resolveBanForRequest(req, res, ipHash);
       if (ban) {
         return res.status(403).json({
           ok: false,

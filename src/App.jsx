@@ -230,9 +230,7 @@ export default function App() {
         if (data?.ok && data.config) {
           setSiteConfig(data.config);
         }
-        if (data?.banned) {
-          setSiteBan(data.banned);
-        }
+        setSiteBan(data?.banned || null);
       })
       .catch(() => {});
   }, []);
@@ -443,7 +441,7 @@ export default function App() {
         ? 'border-amber-400/35 bg-amber-500/15 text-amber-200'
         : 'border-sky-400/35 bg-sky-500/15 text-sky-200';
 
-  if (!isAdminShell && siteBan?.scope === 'full') {
+  if (siteBan && (siteBan.scope === 'full' || isAdminShell)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#07070b] p-5 text-white">
         <div className="w-full max-w-lg rounded-3xl border border-rose-500/40 bg-rose-950/25 p-7 text-center shadow-2xl backdrop-blur-xl sm:p-9">

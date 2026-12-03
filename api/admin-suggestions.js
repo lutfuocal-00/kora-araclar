@@ -20,6 +20,7 @@ import {
   listActiveBans,
   readJsonBody,
   recordSecurityEvent,
+  resolveBanForRequest,
   saveAllSuggestions,
   saveFeedbackItems,
   saveSiteConfig,
@@ -60,7 +61,7 @@ export default async function handler(req, res) {
 
   const ipHash = hashIp(getClientIp(req));
   const deviceHint = getDeviceHint(req);
-  const activeBan = await getActiveBan(ipHash);
+  const activeBan = await resolveBanForRequest(req, res, ipHash);
   if (activeBan) {
     return res.status(403).json({
       ok: false,

@@ -1023,3 +1023,43 @@ export async function unbanIpHash(ipHash) {
   }
   return listActiveBans();
 }
+
+function parseCookieValue(cookieHeader, name) {
+  if (typeof cookieHeader !== 'string' || !cookieHeader) return '';
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return '';
+}
+
+export async function resolveBanForRequest(req, res, currentIpHash) {
+  const refHash = parseCookieValue(req.headers.cookie, 'kora_ban_ref');
+  let ban = await getActiveBan(currentIpHash);
+  if (!ban && refHash && /^[a-f0-9]{12,32}$/i.test(refHash)) {
+    ban = await getActiveBan(refHash);
+  }
+
+  if (ban) {
+    if (res && typeof res.setHeader === 'function') {
+      res.setHeader(
+        'Set-Cookie',
+        `kora_ban_ref=${encodeURIComponent(ban.ipHash)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`
+      );
+    }
+    return ban;
+  }
+
+  if (refHash && res && typeof res.setHeader === 'function') {
+    res.setHeader(
+      'Set-Cookie',
+      'kora_ban_ref=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'
+    );
+  }
+  return null;
+}

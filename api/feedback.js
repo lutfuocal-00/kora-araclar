@@ -8,6 +8,7 @@ import {
   hashIp,
   readJsonBody,
   recordSecurityEvent,
+  resolveBanForRequest,
   saveFeedbackItems,
   sendAdminPush,
 } from './_lib/store.js';
@@ -27,7 +28,7 @@ export default async function handler(req, res) {
 
   try {
     const ipHash = hashIp(getClientIp(req));
-    const ban = await getActiveBan(ipHash);
+    const ban = await resolveBanForRequest(req, res, ipHash);
     if (ban) {
       return res.status(403).json({
         ok: false,

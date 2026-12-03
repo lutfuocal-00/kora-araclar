@@ -12,6 +12,7 @@ import {
   recordDailyVisit,
   recordSearchQuery,
   recordSecurityEvent,
+  resolveBanForRequest,
   sendAdminPush,
 } from './_lib/store.js';
 
@@ -38,7 +39,7 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       const ipHash = hashIp(getClientIp(req));
-      const [config, ban] = await Promise.all([getSiteConfig(), getActiveBan(ipHash)]);
+      const [config, ban] = await Promise.all([getSiteConfig(), resolveBanForRequest(req, res, ipHash)]);
       return res.status(200).json({
         ok: true,
         config,
@@ -52,7 +53,7 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const ipHash = hashIp(getClientIp(req));
-      const ban = await getActiveBan(ipHash);
+      const ban = await resolveBanForRequest(req, res, ipHash);
       if (ban) {
         return res.status(403).json({
           ok: false,
