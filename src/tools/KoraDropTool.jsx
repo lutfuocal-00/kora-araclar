@@ -695,12 +695,27 @@ export default function KoraDropTool() {
         }
       };
 
+      const handlePeerFailed = () => {
+        clearTimeout(iceFlushTimer);
+        if (pendingAcceptPeerRef.current === targetPeerId) {
+          pendingAcceptPeerRef.current = null;
+        }
+        setIncomingOffer((prev) => (prev?.peerId === targetPeerId ? null : prev));
+        setTransferState((prev) => (prev?.peerId === targetPeerId ? null : prev));
+        releaseWakeLock();
+        setErrorMsg('P2P bağlantı kurulamadı (5G/NAT engeli olabilir). Aynı Wi-Fi ile tekrar deneyin.');
+        setStatusMsg('');
+      };
+
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'failed') {
-          clearTimeout(iceFlushTimer);
-          setErrorMsg('P2P bağlantı kurulamadı. Aynı Wi-Fi veya oda koduyla tekrar deneyin.');
-          setStatusMsg('');
-          setTransferState(null);
+          handlePeerFailed();
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed') {
+          handlePeerFailed();
         }
       };
 
