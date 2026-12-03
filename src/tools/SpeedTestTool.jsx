@@ -397,12 +397,14 @@ export default function SpeedTestTool() {
         </div>
       </div>
 
-      {/* Live Sample Chart + Verdict + History */}
+      {/* Live Sample Chart + Verdict + History (shown only when active or has history) */}
+      {(samples.length > 0 || running || verdict || history.length > 0) && (
       <div className="grid gap-6 lg:grid-cols-12">
+        {(samples.length > 0 || running || verdict) && (
         <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 sm:p-5 lg:col-span-7">
           <div className="flex items-center justify-between">
             <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
-              ANLIK HIZ GRAFİĞİ (İNDİRME / YÜKLEME)
+              ANLIK HIZ GRAFİĞİ
             </span>
             <div className="flex items-center gap-3 font-mono text-[10px] text-[var(--ink-muted)]">
               <span className="inline-flex items-center gap-1">
@@ -415,21 +417,15 @@ export default function SpeedTestTool() {
           </div>
 
           <div className="mt-4 flex h-28 items-end gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/30 p-3">
-            {samples.length === 0 ? (
-              <div className="m-auto text-xs text-[var(--ink-muted)]">
-                Test başlatıldığında hız dalgalanmaları burada görünür.
-              </div>
-            ) : (
-              samples.map((s, idx) => (
-                <div
-                  key={idx}
-                  style={{ height: `${Math.max(8, Math.round((s.val / maxSample) * 100))}%` }}
-                  className={`flex-1 rounded-t-sm transition-all ${
-                    s.kind === 'down' ? 'bg-emerald-400/80' : 'bg-sky-400/80'
-                  }`}
-                />
-              ))
-            )}
+            {samples.map((s, idx) => (
+              <div
+                key={idx}
+                style={{ height: `${Math.max(8, Math.round((s.val / maxSample) * 100))}%` }}
+                className={`flex-1 rounded-t-sm transition-all ${
+                  s.kind === 'down' ? 'bg-emerald-400/80' : 'bg-sky-400/80'
+                }`}
+              />
+            ))}
           </div>
 
           {verdict && (
@@ -439,50 +435,45 @@ export default function SpeedTestTool() {
             </div>
           )}
         </div>
+        )}
 
+        {history.length > 0 && (
         <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 sm:p-5 lg:col-span-5">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
             <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
               SON TEST GEÇMİŞİ
             </span>
-            {history.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setHistory([]);
-                  try {
-                    localStorage.removeItem(HISTORY_KEY);
-                  } catch {
-                    // ignore
-                  }
-                }}
-                className="cursor-pointer text-[11px] text-[var(--ink-muted)] hover:text-rose-400"
-              >
-                Temizle
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setHistory([]);
+                try {
+                  localStorage.removeItem(HISTORY_KEY);
+                } catch {
+                  // ignore
+                }
+              }}
+              className="cursor-pointer text-[11px] text-[var(--ink-muted)] hover:text-rose-400"
+            >
+              Temizle
+            </button>
           </div>
-
-          {history.length === 0 ? (
-            <div className="py-10 text-center text-xs text-[var(--ink-muted)]">
-              Henüz kayıtlı hız testi yok.
-            </div>
-          ) : (
-            <div className="mt-2 divide-y divide-[var(--border-subtle)] font-mono text-xs">
-              {history.map((item, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-2 py-2.5">
-                  <span className="text-[11px] text-[var(--ink-muted)]">{item.at}</span>
-                  <div className="flex items-center gap-3 tabular-nums">
-                    <span className="text-emerald-400">↓ {item.download}</span>
-                    <span className="text-sky-400">↑ {item.upload}</span>
-                    <span className="text-[var(--ink-muted)]">{item.ping}ms</span>
-                  </div>
+          <div className="mt-2 divide-y divide-[var(--border-subtle)] font-mono text-xs">
+            {history.map((item, idx) => (
+              <div key={idx} className="flex items-center justify-between gap-2 py-2.5">
+                <span className="text-[11px] text-[var(--ink-muted)]">{item.at}</span>
+                <div className="flex items-center gap-3 tabular-nums">
+                  <span className="text-emerald-400">↓ {item.download}</span>
+                  <span className="text-sky-400">↑ {item.upload}</span>
+                  <span className="text-[var(--ink-muted)]">{item.ping}ms</span>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            ))}
+          </div>
         </div>
+        )}
       </div>
+      )}
     </div>
   );
 }

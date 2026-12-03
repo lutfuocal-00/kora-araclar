@@ -418,10 +418,7 @@ export default function SteganographyTool() {
                 <>
                   <ImageIcon className="h-8 w-8 text-[var(--ink-muted)]" />
                   <p className="mt-3 text-sm font-medium text-[var(--ink-primary)]">
-                    Taşıyıcı görsel seçin (PNG / JPG / WebP)
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--ink-muted)]">
-                    Çıktı kayıpsız PNG olarak üretilir
+                    Görsel Seç (PNG / JPG / WebP)
                   </p>
                 </>
               )}
@@ -450,7 +447,7 @@ export default function SteganographyTool() {
                 rows={5}
                 value={secretText}
                 onChange={(e) => setSecretText(e.target.value)}
-                placeholder="Görselin piksellerine gömülecek gizli metni yazın..."
+                placeholder="Gizlenecek mesaj..."
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-3.5 text-sm text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none"
               />
             </div>

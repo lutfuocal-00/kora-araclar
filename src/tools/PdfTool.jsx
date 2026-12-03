@@ -477,10 +477,7 @@ export default function PdfTool() {
           >
             <Upload className="h-7 w-7 text-[var(--ink-muted)]" />
             <p className="mt-3 text-sm font-medium text-[var(--ink-primary)]">
-              Birleştirmek istediğiniz PDF dosyalarını seçin veya sürükleyin
-            </p>
-            <p className="mt-1 text-xs text-[var(--ink-muted)]">
-              Birden fazla PDF ekleyip sırasını yukarı/aşağı oklarla düzenleyebilirsiniz
+              Birleştirmek için PDF seçin veya sürükleyin
             </p>
           </div>
 

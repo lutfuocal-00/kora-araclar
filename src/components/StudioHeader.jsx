@@ -411,21 +411,6 @@ export default function StudioHeader({
           )}
           <button
             type="button"
-            onClick={onOpenSuggestions}
-            aria-label="Sonraki Aracı Sen Seç"
-            title="Sonraki Aracı Sen Seç / Öneri Kutusu"
-            className={`hidden h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors sm:flex ${
-              theme === 'dark'
-                ? 'border-amber-400/30 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20'
-                : 'border-amber-600/25 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20'
-            }`}
-          >
-            <Lightbulb className="h-3.5 w-3.5 shrink-0" />
-            <span>Öner</span>
-          </button>
-
-          <button
-            type="button"
             onClick={onToggleTheme}
             aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
             className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors ${
@@ -440,23 +425,6 @@ export default function StudioHeader({
               <Moon className="h-4 w-4" />
             )}
           </button>
-
-          {!isStandalone && (
-            <button
-              type="button"
-              onClick={handleInstallClick}
-              aria-label="Uygulama olarak yükle"
-              title="Uygulama olarak yükle"
-              className={`hidden h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors sm:flex ${
-                theme === 'dark'
-                  ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
-                  : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
-              }`}
-            >
-              <Download className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Yükle</span>
-            </button>
-          )}
 
           <button
             type="button"

@@ -92,9 +92,9 @@ export default function ExifPrivacyTool() {
   const hasMetadata = metaEntries.length > 0 || Boolean(gps);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-12">
+    <div className={file ? 'grid gap-8 lg:grid-cols-12' : 'mx-auto max-w-xl'}>
       {/* Left: Upload + Privacy Verdict + Strip Action */}
-      <div className="min-w-0 space-y-5 lg:col-span-5">
+      <div className={file ? 'min-w-0 space-y-5 lg:col-span-5' : 'min-w-0 space-y-5'}>
         <div
           onClick={() => inputRef.current?.click()}
           onDragOver={(e) => e.preventDefault()}
@@ -192,24 +192,19 @@ export default function ExifPrivacyTool() {
         )}
       </div>
 
-      {/* Right: Extracted EXIF Table */}
+      {/* Right: Extracted EXIF Table (only shown once a file is loaded) */}
+      {file && (
       <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 sm:p-5 lg:col-span-7">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
           <span className="font-mono-tech truncate text-[10px] text-[var(--ink-muted)]">
             ÇIKARILAN META VERİLER (EXIF / TIFF / GPS)
           </span>
-          {file && (
-            <span className="shrink-0 font-mono text-[10px] text-[var(--ink-muted)]">
-              {formatBytes(file.size)}
-            </span>
-          )}
+          <span className="shrink-0 font-mono text-[10px] text-[var(--ink-muted)]">
+            {formatBytes(file.size)}
+          </span>
         </div>
 
-        {!file ? (
-          <div className="py-16 text-center text-sm text-[var(--ink-muted)] sm:py-20">
-            İçindeki gizli kamera, tarih ve GPS bilgilerini görmek için soldan bir fotoğraf seçin.
-          </div>
-        ) : loading ? (
+        {loading ? (
           <div className="py-16 text-center text-sm text-[var(--ink-muted)] sm:py-20">
             Meta veriler okunuyor...
           </div>
@@ -235,6 +230,7 @@ export default function ExifPrivacyTool() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -404,9 +404,9 @@ export default function FileVaultTool() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-subtle)] pb-5 sm:flex-row sm:items-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs text-emerald-400">
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>AES-256-GCM · Sunucusuz &amp; Orijinal Kalite</span>
+        <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-400">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+          <span>AES-256 · Sunucusuz</span>
         </div>
 
         <div className="flex gap-2">
@@ -493,7 +493,7 @@ export default function FileVaultTool() {
           >
             <Upload className="h-7 w-7 text-[var(--ink-muted)]" />
             <p className="mt-2.5 text-sm font-medium text-[var(--ink-primary)]">
-              Birden fazla dosya veya fotoğraf ekleyebilirsiniz
+              Dosya veya fotoğraf ekle
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2.5">
               <button
@@ -510,7 +510,7 @@ export default function FileVaultTool() {
                 className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
               >
                 <ImageIcon className="h-4 w-4" />
-                <span>Galeriden Fotoğraf / Video Seç</span>
+                <span>Galeri</span>
               </button>
             </div>
           </div>

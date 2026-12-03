@@ -284,7 +284,7 @@ export default function PhishingUrlTool() {
     <div className="space-y-6">
       <div>
         <label className="font-mono-tech block text-[10px] text-[var(--ink-muted)]">
-          İNCELEMEK İSTEDİĞİNİZ URL VEYA ALAN ADI
+          URL VEYA ALAN ADI
         </label>
         <div className="mt-2 flex flex-col gap-3 sm:flex-row">
           <input
@@ -308,7 +308,7 @@ export default function PhishingUrlTool() {
             ) : (
               <Globe className="h-4 w-4" />
             )}
-            Canlı DNS &amp; Domain Yaşı Sorgula
+            Sorgula
           </button>
         </div>
 

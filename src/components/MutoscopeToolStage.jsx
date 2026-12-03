@@ -258,7 +258,7 @@ export default function MutoscopeToolStage({
           <button
             type="button"
             onClick={onShowAllGrid}
-            className="font-mono-tech cursor-pointer text-[10px] text-[var(--ink-primary)] underline underline-offset-4"
+            className="font-mono-tech hidden cursor-pointer text-[10px] text-[var(--ink-primary)] underline underline-offset-4 lg:inline-block"
           >
             TÜMÜ
           </button>

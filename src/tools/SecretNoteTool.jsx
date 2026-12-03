@@ -393,10 +393,7 @@ export default function SecretNoteTool() {
                 >
                   <ImagePlus className="h-6 w-6 text-[var(--ink-muted)]" />
                   <span className="mt-2 text-xs font-medium text-[var(--ink-primary)]">
-                    Nota Fotoğraf Ekle
-                  </span>
-                  <span className="mt-1 text-[11px] text-[var(--ink-muted)]">
-                    Şifrelenip kısa link olarak paylaşılır
+                    Fotoğraf Ekle
                   </span>
                 </button>
               )}
@@ -406,13 +403,13 @@ export default function SecretNoteTool() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex-1">
               <label className="mb-1.5 block text-xs font-medium text-[var(--ink-primary)]">
-                Açılış Parolası (AES-256-GCM)
+                Parola
               </label>
               <input
                 type="password"
                 value={createPass}
                 onChange={(e) => setCreatePass(e.target.value)}
-                placeholder="Karşı tarafla paylaşacağınız parolayı girin"
+                placeholder="Açılış parolası..."
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 px-3.5 py-2.5 text-sm text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none"
               />
             </div>

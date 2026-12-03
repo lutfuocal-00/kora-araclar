@@ -662,7 +662,7 @@ export default function App() {
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-24 sm:px-6 sm:pt-28 lg:pb-14"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="hidden flex-wrap items-center justify-between gap-2 lg:flex">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
