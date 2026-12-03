@@ -561,27 +561,31 @@ export default function KoraDropTool() {
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-black/30 px-3 py-1.5 text-xs">
-          <span className="text-[var(--ink-muted)]">Adın:</span>
-          <input
-            type="text"
-            value={displayName}
-            maxLength={30}
-            placeholder={identity.device}
-            onChange={(e) => {
-              const v = e.target.value;
-              setDisplayName(v);
-              try {
-                if (v.trim()) localStorage.setItem(DEVICE_NAME_KEY, v.trim());
-                else localStorage.removeItem(DEVICE_NAME_KEY);
-              } catch {
-                // ignore
-              }
-            }}
-            className="w-32 border-b border-dashed border-white/25 bg-transparent pb-0.5 font-semibold text-[var(--ink-primary)] focus:border-emerald-400 focus:outline-none"
-          />
-          <Pencil className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
-          <span className="font-mono-tech text-[10px] text-emerald-300">{identity.device}</span>
+        <div className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-white/15 bg-black/30 px-3 py-1.5 text-xs sm:w-auto sm:shrink-0">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="shrink-0 text-[var(--ink-muted)]">Adın:</span>
+            <input
+              type="text"
+              value={displayName}
+              maxLength={30}
+              placeholder={identity.device}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDisplayName(v);
+                try {
+                  if (v.trim()) localStorage.setItem(DEVICE_NAME_KEY, v.trim());
+                  else localStorage.removeItem(DEVICE_NAME_KEY);
+                } catch {
+                  // ignore
+                }
+              }}
+              className="min-w-0 flex-1 border-b border-dashed border-white/25 bg-transparent pb-0.5 font-semibold text-[var(--ink-primary)] focus:border-emerald-400 focus:outline-none sm:w-32 sm:flex-none"
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Pencil className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
+            <span className="font-mono-tech text-[10px] text-emerald-300">{identity.device}</span>
+          </div>
         </div>
       </div>
 
@@ -654,7 +658,7 @@ export default function KoraDropTool() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Left: Files / Text to Send */}
-        <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4">
+        <div className="min-w-0 space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4">
           <h2 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)] uppercase">
             1. Gönderilecek Fotoğraf, Video veya Metin
           </h2>
@@ -758,8 +762,8 @@ export default function KoraDropTool() {
           </div>
         </div>
 
-        {/* Right: Nearby Devices & 4-Digit Room */}
-        <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4">
+        {/* Right: Nearby Devices & Secure Room */}
+        <div className="min-w-0 space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[var(--ink-muted)] uppercase">
               <Wifi className="h-3.5 w-3.5 text-emerald-400" />
@@ -851,9 +855,11 @@ export default function KoraDropTool() {
             </form>
 
             {roomShareUrl && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[11px]">
-                <span className="font-mono-tech truncate text-sky-200">{roomShareUrl}</span>
-                <div className="flex shrink-0 items-center gap-1.5">
+              <div className="mt-3 flex flex-col gap-2 overflow-hidden rounded-xl border border-sky-400/30 bg-sky-500/10 p-3 text-[11px] sm:flex-row sm:items-center sm:justify-between">
+                <span className="font-mono-tech min-w-0 flex-1 truncate text-sky-200">
+                  {roomShareUrl}
+                </span>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
