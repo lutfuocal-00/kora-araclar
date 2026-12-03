@@ -398,9 +398,9 @@ export default function SpeedTestTool() {
       </div>
 
       {/* Live Sample Chart + Verdict + History (shown only when active or has history) */}
-      {(samples.length > 0 || running || verdict || history.length > 0) && (
+      {(samples.length > 0 || phase === 'ping' || phase === 'download' || phase === 'upload' || verdict || history.length > 0) && (
       <div className="grid gap-6 lg:grid-cols-12">
-        {(samples.length > 0 || running || verdict) && (
+        {(samples.length > 0 || phase === 'ping' || phase === 'download' || phase === 'upload' || verdict) && (
         <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 sm:p-5 lg:col-span-7">
           <div className="flex items-center justify-between">
             <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
