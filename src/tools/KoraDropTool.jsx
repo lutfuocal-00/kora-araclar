@@ -158,7 +158,7 @@ const ICE_CONFIG = {
   ],
 };
 
-const CHUNK_SIZE = 64 * 1024;
+const CHUNK_SIZE = 16 * 1024;
 
 export default function KoraDropTool() {
   const [identity] = useState(detectDeviceIdentity);
@@ -270,17 +270,42 @@ export default function KoraDropTool() {
         return;
       }
 
-      dc.bufferedAmountLowThreshold = 256 * 1024;
+      dc.bufferedAmountLowThreshold = 128 * 1024;
 
       const waitBuffer = () =>
-        new Promise((resolve) => {
-          if (dc.bufferedAmount <= 256 * 1024) return resolve();
-          const onLow = () => {
+        new Promise((resolve, reject) => {
+          if (dc.readyState !== 'open') return reject(new Error('Bağlantı kapandı'));
+          if (dc.bufferedAmount <= 128 * 1024 || transferCancelRef.current) return resolve();
+
+          let settled = false;
+          const cleanup = () => {
             dc.removeEventListener('bufferedamountlow', onLow);
-            resolve();
+            dc.removeEventListener('close', onClose);
+            dc.removeEventListener('error', onClose);
+            clearInterval(pollId);
           };
+          const finish = (err) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            if (err) reject(err);
+            else resolve();
+          };
+          const onLow = () => {
+            if (dc.bufferedAmount <= 128 * 1024 || transferCancelRef.current) finish();
+          };
+          const onClose = () => finish(new Error('Bağlantı kapandı'));
+          const pollId = setInterval(() => {
+            if (dc.readyState !== 'open') finish(new Error('Bağlantı kapandı'));
+            else if (dc.bufferedAmount <= 128 * 1024 || transferCancelRef.current) finish();
+          }, 40);
+
           dc.addEventListener('bufferedamountlow', onLow);
+          dc.addEventListener('close', onClose);
+          dc.addEventListener('error', onClose);
         });
+
+      let lastUiUpdate = 0;
 
       for (let i = 0; i < files.length; i += 1) {
         if (transferCancelRef.current) break;
@@ -299,29 +324,36 @@ export default function KoraDropTool() {
         while (offset < file.size) {
           if (transferCancelRef.current) break;
           if (dc.readyState !== 'open') throw new Error('Bağlantı kapandı');
-          if (dc.bufferedAmount > 512 * 1024) {
+          if (dc.bufferedAmount > 256 * 1024) {
             await waitBuffer();
           }
           if (transferCancelRef.current) break;
           const slice = file.slice(offset, offset + CHUNK_SIZE);
           const buf = await slice.arrayBuffer();
+          if (!buf || buf.byteLength === 0) {
+            throw new Error('Dosya cihazdan okunamadı.');
+          }
           dc.send(buf);
           offset += buf.byteLength;
           sentBytes += buf.byteLength;
-          const elapsedSec = Math.max(0.25, (performance.now() - transferStartedAtRef.current) / 1000);
-          const speedBps = sentBytes / elapsedSec;
-          const etaSec = speedBps > 0 ? Math.max(0, Math.round((totalBytes - sentBytes) / speedBps)) : 0;
-          setTransferState({
-            direction: 'send',
-            peerId: targetPeerId,
-            peerName: targetPeerName,
-            currentFile: file.name,
-            progress: totalBytes > 0 ? Math.min(100, Math.round((sentBytes / totalBytes) * 100)) : 100,
-            sentBytes,
-            totalBytes,
-            speedBps,
-            etaSec,
-          });
+          const now = performance.now();
+          if (now - lastUiUpdate >= 120 || sentBytes >= totalBytes) {
+            lastUiUpdate = now;
+            const elapsedSec = Math.max(0.25, (now - transferStartedAtRef.current) / 1000);
+            const speedBps = sentBytes / elapsedSec;
+            const etaSec = speedBps > 0 ? Math.max(0, Math.round((totalBytes - sentBytes) / speedBps)) : 0;
+            setTransferState({
+              direction: 'send',
+              peerId: targetPeerId,
+              peerName: targetPeerName,
+              currentFile: file.name,
+              progress: totalBytes > 0 ? Math.min(100, Math.round((sentBytes / totalBytes) * 100)) : 100,
+              sentBytes,
+              totalBytes,
+              speedBps,
+              etaSec,
+            });
+          }
         }
 
         if (transferCancelRef.current) break;
@@ -501,20 +533,24 @@ export default function KoraDropTool() {
           recvBufferRef.current.receivedBytes += chunkSize;
           const total = recvBufferRef.current.totalBytes || 1;
           const recvBytes = recvBufferRef.current.receivedBytes;
-          const elapsedSec = Math.max(0.25, (performance.now() - transferStartedAtRef.current) / 1000);
-          const speedBps = recvBytes / elapsedSec;
-          const etaSec = speedBps > 0 ? Math.max(0, Math.round((total - recvBytes) / speedBps)) : 0;
-          setTransferState({
-            direction: 'recv',
-            peerId: recvBufferRef.current.peerId || peerId,
-            peerName: recvBufferRef.current.peerName,
-            currentFile: recvBufferRef.current.currentMeta?.name || 'Dosya',
-            progress: Math.min(100, Math.round((recvBytes / total) * 100)),
-            sentBytes: recvBytes,
-            totalBytes: total,
-            speedBps,
-            etaSec,
-          });
+          const now = performance.now();
+          if (!recvBufferRef.current.lastUiAt || now - recvBufferRef.current.lastUiAt >= 120 || recvBytes >= total) {
+            recvBufferRef.current.lastUiAt = now;
+            const elapsedSec = Math.max(0.25, (now - transferStartedAtRef.current) / 1000);
+            const speedBps = recvBytes / elapsedSec;
+            const etaSec = speedBps > 0 ? Math.max(0, Math.round((total - recvBytes) / speedBps)) : 0;
+            setTransferState({
+              direction: 'recv',
+              peerId: recvBufferRef.current.peerId || peerId,
+              peerName: recvBufferRef.current.peerName,
+              currentFile: recvBufferRef.current.currentMeta?.name || 'Dosya',
+              progress: Math.min(100, Math.round((recvBytes / total) * 100)),
+              sentBytes: recvBytes,
+              totalBytes: total,
+              speedBps,
+              etaSec,
+            });
+          }
         }
       };
 
