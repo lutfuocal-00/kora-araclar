@@ -1,4 +1,4 @@
-import { Settings } from 'lucide-react';
+import { Search, Settings } from 'lucide-react';
 
 export const TOOLS_LIST = [
   {
@@ -154,24 +154,41 @@ export const TOOLS_LIST = [
 ];
 
 export default function StudioHeader({
+  activeView,
   onSelectView,
   theme,
   onOpenSettings,
+  onOpenSearch,
   specialBadge = '',
   specialAccent = null,
 }) {
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5 sm:pt-5">
-      {/* Outer Floating Liquid Glass Pill: Centered Logo + Right Settings */}
+      {/* Outer Floating Liquid Glass Pill: Mobile (Search right) / Desktop (Tümü left + Search & Settings right) */}
       <nav
         aria-label="Ana araç çubuğu"
-        className={`pointer-events-auto mx-auto grid max-w-[1160px] grid-cols-[2.25rem_1fr_2.25rem] items-center rounded-full border px-2.5 py-2 backdrop-blur-xl transition-all duration-300 sm:px-3.5 ${
+        className={`pointer-events-auto mx-auto grid max-w-[1160px] grid-cols-[1fr_auto_1fr] items-center rounded-full border px-2.5 py-2 backdrop-blur-xl transition-all duration-300 sm:px-3.5 ${
           theme === 'dark'
             ? 'border-white/15 bg-[#11141C]/55 shadow-[0_12px_40px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.16)]'
             : 'border-black/10 bg-white/65 shadow-[0_12px_36px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.85)]'
         }`}
       >
-        <span aria-hidden="true" className="h-9 w-9" />
+        {/* Left: Spacer on mobile, Tümü pill on desktop */}
+        <div className="flex items-center justify-start">
+          <button
+            type="button"
+            onClick={() => onSelectView(activeView === 'all' ? 'drum' : 'all')}
+            className={`hidden h-9 cursor-pointer items-center rounded-full border px-4 text-xs font-medium transition-colors lg:inline-flex ${
+              activeView === 'all'
+                ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                : theme === 'dark'
+                  ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
+                  : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
+            }`}
+          >
+            Tümü
+          </button>
+        </div>
 
         {/* Center: Logo + Kora Araçlar */}
         <button
@@ -205,20 +222,37 @@ export default function StudioHeader({
           )}
         </button>
 
-        {/* Right: Single Settings Button */}
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          aria-label="Ayarlar"
-          title="Ayarlar"
-          className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors ${
-            theme === 'dark'
-              ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
-              : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
-          }`}
-        >
-          <Settings className="h-4 w-4" />
-        </button>
+        {/* Right: Search (always) + Settings (desktop only, since mobile has Settings in bottom bar) */}
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+          {onOpenSearch && (
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              aria-label="Ara (Ctrl+K)"
+              title="Ara (Ctrl+K)"
+              className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors ${
+                theme === 'dark'
+                  ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
+                  : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
+              }`}
+            >
+              <Search className="h-4 w-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Ayarlar"
+            title="Ayarlar"
+            className={`hidden h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors lg:flex ${
+              theme === 'dark'
+                ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
+                : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
+            }`}
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
       </nav>
     </header>
   );

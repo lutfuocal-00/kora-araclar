@@ -543,9 +543,11 @@ export default function App() {
 
         {!isAdminShell && (
           <StudioHeader
+            activeView={activeView}
             onSelectView={openView}
             theme={themeConfig.isLight ? 'light' : 'dark'}
             onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSearch={() => setSearchOpen(true)}
             specialBadge={specialTheme?.enabled ? specialTheme.label : ''}
             specialAccent={specialAccent}
           />
