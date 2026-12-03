@@ -153,9 +153,11 @@ function playFeedback(kind) {
 
 const ICE_CONFIG = {
   iceServers: [
+    { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
   ],
+  iceCandidatePoolSize: 4,
 };
 
 const CHUNK_SIZE = 16 * 1024;
@@ -295,10 +297,34 @@ export default function KoraDropTool() {
       }
 
       const pc = pcMapRef.current.get(targetPeerId);
+      let isLanDirect = false;
+      try {
+        if (pc?.getStats) {
+          const stats = await pc.getStats();
+          let activePair = null;
+          const candidates = new Map();
+          stats.forEach((report) => {
+            if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+              candidates.set(report.id, report.candidateType);
+            } else if (report.type === 'candidate-pair' && (report.nominated || report.state === 'succeeded')) {
+              activePair = report;
+            }
+          });
+          if (activePair) {
+            const localType = candidates.get(activePair.localCandidateId);
+            const remoteType = candidates.get(activePair.remoteCandidateId);
+            isLanDirect = localType === 'host' && remoteType === 'host';
+          }
+        }
+      } catch {
+        // fallback to WAN-safe settings
+      }
+
       const maxSctpMsg = pc?.sctp?.maxMessageSize || 65536;
-      const chunkSize = Math.min(63 * 1024, Math.max(CHUNK_SIZE, maxSctpMsg - 1024));
-      const lowThreshold = 512 * 1024;
-      const highWaterMark = 2 * 1024 * 1024;
+      const targetChunk = isLanDirect ? 63 * 1024 : 24 * 1024;
+      const chunkSize = Math.min(targetChunk, Math.max(CHUNK_SIZE, maxSctpMsg - 1024));
+      const lowThreshold = isLanDirect ? 512 * 1024 : 128 * 1024;
+      const highWaterMark = isLanDirect ? 2 * 1024 * 1024 : 512 * 1024;
       dc.bufferedAmountLowThreshold = lowThreshold;
 
       const waitBuffer = () =>
@@ -535,6 +561,19 @@ export default function KoraDropTool() {
               mime: inferMimeType(msg.name, msg.mime),
             };
             recvBufferRef.current.chunks = [];
+            const total = recvBufferRef.current.totalBytes || msg.size || 1;
+            const recvBytes = recvBufferRef.current.receivedBytes || 0;
+            setTransferState({
+              direction: 'recv',
+              peerId: recvBufferRef.current.peerId || peerId,
+              peerName: recvBufferRef.current.peerName,
+              currentFile: msg.name,
+              progress: Math.min(100, Math.round((recvBytes / total) * 100)),
+              sentBytes: recvBytes,
+              totalBytes: total,
+              speedBps: 0,
+              etaSec: 0,
+            });
           } else if (msg.type === 'file_end') {
             const meta = recvBufferRef.current.currentMeta;
             if (meta) {
