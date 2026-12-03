@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import {
   Archive,
@@ -11,6 +12,7 @@ import {
   Laptop,
   Lock,
   Pencil,
+  Play,
   QrCode,
   Send,
   Share2,
@@ -24,6 +26,12 @@ import {
   X,
 } from 'lucide-react';
 import { createStoreZipBlob } from '../utils/storeZip';
+
+const isImageFile = (item) =>
+  item?.mime?.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(item?.name || '');
+
+const isVideoFile = (item) =>
+  item?.mime?.startsWith('video/') || /\.(mp4|mov|webm|m4v|mkv|ogv)$/i.test(item?.name || '');
 
 const DEVICE_NAME_KEY = 'kora-drop-device-name-v1';
 const PEER_ID_KEY = 'kora-drop-peer-id-v1';
@@ -951,48 +959,56 @@ export default function KoraDropTool() {
         </div>
       )}
 
-      {/* Incoming Transfer Request Modal (Centered) */}
-      {incomingOffer && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-3xl border border-amber-400/50 bg-[#121622] p-6 text-white shadow-2xl"
-          >
-            <p className="text-base font-semibold text-amber-200">
-              📥 &ldquo;{incomingOffer.peerName}&rdquo; size dosya göndermek istiyor
-            </p>
-            <p className="mt-1 text-xs text-white/70">
-              Dosyalar sunucuya yüklenmeden doğrudan cihazınıza aktarılacaktır.
-            </p>
-            <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-2xl border border-white/10 bg-black/30 p-3 text-xs text-amber-100/90">
-              {incomingOffer.files.map((f, idx) => (
-                <li key={idx} className="font-mono-tech truncate">
-                  • {f.name} ({formatBytes(f.size)})
-                </li>
-              ))}
-            </ul>
-            <div className="mt-5 flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={handleAcceptIncoming}
-                className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-400"
-              >
-                <Check className="h-4 w-4" />
-                Kabul Et (Orijinal Kalite)
-              </button>
-              <button
-                type="button"
-                onClick={handleRejectIncoming}
-                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
-              >
-                <X className="h-4 w-4" />
-                Reddet
-              </button>
+      {/* Incoming Transfer Request Modal (Centered via Portal) */}
+      {incomingOffer &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-sm rounded-3xl border border-amber-400/50 bg-[#121622] p-5 text-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate text-sm font-semibold text-amber-200">
+                  {incomingOffer.peerName}
+                </p>
+                <span className="font-mono-tech shrink-0 rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-200">
+                  {incomingOffer.files.length} dosya
+                </span>
+              </div>
+              <ul className="mt-3 max-h-36 space-y-1 overflow-y-auto rounded-2xl border border-white/10 bg-black/30 p-2.5 text-xs text-amber-100/90">
+                {incomingOffer.files.map((f, idx) => (
+                  <li key={idx} className="font-mono-tech flex items-center justify-between gap-2">
+                    <span className="truncate">{f.name}</span>
+                    <span className="shrink-0 text-[10px] text-white/55">{formatBytes(f.size)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleRejectIncoming}
+                  aria-label="Reddet"
+                  title="Reddet"
+                  className="inline-flex h-11 cursor-pointer items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-500/15 text-rose-200 transition-colors hover:bg-rose-500/25"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAcceptIncoming}
+                  aria-label="Kabul Et"
+                  title="Kabul Et"
+                  className="inline-flex h-11 cursor-pointer items-center justify-center rounded-2xl bg-emerald-500 text-white transition-colors hover:bg-emerald-400"
+                >
+                  <Check className="h-5 w-5" />
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Progress Bar */}
       <div ref={progressRef}>
@@ -1085,7 +1101,7 @@ export default function KoraDropTool() {
               const list = Array.from(e.dataTransfer.files || []);
               if (list.length) setQueuedFiles((prev) => [...prev, ...list]);
             }}
-            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-4 py-4 text-center transition-colors hover:border-[var(--ink-primary)]/45"
+            className="hidden sm:flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-4 py-4 text-center transition-colors hover:border-[var(--ink-primary)]/45"
           >
             <Upload className="h-4 w-4 text-[var(--ink-muted)]" />
             <p className="mt-1 text-xs font-medium text-[var(--ink-primary)]">
@@ -1303,45 +1319,49 @@ export default function KoraDropTool() {
         </div>
       </div>
 
-      {/* QR Code Modal */}
-      {showQrModal && roomShareUrl && (
-        <div
-          className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setShowQrModal(false)}
-        >
+      {/* QR Code Modal (Centered via Portal) */}
+      {showQrModal &&
+        roomShareUrl &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xs rounded-3xl border border-sky-400/40 bg-[#121622] p-6 text-center text-white shadow-2xl"
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onClick={() => setShowQrModal(false)}
           >
-            <div className="flex items-center justify-between">
-              <span className="font-mono-tech text-xs font-semibold text-sky-300">
-                Oda #{roomCode}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowQrModal(false)}
-                className="cursor-pointer rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xs rounded-3xl border border-sky-400/40 bg-[#121622] p-6 text-center text-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-mono-tech text-xs font-semibold text-sky-300">
+                  Oda #{roomCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(false)}
+                  className="cursor-pointer rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-4 flex justify-center rounded-2xl bg-white p-3">
+                {qrDataUrl ? (
+                  <img src={qrDataUrl} alt={`Oda ${roomCode} QR Kodu`} className="h-52 w-52" />
+                ) : (
+                  <div className="flex h-52 w-52 items-center justify-center text-xs text-slate-500">
+                    QR hazırlanıyor...
+                  </div>
+                )}
+              </div>
+              <p className="mt-3 text-xs text-white/75">
+                Diğer cihazın kamerasıyla okutarak doğrudan odaya katılabilirsiniz.
+              </p>
             </div>
-            <div className="mt-4 flex justify-center rounded-2xl bg-white p-3">
-              {qrDataUrl ? (
-                <img src={qrDataUrl} alt={`Oda ${roomCode} QR Kodu`} className="h-52 w-52" />
-              ) : (
-                <div className="flex h-52 w-52 items-center justify-center text-xs text-slate-500">
-                  QR hazırlanıyor...
-                </div>
-              )}
-            </div>
-            <p className="mt-3 text-xs text-white/75">
-              Diğer cihazın kamerasıyla okutarak doğrudan odaya katılabilirsiniz.
-            </p>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Received Files & Texts */}
       {receivedItems.length > 0 && (
@@ -1382,7 +1402,7 @@ export default function KoraDropTool() {
                 {item.kind === 'file' ? (
                   <>
                     <div className="flex min-w-0 items-center gap-3">
-                      {item.mime?.startsWith('image/') && (
+                      {isImageFile(item) && (
                         <button
                           type="button"
                           onClick={() => setPreviewItem(item)}
@@ -1396,7 +1416,7 @@ export default function KoraDropTool() {
                           />
                         </button>
                       )}
-                      {item.mime?.startsWith('video/') && (
+                      {isVideoFile(item) && (
                         <button
                           type="button"
                           onClick={() => setPreviewItem(item)}
@@ -1404,12 +1424,15 @@ export default function KoraDropTool() {
                           className="relative shrink-0 cursor-pointer overflow-hidden rounded-lg border border-white/15 bg-black transition-transform hover:scale-105"
                         >
                           <video
-                            src={item.url}
+                            src={`${item.url}#t=0.1`}
                             muted
                             playsInline
                             preload="metadata"
                             className="h-14 w-20 object-cover"
                           />
+                          <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                            <Play className="h-4 w-4 fill-white text-white drop-shadow" />
+                          </span>
                         </button>
                       )}
                       <div className="min-w-0">
@@ -1487,56 +1510,63 @@ export default function KoraDropTool() {
           })}
         </div>
       )}
-      {/* Fullscreen Media Lightbox Modal */}
-      {previewItem && (
-        <div
-          className="fixed inset-0 z-[98] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
-          onClick={() => setPreviewItem(null)}
-        >
+      {/* Fullscreen Media Lightbox Modal (Centered via Portal) */}
+      {previewItem &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[90dvh] w-full max-w-3xl flex-col items-center gap-3 rounded-3xl border border-white/15 bg-[#0E121B] p-4 shadow-2xl"
+            className="fixed inset-0 z-[125] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+            onClick={() => setPreviewItem(null)}
           >
-            <div className="flex w-full items-center justify-between gap-3">
-              <span className="truncate text-xs font-semibold text-white">{previewItem.name}</span>
-              <div className="flex items-center gap-2">
-                <a
-                  href={previewItem.url}
-                  download={previewItem.name}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  İndir
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPreviewItem(null)}
-                  className="cursor-pointer rounded-full border border-white/15 bg-white/10 p-1.5 text-white hover:bg-white/20"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex max-h-[90dvh] w-full max-w-3xl flex-col items-center gap-3 rounded-3xl border border-white/15 bg-[#0E121B] p-4 shadow-2xl"
+            >
+              <div className="flex w-full items-center justify-between gap-3">
+                <span className="truncate text-xs font-semibold text-white">{previewItem.name}</span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={previewItem.url}
+                    download={previewItem.name}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-400"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    İndir
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewItem(null)}
+                    aria-label="Kapat"
+                    className="cursor-pointer rounded-full border border-white/15 bg-white/10 p-1.5 text-white hover:bg-white/20"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
+              {isImageFile(previewItem) ? (
+                <img
+                  src={previewItem.url}
+                  alt={previewItem.name}
+                  className="max-h-[75dvh] w-auto rounded-2xl object-contain"
+                />
+              ) : (
+                <video
+                  key={previewItem.id}
+                  src={previewItem.url}
+                  controls
+                  autoPlay
+                  muted
+                  playsInline
+                  preload="auto"
+                  className="max-h-[75dvh] w-full rounded-2xl bg-black"
+                />
+              )}
             </div>
-            {previewItem.mime?.startsWith('image/') ? (
-              <img
-                src={previewItem.url}
-                alt={previewItem.name}
-                className="max-h-[75dvh] w-auto rounded-2xl object-contain"
-              />
-            ) : (
-              <video
-                src={previewItem.url}
-                controls
-                autoPlay
-                playsInline
-                className="max-h-[75dvh] w-full rounded-2xl bg-black"
-              />
-            )}
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
