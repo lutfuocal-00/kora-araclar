@@ -83,7 +83,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const rl = await checkRateLimit(`drop:${ipHash}`, 240, 120);
+    const rl = await checkRateLimit(`drop:${ipHash}`, 800, 120);
     if (!rl.allowed) {
       return res.status(429).json({ ok: false, error: 'Çok fazla sinyal isteği.' });
     }

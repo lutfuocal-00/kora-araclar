@@ -211,6 +211,7 @@ export default function KoraDropTool() {
   const progressRef = useRef(null);
   const receivedRef = useRef(null);
   const pcMapRef = useRef(new Map());
+  const pendingIceRef = useRef(new Map());
   const dcRef = useRef(null);
   const transferStartedAtRef = useRef(0);
   const transferCancelRef = useRef(false);
@@ -564,20 +565,46 @@ export default function KoraDropTool() {
   const createPeerConnection = useCallback(
     (targetPeerId, targetPeerName, isInitiator) => {
       closeActivePeer(targetPeerId);
+      pendingIceRef.current.delete(targetPeerId);
       const pc = new RTCPeerConnection(ICE_CONFIG);
       pcMapRef.current.set(targetPeerId, pc);
 
+      let iceBuffer = [];
+      let iceFlushTimer = null;
+      const flushIce = () => {
+        iceFlushTimer = null;
+        if (!iceBuffer.length) return;
+        const batch = iceBuffer;
+        iceBuffer = [];
+        postSignal({
+          action: 'signal',
+          peerId: identity.peerId,
+          fromName: displayNameRef.current,
+          fromDevice: identity.device,
+          toPeerId: targetPeerId,
+          signalType: 'ice_batch',
+          payload: batch,
+        }).catch(() => {});
+      };
+
       pc.onicecandidate = (ev) => {
         if (ev.candidate) {
-          postSignal({
-            action: 'signal',
-            peerId: identity.peerId,
-            fromName: displayNameRef.current,
-            fromDevice: identity.device,
-            toPeerId: targetPeerId,
-            signalType: 'ice',
-            payload: ev.candidate,
-          }).catch(() => {});
+          iceBuffer.push(ev.candidate);
+          if (!iceFlushTimer) {
+            iceFlushTimer = setTimeout(flushIce, 60);
+          }
+        } else if (iceBuffer.length) {
+          clearTimeout(iceFlushTimer);
+          flushIce();
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed') {
+          clearTimeout(iceFlushTimer);
+          setErrorMsg('P2P bağlantı kurulamadı. Aynı Wi-Fi veya oda koduyla tekrar deneyin.');
+          setStatusMsg('');
+          setTransferState(null);
         }
       };
 
@@ -605,7 +632,7 @@ export default function KoraDropTool() {
       if (!active) return;
       clearTimeout(timerId);
       const isBurst = Date.now() < fastPollUntilRef.current;
-      timerId = setTimeout(tick, isBurst ? 300 : 1200);
+      timerId = setTimeout(tick, isBurst ? 450 : 1500);
     };
 
     const tick = async () => {
@@ -668,6 +695,11 @@ export default function KoraDropTool() {
 
               const pc = createPeerConnection(sig.fromPeerId, sig.fromName, false);
               await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+              const queuedIce = pendingIceRef.current.get(sig.fromPeerId) || [];
+              pendingIceRef.current.delete(sig.fromPeerId);
+              for (const cand of queuedIce) {
+                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              }
               const answer = await pc.createAnswer();
               await pc.setLocalDescription(answer);
               await postSignal({
@@ -683,11 +715,29 @@ export default function KoraDropTool() {
               const pc = pcMapRef.current.get(sig.fromPeerId);
               if (pc) {
                 await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+                const queuedIce = pendingIceRef.current.get(sig.fromPeerId) || [];
+                pendingIceRef.current.delete(sig.fromPeerId);
+                for (const cand of queuedIce) {
+                  await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+                }
               }
-            } else if (sig.signalType === 'ice') {
+            } else if (sig.signalType === 'ice' || sig.signalType === 'ice_batch') {
+              const candidates =
+                sig.signalType === 'ice_batch'
+                  ? Array.isArray(sig.payload)
+                    ? sig.payload
+                    : []
+                  : sig.payload
+                  ? [sig.payload]
+                  : [];
               const pc = pcMapRef.current.get(sig.fromPeerId);
-              if (pc && sig.payload) {
-                await pc.addIceCandidate(new RTCIceCandidate(sig.payload)).catch(() => {});
+              if (pc && pc.remoteDescription) {
+                for (const cand of candidates) {
+                  await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+                }
+              } else if (candidates.length > 0) {
+                const prev = pendingIceRef.current.get(sig.fromPeerId) || [];
+                pendingIceRef.current.set(sig.fromPeerId, [...prev, ...candidates]);
               }
             }
           }
