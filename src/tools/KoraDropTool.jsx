@@ -159,6 +159,7 @@ const ICE_CONFIG = {
 };
 
 const CHUNK_SIZE = 16 * 1024;
+const READ_BLOCK_SIZE = 4 * 1024 * 1024;
 
 export default function KoraDropTool() {
   const [identity] = useState(detectDeviceIdentity);
@@ -213,6 +214,7 @@ export default function KoraDropTool() {
   const pcMapRef = useRef(new Map());
   const pendingIceRef = useRef(new Map());
   const dcRef = useRef(null);
+  const wakeLockRef = useRef(null);
   const transferStartedAtRef = useRef(0);
   const transferCancelRef = useRef(false);
   const fastPollUntilRef = useRef(0);
@@ -255,12 +257,33 @@ export default function KoraDropTool() {
     }
   }, []);
 
+  const acquireWakeLock = useCallback(async () => {
+    try {
+      if (!wakeLockRef.current && typeof navigator !== 'undefined' && navigator.wakeLock?.request) {
+        wakeLockRef.current = await navigator.wakeLock.request('screen');
+      }
+    } catch {
+      // ignore unsupported or rejected wake lock
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(async () => {
+    try {
+      await wakeLockRef.current?.release();
+    } catch {
+      // ignore
+    } finally {
+      wakeLockRef.current = null;
+    }
+  }, []);
+
   const sendQueuedOverChannel = useCallback(async (dc, targetPeerId, targetPeerName) => {
     const { files, text } = sendQueueRef.current;
     const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
     let sentBytes = 0;
     transferStartedAtRef.current = performance.now();
     transferCancelRef.current = false;
+    acquireWakeLock();
 
     try {
       if (text && !files.length) {
@@ -271,12 +294,17 @@ export default function KoraDropTool() {
         return;
       }
 
-      dc.bufferedAmountLowThreshold = 128 * 1024;
+      const pc = pcMapRef.current.get(targetPeerId);
+      const maxSctpMsg = pc?.sctp?.maxMessageSize || 65536;
+      const chunkSize = Math.min(63 * 1024, Math.max(CHUNK_SIZE, maxSctpMsg - 1024));
+      const lowThreshold = 512 * 1024;
+      const highWaterMark = 2 * 1024 * 1024;
+      dc.bufferedAmountLowThreshold = lowThreshold;
 
       const waitBuffer = () =>
         new Promise((resolve, reject) => {
           if (dc.readyState !== 'open') return reject(new Error('Bağlantı kapandı'));
-          if (dc.bufferedAmount <= 128 * 1024 || transferCancelRef.current) return resolve();
+          if (dc.bufferedAmount <= lowThreshold || transferCancelRef.current) return resolve();
 
           let settled = false;
           const cleanup = () => {
@@ -293,13 +321,13 @@ export default function KoraDropTool() {
             else resolve();
           };
           const onLow = () => {
-            if (dc.bufferedAmount <= 128 * 1024 || transferCancelRef.current) finish();
+            if (dc.bufferedAmount <= lowThreshold || transferCancelRef.current) finish();
           };
           const onClose = () => finish(new Error('Bağlantı kapandı'));
           const pollId = setInterval(() => {
             if (dc.readyState !== 'open') finish(new Error('Bağlantı kapandı'));
-            else if (dc.bufferedAmount <= 128 * 1024 || transferCancelRef.current) finish();
-          }, 40);
+            else if (dc.bufferedAmount <= lowThreshold || transferCancelRef.current) finish();
+          }, 10);
 
           dc.addEventListener('bufferedamountlow', onLow);
           dc.addEventListener('close', onClose);
@@ -325,35 +353,47 @@ export default function KoraDropTool() {
         while (offset < file.size) {
           if (transferCancelRef.current) break;
           if (dc.readyState !== 'open') throw new Error('Bağlantı kapandı');
-          if (dc.bufferedAmount > 256 * 1024) {
-            await waitBuffer();
-          }
-          if (transferCancelRef.current) break;
-          const slice = file.slice(offset, offset + CHUNK_SIZE);
-          const buf = await slice.arrayBuffer();
-          if (!buf || buf.byteLength === 0) {
+
+          const blockEnd = Math.min(file.size, offset + READ_BLOCK_SIZE);
+          const blockBuf = await file.slice(offset, blockEnd).arrayBuffer();
+          if (!blockBuf || blockBuf.byteLength === 0) {
             throw new Error('Dosya cihazdan okunamadı.');
           }
-          dc.send(buf);
-          offset += buf.byteLength;
-          sentBytes += buf.byteLength;
-          const now = performance.now();
-          if (now - lastUiUpdate >= 120 || sentBytes >= totalBytes) {
-            lastUiUpdate = now;
-            const elapsedSec = Math.max(0.25, (now - transferStartedAtRef.current) / 1000);
-            const speedBps = sentBytes / elapsedSec;
-            const etaSec = speedBps > 0 ? Math.max(0, Math.round((totalBytes - sentBytes) / speedBps)) : 0;
-            setTransferState({
-              direction: 'send',
-              peerId: targetPeerId,
-              peerName: targetPeerName,
-              currentFile: file.name,
-              progress: totalBytes > 0 ? Math.min(100, Math.round((sentBytes / totalBytes) * 100)) : 100,
-              sentBytes,
-              totalBytes,
-              speedBps,
-              etaSec,
-            });
+
+          const view = new Uint8Array(blockBuf);
+          let pos = 0;
+          while (pos < view.byteLength) {
+            if (transferCancelRef.current) break;
+            if (dc.readyState !== 'open') throw new Error('Bağlantı kapandı');
+            if (dc.bufferedAmount > highWaterMark) {
+              await waitBuffer();
+            }
+            if (transferCancelRef.current) break;
+            const end = Math.min(view.byteLength, pos + chunkSize);
+            dc.send(view.subarray(pos, end));
+            const sentLen = end - pos;
+            pos = end;
+            offset += sentLen;
+            sentBytes += sentLen;
+
+            const now = performance.now();
+            if (now - lastUiUpdate >= 120 || sentBytes >= totalBytes) {
+              lastUiUpdate = now;
+              const elapsedSec = Math.max(0.25, (now - transferStartedAtRef.current) / 1000);
+              const speedBps = sentBytes / elapsedSec;
+              const etaSec = speedBps > 0 ? Math.max(0, Math.round((totalBytes - sentBytes) / speedBps)) : 0;
+              setTransferState({
+                direction: 'send',
+                peerId: targetPeerId,
+                peerName: targetPeerName,
+                currentFile: file.name,
+                progress: totalBytes > 0 ? Math.min(100, Math.round((sentBytes / totalBytes) * 100)) : 100,
+                sentBytes,
+                totalBytes,
+                speedBps,
+                etaSec,
+              });
+            }
           }
         }
 
@@ -381,8 +421,10 @@ export default function KoraDropTool() {
       if (!transferCancelRef.current) {
         setErrorMsg('Aktarım sırasında bağlantı kesildi.');
       }
+    } finally {
+      releaseWakeLock();
     }
-  }, []);
+  }, [acquireWakeLock, releaseWakeLock]);
 
   const setupDataChannel = useCallback(
     (dc, peerId, peerName, isInitiator) => {
@@ -519,6 +561,7 @@ export default function KoraDropTool() {
               ...prev,
             ]);
           } else if (msg.type === 'all_done') {
+            releaseWakeLock();
             setTransferState(null);
             if (soundEnabledRef.current) playFeedback('done');
             setStatusMsg('Aktarım tamamlandı! Dosyalarınızı aşağıdan indirebilirsiniz.');
@@ -920,6 +963,7 @@ export default function KoraDropTool() {
     if (!incomingOffer) return;
     const targetPeerId = incomingOffer.peerId;
     setIncomingOffer(null);
+    acquireWakeLock();
     if (dcRef.current && dcRef.current.readyState === 'open') {
       pendingAcceptPeerRef.current = null;
       transferStartedAtRef.current = performance.now();
