@@ -69,15 +69,13 @@ export default function ThemeCustomizer({
           className="fixed top-18 right-3 left-3 z-50 max-h-[82dvh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/95 p-5 text-[var(--ink-primary)] shadow-2xl backdrop-blur-xl sm:top-20 sm:right-8 sm:left-auto sm:w-[310px]"
         >
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-            <span className="font-mono-tech text-[11px] font-medium">
-              TEMA &amp; RENK STÜDYOSU
-            </span>
+            <span className="text-sm font-semibold">Renkler</span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={onReset}
-                title="Varsayılana dön"
-                aria-label="Varsayılana dön"
+                title="Sıfırla"
+                aria-label="Sıfırla"
                 className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -85,7 +83,7 @@ export default function ThemeCustomizer({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Paneli kapat"
+                aria-label="Kapat"
                 className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-white/10 hover:text-[var(--ink-primary)]"
               >
                 <X className="h-3.5 w-3.5" />
@@ -93,92 +91,78 @@ export default function ThemeCustomizer({
             </div>
           </div>
 
-          {/* Color Mode: Per-Card Dynamic vs Fixed */}
-          <div className="mt-4">
-            <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
-              ARKA PLAN RENK MODU
-            </p>
-            <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-1">
-              {[
-                { id: true, label: 'Kartlara Göre' },
-                { id: false, label: 'Sabit Renk' },
-              ].map((opt) => {
-                const active = (themeConfig.dynamicAccent !== false) === opt.id;
-                return (
-                  <button
-                    key={String(opt.id)}
-                    type="button"
-                    onClick={() =>
-                      onChangeThemeConfig({
-                        ...themeConfig,
-                        dynamicAccent: opt.id,
-                      })
-                    }
-                    className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)] shadow-sm'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+          {/* Color Mode */}
+          <div className="mt-3.5 grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-1">
+            {[
+              { id: true, label: 'Kartlara Göre' },
+              { id: false, label: 'Sabit Renk' },
+            ].map((opt) => {
+              const active = (themeConfig.dynamicAccent !== false) === opt.id;
+              return (
+                <button
+                  key={String(opt.id)}
+                  type="button"
+                  onClick={() =>
+                    onChangeThemeConfig({
+                      ...themeConfig,
+                      dynamicAccent: opt.id,
+                    })
+                  }
+                  className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)] shadow-sm'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Presets */}
-          <div className="mt-4">
-            <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
-              HAZIR ATMOSFERLER
-            </p>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              {THEME_PRESETS.map((preset) => {
-                const isSelected =
-                  themeConfig.bgColor.toLowerCase() === preset.bgColor.toLowerCase() &&
-                  themeConfig.horizonColor.toLowerCase() === preset.horizonColor.toLowerCase();
+          <div className="mt-3.5 grid grid-cols-2 gap-2">
+            {THEME_PRESETS.map((preset) => {
+              const isSelected =
+                themeConfig.bgColor.toLowerCase() === preset.bgColor.toLowerCase() &&
+                themeConfig.horizonColor.toLowerCase() === preset.horizonColor.toLowerCase();
 
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() =>
-                      onChangeThemeConfig({
-                        ...preset,
-                        dynamicAccent: themeConfig.dynamicAccent ?? true,
-                      })
-                    }
-                    className={`flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition-colors ${
-                      isSelected
-                        ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)]/10 font-medium'
-                        : 'border-[var(--border-subtle)] hover:bg-[var(--ink-primary)]/5'
-                    }`}
-                  >
-                    <span
-                      style={{
-                        background: `linear-gradient(135deg, ${preset.bgColor} 45%, ${preset.horizonColor} 100%)`,
-                      }}
-                      className="h-4 w-4 shrink-0 rounded-full border border-white/20"
-                    />
-                    <span className="truncate">{preset.name}</span>
-                  </button>
-                );
-              })}
-            </div>
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() =>
+                    onChangeThemeConfig({
+                      ...preset,
+                      dynamicAccent: themeConfig.dynamicAccent ?? true,
+                    })
+                  }
+                  className={`flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition-colors ${
+                    isSelected
+                      ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)]/10 font-medium'
+                      : 'border-[var(--border-subtle)] hover:bg-[var(--ink-primary)]/5'
+                  }`}
+                >
+                  <span
+                    style={{
+                      background: `linear-gradient(135deg, ${preset.bgColor} 45%, ${preset.horizonColor} 100%)`,
+                    }}
+                    className="h-4 w-4 shrink-0 rounded-full border border-white/20"
+                  />
+                  <span className="truncate">{preset.name}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Custom Color Pickers */}
-          <div className="mt-5 space-y-3 border-t border-[var(--border-subtle)] pt-4">
-            <p className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
-              ÖZEL RENK AYARLARI
-            </p>
-
-            <label className="flex cursor-pointer items-center justify-between text-xs">
-              <span>Arka Plan Rengi</span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[10px] text-[var(--ink-muted)] uppercase">
-                  {themeConfig.bgColor}
-                </span>
+          {/* Collapsible Custom Color Pickers */}
+          <details className="mt-4 border-t border-[var(--border-subtle)] pt-3">
+            <summary className="cursor-pointer list-none text-xs font-medium text-[var(--ink-muted)] select-none hover:text-[var(--ink-primary)]">
+              Özel Renk Ayarları ▾
+            </summary>
+            <div className="mt-3 space-y-2.5">
+              <label className="flex cursor-pointer items-center justify-between text-xs">
+                <span>Arka Plan</span>
                 <input
                   type="color"
                   value={themeConfig.bgColor}
@@ -190,15 +174,10 @@ export default function ThemeCustomizer({
                   }
                   className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
                 />
-              </div>
-            </label>
+              </label>
 
-            <label className="flex cursor-pointer items-center justify-between text-xs">
-              <span>Ufuk / Atmosfer Işığı</span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[10px] text-[var(--ink-muted)] uppercase">
-                  {themeConfig.horizonColor}
-                </span>
+              <label className="flex cursor-pointer items-center justify-between text-xs">
+                <span>Atmosfer Işığı</span>
                 <input
                   type="color"
                   value={themeConfig.horizonColor}
@@ -210,15 +189,10 @@ export default function ThemeCustomizer({
                   }
                   className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
                 />
-              </div>
-            </label>
+              </label>
 
-            <label className="flex cursor-pointer items-center justify-between text-xs">
-              <span>Yazı Rengi</span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[10px] text-[var(--ink-muted)] uppercase">
-                  {themeConfig.inkColor}
-                </span>
+              <label className="flex cursor-pointer items-center justify-between text-xs">
+                <span>Yazı Rengi</span>
                 <input
                   type="color"
                   value={themeConfig.inkColor}
@@ -230,31 +204,31 @@ export default function ThemeCustomizer({
                   }
                   className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
                 />
-              </div>
-            </label>
+              </label>
 
-            <div className="pt-1">
-              <div className="flex items-center justify-between text-xs">
-                <span>Ufuk Parlaklığı</span>
-                <span className="font-mono text-[10px] text-[var(--ink-muted)]">
-                  %{themeConfig.glowIntensity}
-                </span>
+              <div className="pt-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span>Parlaklık</span>
+                  <span className="font-mono text-[10px] text-[var(--ink-muted)]">
+                    %{themeConfig.glowIntensity}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={themeConfig.glowIntensity}
+                  onChange={(e) =>
+                    onChangeThemeConfig({
+                      ...themeConfig,
+                      glowIntensity: Number(e.target.value),
+                    })
+                  }
+                  className="mt-1.5 w-full cursor-pointer accent-[var(--ink-primary)]"
+                />
               </div>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={themeConfig.glowIntensity}
-                onChange={(e) =>
-                  onChangeThemeConfig({
-                    ...themeConfig,
-                    glowIntensity: Number(e.target.value),
-                  })
-                }
-                className="mt-1.5 w-full cursor-pointer accent-[var(--ink-primary)]"
-              />
             </div>
-          </div>
+          </details>
         </motion.div>
       )}
     </AnimatePresence>

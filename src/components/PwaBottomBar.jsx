@@ -334,33 +334,32 @@ export default function PwaBottomBar({
               onClick={(e) => e.stopPropagation()}
               className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-5 text-[var(--ink-primary)] shadow-2xl"
             >
-              <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
-                <div>
-                  <h2 className="text-base font-semibold">Alt Paneli Özelleştir</h2>
-                  <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-                    En az 2, en fazla {MAX_DOCK_ITEMS} buton seçebilirsin ({dockIds.length}/
-                    {MAX_DOCK_ITEMS}).
-                  </p>
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3.5">
+                <h2 className="text-base font-semibold">
+                  Alt Bar{' '}
+                  <span className="text-xs font-normal text-[var(--ink-muted)]">
+                    ({dockIds.length}/{MAX_DOCK_ITEMS})
+                  </span>
+                </h2>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => saveDockIds(DEFAULT_DOCK_IDS)}
+                    aria-label="Varsayılana Sıfırla"
+                    title="Varsayılana Sıfırla"
+                    className="cursor-pointer rounded-full border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeCustomizing}
+                    aria-label="Kapat"
+                    className="cursor-pointer rounded-full border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={closeCustomizing}
-                  aria-label="Kapat"
-                  className="cursor-pointer rounded-full border border-[var(--border-subtle)] p-1.5 text-[var(--ink-muted)]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="mt-3 flex justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => saveDockIds(DEFAULT_DOCK_IDS)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-medium"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>Varsayılana Sıfırla</span>
-                </button>
               </div>
 
               <div className="mt-3 grid flex-1 grid-cols-2 gap-2 overflow-y-auto pr-1">
