@@ -39,6 +39,9 @@ export const CYBER_OPERATIONS = [
   { id: 'html_unescape', name: 'HTML Entity Çöz', category: 'Kodlama' },
   { id: 'to_unicode', name: 'Unicode Escape (\\u)', category: 'Kodlama' },
   { id: 'from_unicode', name: 'Unicode Unescape', category: 'Kodlama' },
+  { id: 'from_uuencode', name: 'UUEncode Çöz', category: 'Kodlama' },
+  { id: 'to_uuencode', name: 'UUEncode Kodla', category: 'Kodlama' },
+  { id: 'from_qp', name: 'Quoted-Printable Çöz', category: 'Kodlama' },
 
   // Şifreleme (23)
   { id: 'aes_gcm_enc', name: 'AES-GCM Şifrele (Base64)', category: 'Şifreleme', param: 'key', defaultParam: 'kora-gizli' },
@@ -296,7 +299,27 @@ export async function runCyberOperation(input, op) {
     case 'html_escape':
       return input.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     case 'html_unescape':
-      return input.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+      return input
+        .replace(/&#(\d+);/g, (_, dec) => {
+          const cp = parseInt(dec, 10);
+          return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _;
+        })
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+          const cp = parseInt(hex, 16);
+          return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _;
+        })
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&nbsp;/g, ' ');
+    case 'from_uuencode':
+      return decodeUuencode(input);
+    case 'to_uuencode':
+      return encodeUuencode(input);
+    case 'from_qp':
+      return decodeQuotedPrintable(input);
     case 'to_unicode':
       return Array.from(input)
         .map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
@@ -806,4 +829,82 @@ function md5Hex(str) {
       [0, 8, 16, 24].map((sh) => ((w >>> sh) & 255).toString(16).padStart(2, '0')).join('')
     )
     .join('');
+}
+
+function decodeUuencode(text) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  const bytes = [];
+  let started = false;
+  const hasHeader = lines.some((l) => /^begin\s+[0-7]{3,4}\s+/i.test(l.trim()));
+
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\r$/, '');
+    if (hasHeader && !started) {
+      if (/^begin\s+[0-7]{3,4}\s+/i.test(line.trim())) started = true;
+      continue;
+    }
+    if (line.trim() === 'end' || line === '`' || line === '') {
+      if (line.trim() === 'end') break;
+      continue;
+    }
+    const lenCode = line.charCodeAt(0);
+    const lineLen = lenCode === 96 ? 0 : (lenCode - 32) & 63;
+    if (lineLen <= 0) continue;
+
+    let pos = 1;
+    let written = 0;
+    while (written < lineLen && pos < line.length) {
+      const c0 = ((line.charCodeAt(pos++) || 32) - 32) & 63;
+      const c1 = ((line.charCodeAt(pos++) || 32) - 32) & 63;
+      const c2 = ((line.charCodeAt(pos++) || 32) - 32) & 63;
+      const c3 = ((line.charCodeAt(pos++) || 32) - 32) & 63;
+
+      const b0 = (c0 << 2) | (c1 >> 4);
+      const b1 = ((c1 & 15) << 4) | (c2 >> 2);
+      const b2 = ((c2 & 3) << 6) | c3;
+
+      if (written < lineLen) { bytes.push(b0); written++; }
+      if (written < lineLen) { bytes.push(b1); written++; }
+      if (written < lineLen) { bytes.push(b2); written++; }
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+function encodeUuencode(text, filename = 'data.txt') {
+  const bytes = new TextEncoder().encode(text);
+  const out = [`begin 0644 ${filename}`];
+  const encChar = (v) => String.fromCharCode(v === 0 ? 96 : (v & 63) + 32);
+
+  for (let i = 0; i < bytes.length; i += 45) {
+    const chunk = bytes.slice(i, i + 45);
+    let line = encChar(chunk.length);
+    for (let j = 0; j < chunk.length; j += 3) {
+      const b0 = chunk[j] ?? 0;
+      const b1 = chunk[j + 1] ?? 0;
+      const b2 = chunk[j + 2] ?? 0;
+      line += encChar(b0 >> 2);
+      line += encChar(((b0 & 3) << 4) | (b1 >> 4));
+      line += encChar(((b1 & 15) << 2) | (b2 >> 6));
+      line += encChar(b2 & 63);
+    }
+    out.push(line);
+  }
+  out.push('`');
+  out.push('end');
+  return out.join('\n');
+}
+
+function decodeQuotedPrintable(text) {
+  const cleaned = String(text || '').replace(/=\r?\n/g, '');
+  const bytes = [];
+  for (let i = 0; i < cleaned.length; i++) {
+    if (cleaned[i] === '=' && /^[0-9a-fA-F]{2}$/.test(cleaned.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(cleaned.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(cleaned.charCodeAt(i) & 255);
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
 }

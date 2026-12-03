@@ -129,6 +129,10 @@ export default function CyberChefTool() {
       if (/^[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+$/.test(trimmed)) {
         matched = { id: 'jwt_decode', name: 'JWT Çöz (Header+Payload)' };
       }
+      // 1b. UUEncode
+      else if (/^begin\s+[0-7]{3,4}\s+\S+/m.test(trimmed)) {
+        matched = { id: 'from_uuencode', name: 'UUEncode Çöz' };
+      }
       // 2. Gzip Base64 (magic prefix H4sI)
       else if (/^H4sI[A-Za-z0-9+/]+=*$/.test(trimmed)) {
         try {
@@ -199,8 +203,13 @@ export default function CyberChefTool() {
       }
 
       // 11. HTML Entity
-      if (!matched && /&(?:amp|lt|gt|quot|#\d+|#x[0-9a-fA-F]+);/.test(trimmed)) {
+      if (!matched && /&(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[0-9a-fA-F]+);/.test(trimmed)) {
         matched = { id: 'html_unescape', name: 'HTML Entity Çöz' };
+      }
+
+      // 11b. Quoted-Printable
+      if (!matched && /(?:=[0-9A-F]{2}){2,}/.test(trimmed)) {
+        matched = { id: 'from_qp', name: 'Quoted-Printable Çöz' };
       }
 
       // 12. URL Encoded
