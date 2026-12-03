@@ -43,6 +43,7 @@ export default function CurrencyGoldTool() {
     { id: 'b1', qty: '100', code: 'USD' },
     { id: 'b2', qty: '1', code: 'CEYREK' },
   ]);
+  const [calcTab, setCalcTab] = useState('converter'); // 'converter' | 'basket'
 
   const loadRates = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -227,10 +228,36 @@ export default function CurrencyGoldTool() {
         </div>
       )}
 
+      {/* Mobile Tab Switcher (Converter / Basket) */}
+      <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-1 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setCalcTab('converter')}
+          className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            calcTab === 'converter'
+              ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+              : 'text-[var(--ink-muted)]'
+          }`}
+        >
+          Çevirici
+        </button>
+        <button
+          type="button"
+          onClick={() => setCalcTab('basket')}
+          className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            calcTab === 'basket'
+              ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+              : 'text-[var(--ink-muted)]'
+          }`}
+        >
+          Sepet ({basket.length})
+        </button>
+      </div>
+
       {/* Converter + Basket Calculator */}
       <div className="grid min-w-0 gap-5 lg:grid-cols-12">
         {/* Quick Converter */}
-        <div className="min-w-0 space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 lg:col-span-6">
+        <div className={`min-w-0 space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 lg:col-span-6 ${calcTab === 'converter' ? 'block' : 'hidden lg:block'}`}>
           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)]">
             <ArrowLeftRight className="h-4 w-4 shrink-0" />
             <span>Anlık Döviz &amp; Altın Çevirici</span>
@@ -291,7 +318,7 @@ export default function CurrencyGoldTool() {
         </div>
 
         {/* Multi-Asset Portfolio Calculator */}
-        <div className="min-w-0 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 lg:col-span-6">
+        <div className={`min-w-0 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 lg:col-span-6 ${calcTab === 'basket' ? 'block' : 'hidden lg:block'}`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)]">
               <Calculator className="h-4 w-4" />

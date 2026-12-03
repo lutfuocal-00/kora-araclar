@@ -95,27 +95,21 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
         >
           <Icon className="h-4 w-4 sm:h-6 sm:w-6" />
         </div>
-        <h3 className="mt-2 text-base leading-tight font-semibold tracking-tight sm:mt-4 sm:text-3xl lg:text-4xl">
-          {tool.name}
+        <h3 className="mt-2.5 text-lg leading-tight font-semibold tracking-tight sm:mt-4 sm:text-3xl lg:text-4xl">
+          {tool.short || tool.name}
         </h3>
-        <p className="mt-1 line-clamp-2 max-w-md text-[11px] leading-snug text-[var(--ink-muted)] sm:mt-2.5 sm:text-sm sm:leading-relaxed">
-          {tool.desc}
-        </p>
         <span
           style={{
             borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
             backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
           }}
-          className="mt-2.5 inline-flex items-center rounded-full border px-4 py-1 text-[11px] font-semibold text-[var(--ink-primary)] transition-transform active:scale-95 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs"
+          className="mt-3 inline-flex items-center rounded-full border px-4 py-1 text-[11px] font-semibold text-[var(--ink-primary)] transition-transform active:scale-95 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs"
         >
-          Aracı Aç
+          Aç
         </span>
       </div>
 
-      {/* Minimal Bottom Accent (Desktop only so mobile card stays airy) */}
-      <div className="relative z-10 hidden items-center justify-center font-mono text-[10px] tracking-[0.12em] text-[var(--ink-muted)]/70 uppercase sm:flex">
-        <span>Cihazında çalışır · Kayıt gerekmez</span>
-      </div>
+      <div aria-hidden="true" className="h-2" />
     </div>
   );
 }

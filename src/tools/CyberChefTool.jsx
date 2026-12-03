@@ -30,6 +30,7 @@ export default function CyberChefTool() {
   const [output, setOutput] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [mobileTab, setMobileTab] = useState('io'); // 'io' | 'ops' | 'recipe'
 
   useEffect(() => {
     let cancelled = false;
@@ -310,9 +311,31 @@ export default function CyberChefTool() {
         </button>
       </div>
 
+      {/* Mobile Tabs */}
+      <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-1 lg:hidden">
+        {[
+          { id: 'io', label: 'Girdi / Çıktı' },
+          { id: 'ops', label: 'İşlemler' },
+          { id: 'recipe', label: `Tarif (${recipe.length})` },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setMobileTab(t.id)}
+            className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              mobileTab === t.id
+                ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                : 'text-[var(--ink-muted)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Column 1: Searchable 50+ Operation Library */}
-        <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 lg:col-span-3">
+        <div className={`min-w-0 flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 lg:col-span-3 lg:flex ${mobileTab === 'ops' ? 'flex' : 'hidden'}`}>
           <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
             İŞLEMLER ({filteredOps.length})
           </span>
@@ -349,7 +372,7 @@ export default function CyberChefTool() {
         </div>
 
         {/* Column 2: Active Recipe Pipeline */}
-        <div className="min-w-0 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 lg:col-span-4">
+        <div className={`min-w-0 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 lg:col-span-4 lg:block ${mobileTab === 'recipe' ? 'block' : 'hidden'}`}>
           <div className="flex items-center justify-between">
             <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
               TARİF ZİNCİRİ ({recipe.length} ADIM)
@@ -436,7 +459,7 @@ export default function CyberChefTool() {
         </div>
 
         {/* Column 3: Input -> Output */}
-        <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+        <div className={`min-w-0 flex-col gap-4 lg:col-span-5 lg:flex ${mobileTab === 'io' ? 'flex' : 'hidden'}`}>
           <div>
             <label className="font-mono-tech block text-[10px] text-[var(--ink-muted)]">
               GİRDİ (INPUT)

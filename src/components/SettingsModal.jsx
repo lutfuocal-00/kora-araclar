@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Bug,
   Download,
   Layers,
   LayoutGrid,
@@ -26,6 +27,7 @@ export default function SettingsModal({
   onOpenSuggestions,
   onOpenPrivacy,
   onOpenSeal,
+  onOpenFeedback,
   onSelectView,
   isStandalone = false,
   onInstallApp,
@@ -200,6 +202,16 @@ export default function SettingsModal({
                   >
                     <Sparkles className="h-4 w-4 text-sky-400" />
                     <span>Kora Mührü</span>
+                  </button>
+                )}
+                {onOpenFeedback && (
+                  <button
+                    type="button"
+                    onClick={() => runAndClose(onOpenFeedback)}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-rose-400/25 bg-rose-500/10 px-3.5 py-3 text-left text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/20"
+                  >
+                    <Bug className="h-4 w-4 text-rose-300" />
+                    <span>Hata / Fikir Bildir</span>
                   </button>
                 )}
               </div>

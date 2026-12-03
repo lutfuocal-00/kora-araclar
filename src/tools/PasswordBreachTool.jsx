@@ -139,6 +139,7 @@ export default function PasswordBreachTool() {
   const [copied, setCopied] = useState(false);
 
   // Breach check state
+  const [activeTab, setActiveTab] = useState('generate'); // 'generate' | 'breach'
   const [checking, setChecking] = useState(false);
   const [breachResult, setBreachResult] = useState(null); // { count, prefix } | { error }
 
@@ -197,44 +198,71 @@ export default function PasswordBreachTool() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-subtle)] pb-5 sm:flex-row sm:items-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs text-emerald-400">
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>k-Anonymity · Parolanız asla gönderilmez (yalnızca SHA-1 ilk 5 karakter)</span>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+        <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('generate')}
+            className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'generate'
+                ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            Parola Üret
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('breach')}
+            className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'breach'
+                ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            Sızıntı Kontrol Et
+          </button>
         </div>
 
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('random');
-              setBreachResult(null);
-            }}
-            className={`cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors ${
-              mode === 'random'
-                ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            Rastgele Parola
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('passphrase');
-              setBreachResult(null);
-              setPassword(generatePassphrase(wordCount, separator, capWords));
-            }}
-            className={`cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors ${
-              mode === 'passphrase'
-                ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            Kelime Öbeği (Passphrase)
-          </button>
-        </div>
+        {activeTab === 'generate' ? (
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('random');
+                setBreachResult(null);
+              }}
+              className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                mode === 'random'
+                  ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              Rastgele
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('passphrase');
+                setBreachResult(null);
+                setPassword(generatePassphrase(wordCount, separator, capWords));
+              }}
+              className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                mode === 'passphrase'
+                  ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              Kelime Öbeği
+            </button>
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] text-emerald-400">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            <span>k-Anonymity · Gizli</span>
+          </div>
+        )}
       </div>
 
       {/* Password Input / Display */}
@@ -304,8 +332,8 @@ export default function PasswordBreachTool() {
         </div>
       </div>
 
-      {/* Generator Options */}
-      {mode === 'random' ? (
+      {/* Generator Options (only in generate tab) */}
+      {activeTab === 'generate' && (mode === 'random' ? (
         <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/35 p-4">
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium text-[var(--ink-primary)]">Uzunluk</span>
@@ -443,17 +471,18 @@ export default function PasswordBreachTool() {
             </button>
           </div>
         </div>
-      )}
+      ))}
 
-      {/* Breach Check */}
+      {/* Breach Check (only in breach tab) */}
+      {activeTab === 'breach' && (
       <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/35 p-4 sm:flex-row sm:items-center">
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)]">
             <KeyRound className="h-4 w-4" />
-            <span>Veri Sızıntısı Kontrolü (Have I Been Pwned)</span>
+            <span>Veri Sızıntısı Kontrolü</span>
           </h3>
           <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            Parolanızın bilinen sızıntılarda geçip geçmediğini gizliliği koruyarak sorgulayın.
+            Parolanızın bilinen sızıntılarda geçip geçmediğini sorgulayın.
           </p>
         </div>
         <button
@@ -466,6 +495,7 @@ export default function PasswordBreachTool() {
           <span>{checking ? 'Sorgulanıyor...' : 'Sızıntıda Ara'}</span>
         </button>
       </div>
+      )}
 
       {breachResult && (
         <div

@@ -737,17 +737,6 @@ export default function App() {
                 </Suspense>
               )}
             </div>
-
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setFeedbackOpen(true)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/10 px-3.5 py-1.5 text-[11px] font-medium text-rose-200 transition-colors hover:bg-rose-500/20"
-              >
-                <Bug className="h-3.5 w-3.5" />
-                <span>Hata / Fikir Bildir</span>
-              </button>
-            </div>
           </motion.main>
         )}
 
@@ -778,6 +767,7 @@ export default function App() {
           onOpenSuggestions={() => setSuggestionsOpen(true)}
           onOpenPrivacy={() => setPrivacyOpen(true)}
           onOpenSeal={() => setSealOpen(true)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
           onSelectView={openView}
           isStandalone={isStandalone}
           onInstallApp={handleInstallApp}
