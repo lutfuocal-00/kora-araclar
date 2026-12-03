@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
 import {
+  analyzeSuspiciousInput,
   checkRateLimit,
+  getActiveBan,
   getAllSuggestions,
   getClientIp,
   hashIp,
   readJsonBody,
+  recordSecurityEvent,
   saveAllSuggestions,
   sendAdminPush,
 } from './_lib/store.js';
@@ -48,6 +51,14 @@ export default async function handler(req, res) {
     try {
       const ip = getClientIp(req);
       const ipHash = hashIp(ip);
+      const ban = await getActiveBan(ipHash);
+      if (ban) {
+        return res.status(403).json({
+          ok: false,
+          banned: true,
+          error: 'Güvenlik ihlali nedeniyle bu işlem engellendi. (5237 sayılı TCK m.243/244)',
+        });
+      }
       const rl = await checkRateLimit(`suggest:${ipHash}`, 3, 900);
       if (!rl.allowed) {
         return res.status(429).json({
@@ -60,6 +71,21 @@ export default async function handler(req, res) {
       const title = typeof body.title === 'string' ? body.title.trim().replace(/\s+/g, ' ') : '';
       const description = typeof body.description === 'string' ? body.description.trim().replace(/\s+/g, ' ') : '';
       const category = ALLOWED_CATEGORIES.has(body.category) ? body.category : 'Diğer';
+
+      const analysis = analyzeSuspiciousInput(`${title} ${description}`);
+      if (analysis.suspicious) {
+        await recordSecurityEvent({
+          type: 'injection',
+          ipHash,
+          country: req.headers['x-vercel-ip-country'] || '',
+          city: req.headers['x-vercel-ip-city'] || '',
+          device: String(req.headers['user-agent'] || '').slice(0, 36),
+          category: analysis.category,
+          preview: analysis.preview,
+          target: 'Öneri Panosu',
+        });
+        return res.status(400).json({ ok: false, error: 'Geçersiz veya zararlı içerik tespit edildi.' });
+      }
 
       if (title.length < 3 || title.length > 80) {
         return res.status(400).json({

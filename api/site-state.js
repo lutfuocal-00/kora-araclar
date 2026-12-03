@@ -1,6 +1,8 @@
 import {
   VALID_TOOL_IDS,
+  analyzeSuspiciousInput,
   checkRateLimit,
+  getActiveBan,
   getClientIp,
   getSiteConfig,
   hashIp,
@@ -9,6 +11,7 @@ import {
   recordActiveVisitor,
   recordDailyVisit,
   recordSearchQuery,
+  recordSecurityEvent,
   sendAdminPush,
 } from './_lib/store.js';
 
@@ -34,8 +37,13 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     try {
-      const config = await getSiteConfig();
-      return res.status(200).json({ ok: true, config });
+      const ipHash = hashIp(getClientIp(req));
+      const [config, ban] = await Promise.all([getSiteConfig(), getActiveBan(ipHash)]);
+      return res.status(200).json({
+        ok: true,
+        config,
+        banned: ban ? { scope: ban.scope, reason: ban.reason, expiresAt: ban.expiresAt } : null,
+      });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err?.message || 'Sunucu hatası' });
     }
@@ -44,6 +52,15 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const ipHash = hashIp(getClientIp(req));
+      const ban = await getActiveBan(ipHash);
+      if (ban) {
+        return res.status(403).json({
+          ok: false,
+          banned: true,
+          scope: ban.scope,
+          error: 'Güvenlik ihlali nedeniyle erişiminiz engellendi. (TCK m.243/244)',
+        });
+      }
       const rl = await checkRateLimit(`track:${ipHash}`, 60, 300);
       if (!rl.allowed) {
         return res.status(200).json({ ok: true, throttled: true });
@@ -56,6 +73,20 @@ export default async function handler(req, res) {
       const isSearch = body.type === 'search';
 
       if (isSearch) {
+        const analysis = analyzeSuspiciousInput(body.query);
+        if (analysis.suspicious) {
+          await recordSecurityEvent({
+            type: 'injection',
+            ipHash,
+            country: req.headers['x-vercel-ip-country'] || '',
+            city: req.headers['x-vercel-ip-city'] || '',
+            device: String(req.headers['user-agent'] || '').slice(0, 36),
+            category: analysis.category,
+            preview: analysis.preview,
+            target: 'Site İçi Arama',
+          });
+          return res.status(400).json({ ok: false, error: 'Geçersiz arama ifadesi.' });
+        }
         await recordSearchQuery(body.query);
         await recordActiveVisitor(ipHash);
         return res.status(200).json({ ok: true });

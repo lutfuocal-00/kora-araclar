@@ -1,22 +1,30 @@
 import crypto from 'node:crypto';
 import {
+  analyzeSuspiciousInput,
   appendAuditLog,
+  banIpHash,
   checkRateLimit,
   clearAuditLogs,
+  clearSecurityEvents,
+  getActiveBan,
   getAllSuggestions,
   getAuditLogs,
   getClientIp,
   getFeedbackItems,
+  getSecurityEvents,
   getSiteConfig,
   getToolStats,
   getTopSearchQueries,
   getVisitorStats,
   hashIp,
+  listActiveBans,
   readJsonBody,
+  recordSecurityEvent,
   saveAllSuggestions,
   saveFeedbackItems,
   saveSiteConfig,
   sendAdminPush,
+  unbanIpHash,
   verifyAdminPassword,
 } from './_lib/store.js';
 
@@ -52,6 +60,19 @@ export default async function handler(req, res) {
 
   const ipHash = hashIp(getClientIp(req));
   const deviceHint = getDeviceHint(req);
+  const activeBan = await getActiveBan(ipHash);
+  if (activeBan) {
+    return res.status(403).json({
+      ok: false,
+      banned: true,
+      scope: activeBan.scope,
+      reason: activeBan.reason,
+      expiresAt: activeBan.expiresAt,
+      error:
+        'Güvenlik ihlali nedeniyle erişiminiz engellendi. Yetkisiz erişim denemeleri 5237 sayılı TCK m.243/244 kapsamında kayıt altına alınmaktadır.',
+    });
+  }
+
   const auth = verifyAdminPassword(req);
   if (auth.notConfigured) {
     return res.status(503).json({
@@ -62,13 +83,27 @@ export default async function handler(req, res) {
   if (!auth.ok) {
     const rl = await checkRateLimit(`admin-fail:${ipHash}`, 5, 900);
     const attemptNum = 5 - rl.remaining;
-    await appendAuditLog({
-      type: 'failed_login',
-      detail: rl.allowed
-        ? `Hatalı yönetici şifresi denemesi (${attemptNum}/5)`
-        : '5 hatalı deneme aşıldı — IP 15 dk kilitlendi',
-      ipHash,
-    });
+    const providedPass = typeof req.headers['x-admin-password'] === 'string' ? req.headers['x-admin-password'] : '';
+    const analysis = analyzeSuspiciousInput(providedPass, { maskPlain: true });
+    await Promise.all([
+      appendAuditLog({
+        type: 'failed_login',
+        detail: rl.allowed
+          ? `Hatalı yönetici şifresi denemesi (${attemptNum}/5) — ${analysis.category}`
+          : '5 hatalı deneme aşıldı — IP 15 dk kilitlendi',
+        ipHash,
+      }),
+      recordSecurityEvent({
+        type: analysis.suspicious ? 'injection' : rl.allowed ? 'auth_fail' : 'lockout',
+        ipHash,
+        country: req.headers['x-vercel-ip-country'] || '',
+        city: req.headers['x-vercel-ip-city'] || '',
+        device: deviceHint,
+        category: rl.allowed ? analysis.category : 'Kilit Aşımı (5/5)',
+        preview: analysis.preview,
+        target: '/admin',
+      }),
+    ]);
     if (rl.allowed) {
       await sendAdminPush('onAdminLogin', {
         title: `⚠️ Hatalı Admin Şifresi (${attemptNum}/5)`,
@@ -119,6 +154,8 @@ export default async function handler(req, res) {
         searchQueries,
         auditLogs,
         feedbackItems,
+        securityEvents,
+        bans,
       ] = await Promise.all([
         getAllSuggestions(),
         getSiteConfig(),
@@ -127,6 +164,8 @@ export default async function handler(req, res) {
         getTopSearchQueries(12),
         getAuditLogs(),
         getFeedbackItems(),
+        getSecurityEvents(),
+        listActiveBans(),
       ]);
 
       const sorted = [...items].sort((a, b) => {
@@ -144,6 +183,9 @@ export default async function handler(req, res) {
         searchQueries,
         auditLogs,
         feedbackItems,
+        securityEvents,
+        bans,
+        currentIpHash: ipHash,
       });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err?.message || 'Sunucu hatası' });
@@ -276,6 +318,46 @@ export default async function handler(req, res) {
           ipHash,
         });
         return res.status(200).json({ ok: true, items: updated, auditLogs });
+      }
+
+      if (action === 'ban_ip') {
+        const targetHash = typeof body.ipHash === 'string' ? body.ipHash.trim() : '';
+        if (!targetHash) {
+          return res.status(400).json({ ok: false, error: 'Geçersiz IP özeti.' });
+        }
+        if (targetHash === ipHash) {
+          return res.status(400).json({ ok: false, error: 'Kendi mevcut oturumunu banlayamazsın.' });
+        }
+        const scope = body.scope === 'full' ? 'full' : 'api';
+        const durationMinutes = Number(body.durationMinutes);
+        const bans = await banIpHash({
+          ipHash: targetHash,
+          scope,
+          durationMinutes: Number.isFinite(durationMinutes) ? durationMinutes : 1440,
+          reason: body.reason || 'Şüpheli / yetkisiz erişim denemesi',
+        });
+        const auditLogs = await appendAuditLog({
+          type: 'security',
+          detail: `${targetHash.slice(0, 8)} banlandı (${scope === 'full' ? 'Tam Engel' : 'Admin/API'})`,
+          ipHash,
+        });
+        return res.status(200).json({ ok: true, bans, auditLogs });
+      }
+
+      if (action === 'unban_ip') {
+        const targetHash = typeof body.ipHash === 'string' ? body.ipHash.trim() : '';
+        const bans = await unbanIpHash(targetHash);
+        const auditLogs = await appendAuditLog({
+          type: 'security',
+          detail: `${targetHash.slice(0, 8)} banı kaldırıldı`,
+          ipHash,
+        });
+        return res.status(200).json({ ok: true, bans, auditLogs });
+      }
+
+      if (action === 'clear_security_events') {
+        const securityEvents = await clearSecurityEvents();
+        return res.status(200).json({ ok: true, securityEvents });
       }
 
       const { id, status } = body;

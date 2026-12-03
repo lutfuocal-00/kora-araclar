@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { checkRateLimit, getClientIp, getRedisClient, hashIp, readJsonBody } from './_lib/store.js';
+import { checkRateLimit, getActiveBan, getClientIp, getRedisClient, hashIp, readJsonBody } from './_lib/store.js';
 
 const NOTE_PREFIX = 'kora:secret-note:v1:';
 const TTL_SECONDS = 60 * 60; // 1 saat
@@ -15,6 +15,14 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const ipHash = hashIp(getClientIp(req));
+      const ban = await getActiveBan(ipHash);
+      if (ban) {
+        return res.status(403).json({
+          ok: false,
+          banned: true,
+          error: 'Güvenlik ihlali nedeniyle erişiminiz engellendi. (TCK m.243/244)',
+        });
+      }
       const rl = await checkRateLimit(`note-create:${ipHash}`, 30, 300);
       if (!rl.allowed) {
         return res.status(429).json({ ok: false, error: 'Çok fazla istek, biraz bekleyin.' });

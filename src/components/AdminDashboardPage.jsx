@@ -120,6 +120,11 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
   const [visitorStats, setVisitorStats] = useState(null);
   const [searchQueries, setSearchQueries] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [securityEvents, setSecurityEvents] = useState([]);
+  const [bans, setBans] = useState([]);
+  const [currentIpHash, setCurrentIpHash] = useState('');
+  const [banScopeMap, setBanScopeMap] = useState({});
+  const [banDurMap, setBanDurMap] = useState({});
   const [storageMode, setStorageMode] = useState('');
 
   const [announcement, setAnnouncement] = useState({
@@ -222,6 +227,9 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
       setVisitorStats(data.visitorStats && typeof data.visitorStats === 'object' ? data.visitorStats : null);
       setSearchQueries(Array.isArray(data.searchQueries) ? data.searchQueries : []);
       setAuditLogs(Array.isArray(data.auditLogs) ? data.auditLogs : []);
+      setSecurityEvents(Array.isArray(data.securityEvents) ? data.securityEvents : []);
+      setBans(Array.isArray(data.bans) ? data.bans : []);
+      setCurrentIpHash(typeof data.currentIpHash === 'string' ? data.currentIpHash : '');
       setStorageMode(data.storageMode || '');
       if (data.config) {
         setAnnouncement({
@@ -353,6 +361,8 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
       if (Array.isArray(data.items)) setItems(data.items);
       if (Array.isArray(data.feedbackItems)) setFeedbackItems(data.feedbackItems);
       if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
+      if (Array.isArray(data.securityEvents)) setSecurityEvents(data.securityEvents);
+      if (Array.isArray(data.bans)) setBans(data.bans);
       if (data.config) {
         setAnnouncement(data.config.announcement);
         setToolControls(data.config.toolControls);
@@ -1993,7 +2003,198 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
 
           {/* TAB 4: SECURITY AUDIT LOG */}
           {tab === 'security' && (
-            <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+            <div className="space-y-6">
+              {/* 1. Saldırı & Hatalı Giriş Tespitleri */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">Saldırı &amp; Hatalı Giriş Tespitleri</h2>
+                    <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                      Hatalı admin şifresi denemeleri, SQLi/XSS enjeksiyon girişimleri ve şüpheli taramalar
+                    </p>
+                  </div>
+                  {securityEvents.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => postAdmin({ action: 'clear_security_events' }, 'Saldırı kayıtları temizlendi.')}
+                      className="cursor-pointer rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    >
+                      Kayıtları Temizle
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-4 space-y-2.5">
+                  {securityEvents.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-[var(--ink-muted)]">
+                      Henüz şüpheli saldırı veya hatalı giriş kaydı yok.
+                    </p>
+                  ) : (
+                    securityEvents.map((ev) => {
+                      const isSelf = currentIpHash && ev.ipHash === currentIpHash;
+                      const isAlreadyBanned = bans.some((b) => b.ipHash === ev.ipHash);
+                      const selectedScope = banScopeMap[ev.id] || 'api';
+                      const selectedDur = banDurMap[ev.id] ?? 1440;
+                      const isCritical = ev.type === 'injection' || ev.type === 'lockout';
+
+                      return (
+                        <div
+                          key={ev.id}
+                          className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 p-4 text-xs sm:flex-row sm:items-center"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                                  isCritical
+                                    ? 'border border-rose-400/40 bg-rose-500/15 text-rose-300'
+                                    : 'border border-amber-400/40 bg-amber-500/15 text-amber-300'
+                                }`}
+                              >
+                                {ev.category}
+                              </span>
+                              <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                                {ev.target || '/admin'} · {ev.ipHash ? ev.ipHash.slice(0, 8) : '—'}
+                              </span>
+                              {isSelf && (
+                                <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">
+                                  Bu senin cihazın
+                                </span>
+                              )}
+                              {isAlreadyBanned && (
+                                <span className="rounded-full border border-rose-400/40 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-200">
+                                  Banlı
+                                </span>
+                              )}
+                            </div>
+
+                            {ev.preview && (
+                              <p className="font-mono-tech break-all text-[11px] text-[var(--ink-primary)]">
+                                Girdi: <span className="rounded bg-white/5 px-1.5 py-0.5">{ev.preview}</span>
+                              </p>
+                            )}
+
+                            <p className="text-[11px] text-[var(--ink-muted)]">
+                              {[ev.device, ev.city, ev.country].filter(Boolean).join(' · ') || 'Cihaz bilgisi yok'} ·{' '}
+                              {ev.at ? new Date(ev.at).toLocaleString('tr-TR') : ''}
+                            </p>
+                          </div>
+
+                          {!isSelf && ev.ipHash && !isAlreadyBanned && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={selectedScope}
+                                onChange={(e) =>
+                                  setBanScopeMap((prev) => ({ ...prev, [ev.id]: e.target.value }))
+                                }
+                                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-[11px] text-[var(--ink-primary)]"
+                              >
+                                <option value="api">Sadece Admin/API</option>
+                                <option value="full">Tam Site Engeli</option>
+                              </select>
+                              <select
+                                value={String(selectedDur)}
+                                onChange={(e) =>
+                                  setBanDurMap((prev) => ({ ...prev, [ev.id]: Number(e.target.value) }))
+                                }
+                                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-[11px] text-[var(--ink-primary)]"
+                              >
+                                <option value="60">1 Saat</option>
+                                <option value="1440">24 Saat</option>
+                                <option value="0">Kalıcı</option>
+                              </select>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  postAdmin(
+                                    {
+                                      action: 'ban_ip',
+                                      ipHash: ev.ipHash,
+                                      scope: selectedScope,
+                                      durationMinutes: selectedDur,
+                                      reason: `${ev.category} (${ev.target || '/admin'})`,
+                                    },
+                                    `${ev.ipHash.slice(0, 8)} banlandı.`
+                                  )
+                                }
+                                className="cursor-pointer rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30"
+                              >
+                                Banla
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* 2. Aktif Ban Listesi */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <h2 className="text-sm font-semibold">Aktif Ban Listesi ({bans.length})</h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                  Yanlışlıkla banladığın cihazların engelini buradan tek tıkla kaldırabilirsin.
+                </p>
+
+                <div className="mt-4 space-y-2">
+                  {bans.length === 0 ? (
+                    <p className="py-5 text-center text-xs text-[var(--ink-muted)]">
+                      Şu an banlı cihaz/IP yok.
+                    </p>
+                  ) : (
+                    bans.map((b) => (
+                      <div
+                        key={b.ipHash}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-400/25 bg-rose-500/5 px-4 py-3 text-xs"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono-tech font-semibold text-[var(--ink-primary)]">
+                              {b.ipHash.slice(0, 8)}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                b.scope === 'full'
+                                  ? 'border border-rose-400/40 bg-rose-500/20 text-rose-200'
+                                  : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
+                              }`}
+                            >
+                              {b.scope === 'full' ? 'Tam Site Engeli' : 'Sadece Admin/API'}
+                            </span>
+                            <span className="text-[11px] text-[var(--ink-muted)]">
+                              {b.expiresAt
+                                ? `Bitiş: ${new Date(b.expiresAt).toLocaleString('tr-TR')}`
+                                : 'Kalıcı'}
+                            </span>
+                          </div>
+                          {b.reason && (
+                            <p className="text-[11px] text-[var(--ink-muted)]">Sebep: {b.reason}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            postAdmin(
+                              { action: 'unban_ip', ipHash: b.ipHash },
+                              `${b.ipHash.slice(0, 8)} banı kaldırıldı.`
+                            )
+                          }
+                          className="cursor-pointer rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          Banı Kaldır
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* 3. Güvenlik & İşlem Günlüğü */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold">Güvenlik & İşlem Günlüğü</h2>
@@ -2039,6 +2240,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                   ))
                 )}
               </div>
+            </div>
             </div>
           )}
         </div>

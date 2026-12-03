@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
 import {
+  analyzeSuspiciousInput,
   checkRateLimit,
+  getActiveBan,
   getClientIp,
   getFeedbackItems,
   hashIp,
   readJsonBody,
+  recordSecurityEvent,
   saveFeedbackItems,
   sendAdminPush,
 } from './_lib/store.js';
@@ -24,6 +27,14 @@ export default async function handler(req, res) {
 
   try {
     const ipHash = hashIp(getClientIp(req));
+    const ban = await getActiveBan(ipHash);
+    if (ban) {
+      return res.status(403).json({
+        ok: false,
+        banned: true,
+        error: 'Güvenlik ihlali nedeniyle bildirim gönderiminiz engellendi. (TCK m.243/244)',
+      });
+    }
     const rl = await checkRateLimit(`feedback:${ipHash}`, 4, 900);
     if (!rl.allowed) {
       return res.status(429).json({
@@ -44,6 +55,21 @@ export default async function handler(req, res) {
         ok: false,
         error: 'Mesajınız 5 ile 500 karakter arasında olmalıdır.',
       });
+    }
+
+    const analysis = analyzeSuspiciousInput(`${message} ${contact}`);
+    if (analysis.suspicious) {
+      await recordSecurityEvent({
+        type: 'injection',
+        ipHash,
+        country: req.headers['x-vercel-ip-country'] || '',
+        city: req.headers['x-vercel-ip-city'] || '',
+        device: String(req.headers['user-agent'] || '').slice(0, 36),
+        category: analysis.category,
+        preview: analysis.preview,
+        target: 'Geri Bildirim',
+      });
+      return res.status(400).json({ ok: false, error: 'Geçersiz veya zararlı içerik tespit edildi.' });
     }
 
     const item = {

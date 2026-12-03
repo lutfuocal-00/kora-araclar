@@ -1,5 +1,6 @@
 import {
   checkRateLimit,
+  getActiveBan,
   getAllSuggestions,
   getClientIp,
   hasIpVoted,
@@ -20,6 +21,14 @@ export default async function handler(req, res) {
   try {
     const ip = getClientIp(req);
     const ipHash = hashIp(ip);
+    const ban = await getActiveBan(ipHash);
+    if (ban) {
+      return res.status(403).json({
+        ok: false,
+        banned: true,
+        error: 'Güvenlik ihlali nedeniyle oy verme işleminiz engellendi. (TCK m.243/244)',
+      });
+    }
 
     // Allow multiple devices on the same Wi-Fi while blocking bot flooding
     const rl = await checkRateLimit(`vote:${ipHash}`, 15, 900);

@@ -17,6 +17,8 @@ const AUDIT_LOG_KEY = 'kora:admin:audit:v1';
 const FEEDBACK_KEY = 'kora:feedback:v1';
 const PUSH_SUBS_KEY = 'kora:admin:push-subs:v1';
 const FCM_TOKENS_KEY = 'kora:admin:fcm-tokens:v1';
+const SECURITY_EVENTS_KEY = 'kora:security:events:v1';
+const BANS_KEY = 'kora:security:bans:v1';
 
 export const VALID_TOOL_IDS = new Set([
   'cyberchef',
@@ -127,6 +129,8 @@ function getMemoryStore() {
       feedback: [],
       pushSubs: [],
       fcmTokens: [],
+      securityEvents: [],
+      bans: {},
     };
   }
   return globalThis.__koraMemoryStore;
@@ -851,4 +855,171 @@ export function readJsonBody(req) {
     });
     req.on('error', reject);
   });
+}
+
+export function analyzeSuspiciousInput(rawText, { maskPlain = false } = {}) {
+  const str = typeof rawText === 'string' ? rawText.trim() : '';
+  if (!str) {
+    return { suspicious: false, category: 'Boş Girdi', preview: '(boş)' };
+  }
+
+  const sqliPattern =
+    /(\b(union|select|insert|update|delete|drop|alter|exec|execute)\b\s+.*(\bfrom\b|\binto\b|\btable\b|\bwhere\b|\bset\b))|('|\b1\s*=\s*1\b|\bor\b\s+1\s*=\s*1|--\s|\/\*|\bsleep\s*\(|\bbenchmark\s*\()/i;
+  const xssPattern = /(<script|javascript:|onerror\s*=|onload\s*=|<iframe|<svg[^>]*on\w+=)/i;
+  const traversalPattern = /(\.\.\/|\.\.\\|\/etc\/passwd|\bcmd\.exe\b|\bpowershell\b|\beval\s*\()/i;
+
+  let category = 'Hatalı Deneme';
+  let suspicious = false;
+
+  if (sqliPattern.test(str)) {
+    category = 'SQLi Denemesi';
+    suspicious = true;
+  } else if (xssPattern.test(str)) {
+    category = 'XSS Denemesi';
+    suspicious = true;
+  } else if (traversalPattern.test(str)) {
+    category = 'Enjeksiyon / Tarama';
+    suspicious = true;
+  }
+
+  let preview = str.slice(0, 80);
+  if (maskPlain && !suspicious) {
+    const head = str.slice(0, Math.min(2, str.length));
+    preview = `${head}${'*'.repeat(Math.min(6, Math.max(2, str.length - head.length)))} (${str.length} krk)`;
+  }
+
+  return { suspicious, category, preview };
+}
+
+export async function getSecurityEvents() {
+  const redis = getRedisClient();
+  if (redis) {
+    const raw = await redis.get(SECURITY_EVENTS_KEY);
+    return Array.isArray(raw) ? raw : [];
+  }
+  const mem = getMemoryStore();
+  return [...mem.securityEvents];
+}
+
+export async function recordSecurityEvent({
+  type = 'auth_fail',
+  ipHash = '',
+  country = '',
+  city = '',
+  device = '',
+  category = 'Şüpheli İşlem',
+  preview = '',
+  target = '',
+}) {
+  const entry = {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    ipHash: String(ipHash || ''),
+    country: String(country || '').slice(0, 12),
+    city: String(city || '').slice(0, 48),
+    device: String(device || '').slice(0, 48),
+    category: String(category || '').slice(0, 40),
+    preview: String(preview || '').slice(0, 90),
+    target: String(target || '').slice(0, 40),
+    at: Date.now(),
+  };
+
+  const redis = getRedisClient();
+  if (redis) {
+    const existing = await getSecurityEvents();
+    const next = [entry, ...existing].slice(0, 80);
+    await redis.set(SECURITY_EVENTS_KEY, next);
+    return next;
+  }
+  const mem = getMemoryStore();
+  mem.securityEvents = [entry, ...mem.securityEvents].slice(0, 80);
+  return [...mem.securityEvents];
+}
+
+export async function clearSecurityEvents() {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(SECURITY_EVENTS_KEY, []);
+    return [];
+  }
+  const mem = getMemoryStore();
+  mem.securityEvents = [];
+  return [];
+}
+
+async function readBansMap() {
+  const redis = getRedisClient();
+  if (redis) {
+    const raw = await redis.get(BANS_KEY);
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  }
+  const mem = getMemoryStore();
+  return { ...mem.bans };
+}
+
+async function writeBansMap(map) {
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(BANS_KEY, map);
+    return;
+  }
+  const mem = getMemoryStore();
+  mem.bans = map;
+}
+
+export async function getActiveBan(ipHash) {
+  if (!ipHash) return null;
+  const map = await readBansMap();
+  const entry = map[ipHash];
+  if (!entry) return null;
+  if (entry.expiresAt && entry.expiresAt <= Date.now()) {
+    delete map[ipHash];
+    await writeBansMap(map);
+    return null;
+  }
+  return entry;
+}
+
+export async function listActiveBans() {
+  const map = await readBansMap();
+  const now = Date.now();
+  let changed = false;
+  const list = [];
+  for (const [key, entry] of Object.entries(map)) {
+    if (!entry || (entry.expiresAt && entry.expiresAt <= now)) {
+      delete map[key];
+      changed = true;
+      continue;
+    }
+    list.push(entry);
+  }
+  if (changed) {
+    await writeBansMap(map);
+  }
+  return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+export async function banIpHash({ ipHash, scope = 'api', durationMinutes = 1440, reason = '' }) {
+  if (!ipHash) return [];
+  const map = await readBansMap();
+  const dur = Number(durationMinutes);
+  map[ipHash] = {
+    ipHash,
+    scope: scope === 'full' ? 'full' : 'api',
+    expiresAt: Number.isFinite(dur) && dur > 0 ? Date.now() + dur * 60_000 : null,
+    reason: String(reason || 'Yetkisiz erişim / şüpheli işlem').slice(0, 120),
+    createdAt: Date.now(),
+  };
+  await writeBansMap(map);
+  return listActiveBans();
+}
+
+export async function unbanIpHash(ipHash) {
+  if (!ipHash) return listActiveBans();
+  const map = await readBansMap();
+  if (map[ipHash]) {
+    delete map[ipHash];
+    await writeBansMap(map);
+  }
+  return listActiveBans();
 }

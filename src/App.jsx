@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowLeft, Bug, Megaphone, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Bug, Megaphone, ShieldAlert, Wrench, X } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import AtmosBackground from './components/AtmosBackground';
 import StudioHeader, { TOOLS_LIST } from './components/StudioHeader';
@@ -121,6 +121,7 @@ export default function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [siteBan, setSiteBan] = useState(null);
   const [recentToolIds, setRecentToolIds] = useState(loadRecentToolIds);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [siteConfig, setSiteConfig] = useState({
@@ -228,6 +229,9 @@ export default function App() {
       .then((data) => {
         if (data?.ok && data.config) {
           setSiteConfig(data.config);
+        }
+        if (data?.banned) {
+          setSiteBan(data.banned);
         }
       })
       .catch(() => {});
@@ -438,6 +442,43 @@ export default function App() {
       : announcement?.tone === 'amber'
         ? 'border-amber-400/35 bg-amber-500/15 text-amber-200'
         : 'border-sky-400/35 bg-sky-500/15 text-sky-200';
+
+  if (!isAdminShell && siteBan?.scope === 'full') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#07070b] p-5 text-white">
+        <div className="w-full max-w-lg rounded-3xl border border-rose-500/40 bg-rose-950/25 p-7 text-center shadow-2xl backdrop-blur-xl sm:p-9">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-500/20 text-rose-300">
+            <ShieldAlert className="h-7 w-7" />
+          </span>
+          <p className="font-mono-tech mt-4 text-[11px] font-semibold tracking-widest text-rose-300 uppercase">
+            HTTP 403 · Güvenlik İhlali &amp; Erişim Engeli
+          </p>
+          <h1 className="mt-2 text-xl font-bold tracking-tight sm:text-2xl">
+            Bu Cihazın Erişimi Kısıtlandı
+          </h1>
+          <p className="mt-3 text-xs leading-relaxed text-rose-100/80 sm:text-sm">
+            Yetkisiz yönetici girişi denemesi, SQL/XSS enjeksiyon girişimi veya kötüye kullanım tespit edildiği için erişiminiz güvenlik sistemi tarafından engellenmiştir.
+          </p>
+          <div className="mt-4 rounded-2xl border border-rose-400/25 bg-black/35 p-4 text-left text-[11px] leading-relaxed text-rose-100/85">
+            <p className="font-semibold text-rose-200">
+              Yasal Uyarı (5237 Sayılı TCK m.243 &amp; m.244):
+            </p>
+            <p className="mt-1">
+              Bir bilişim sisteminin bütününe veya bir kısmına hukuka aykırı olarak girmeye çalışmak, sistemi engellemek veya verileri bozmaya teşebbüs etmek Türk Ceza Kanunu kapsamında suç teşkil eder. Tüm saldırı ve yetkisiz erişim denemeleri zaman damgası ile güvenlik kayıtlarına işlenmektedir.
+            </p>
+          </div>
+          {siteBan.reason && (
+            <p className="font-mono-tech mt-4 text-[11px] text-rose-300/90">
+              Sebep: {siteBan.reason}
+              {siteBan.expiresAt
+                ? ` · Bitiş: ${new Date(siteBan.expiresAt).toLocaleString('tr-TR')}`
+                : ' · Kalıcı Engel'}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">
