@@ -156,6 +156,9 @@ export default async function handler(req, res) {
             reason: `${analysis.category} (Site İçi Arama)`,
             category: analysis.category,
             target: 'Site İçi Arama',
+            device: String(req.headers['user-agent'] || ''),
+            country: req.headers['x-vercel-ip-country'] || '',
+            city: req.headers['x-vercel-ip-city'] || '',
           });
           return res.status(400).json({ ok: false, error: 'Geçersiz arama ifadesi.' });
         }

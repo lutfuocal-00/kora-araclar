@@ -91,6 +91,9 @@ export default async function handler(req, res) {
           reason: `${analysis.category} (Öneri Panosu)`,
           category: analysis.category,
           target: 'Öneri Panosu',
+          device: String(req.headers['user-agent'] || ''),
+          country: req.headers['x-vercel-ip-country'] || '',
+          city: req.headers['x-vercel-ip-city'] || '',
         });
         return res.status(400).json({ ok: false, error: 'Geçersiz veya zararlı içerik tespit edildi.' });
       }

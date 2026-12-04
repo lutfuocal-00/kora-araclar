@@ -1015,6 +1015,18 @@ export async function getActiveBan(ipHash) {
   return entry;
 }
 
+function formatDeviceHint(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^(iOS|Android|Windows|Mac|Linux|Bilinmeyen Cihaz)$/i.test(val)) return val;
+  if (/iPhone|iPad|iPod/i.test(val)) return 'iOS';
+  if (/Android/i.test(val)) return 'Android';
+  if (/Windows/i.test(val)) return 'Windows';
+  if (/Macintosh|Mac OS/i.test(val)) return 'Mac';
+  if (/Linux/i.test(val)) return 'Linux';
+  return val.slice(0, 48);
+}
+
 export async function listActiveBans() {
   const map = await readBansMap();
   const now = Date.now();
@@ -1048,11 +1060,25 @@ export async function listActiveBans() {
       if (meta) {
         list[i] = {
           ...list[i],
-          device: list[i].device || meta.device || '',
+          device: formatDeviceHint(list[i].device || meta.device || ''),
           country: list[i].country || meta.country || '',
-          city: list[i].city || meta.city || '',
+          city: decodeGeoCity(list[i].city || meta.city || ''),
+        };
+      } else {
+        list[i] = {
+          ...list[i],
+          device: formatDeviceHint(list[i].device || ''),
+          city: decodeGeoCity(list[i].city || ''),
         };
       }
+    }
+  } else {
+    for (let i = 0; i < list.length; i += 1) {
+      list[i] = {
+        ...list[i],
+        device: formatDeviceHint(list[i].device || ''),
+        city: decodeGeoCity(list[i].city || ''),
+      };
     }
   }
   return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -1105,7 +1131,7 @@ export async function banIpHash({
     reason: String(reason || 'Yetkisiz erişim / şüpheli işlem').slice(0, 140),
     category: String(category || prev.category || '').slice(0, 60),
     target: String(target || prev.target || '').slice(0, 60),
-    device: resolvedDevice.slice(0, 48),
+    device: formatDeviceHint(resolvedDevice).slice(0, 48),
     country: resolvedCountry.slice(0, 12),
     city: resolvedCity.slice(0, 48),
     auto: Boolean(auto),

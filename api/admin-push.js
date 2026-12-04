@@ -63,6 +63,9 @@ export default async function handler(req, res) {
         reason: `${analysis.category} (/api/admin-push)`,
         category: analysis.category,
         target: '/api/admin-push',
+        device: String(req.headers['user-agent'] || ''),
+        country: req.headers['x-vercel-ip-country'] || '',
+        city: req.headers['x-vercel-ip-city'] || '',
       });
     } else if (!rl.allowed) {
       await autoBanIfEnabled({
@@ -70,6 +73,9 @@ export default async function handler(req, res) {
         reason: 'Çoklu hatalı yönetici şifresi denemesi (5/5)',
         category: 'Kaba Kuvvet (Brute-Force)',
         target: '/api/admin-push',
+        device: String(req.headers['user-agent'] || ''),
+        country: req.headers['x-vercel-ip-country'] || '',
+        city: req.headers['x-vercel-ip-city'] || '',
       });
     }
     if (!rl.allowed) {
