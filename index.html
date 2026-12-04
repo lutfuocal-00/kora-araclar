@@ -119,7 +119,12 @@
       {
         "prerender": [
           {
-            "where": { "href_matches": "/*" },
+            "where": {
+              "and": [
+                { "href_matches": "/*" },
+                { "not": { "href_matches": "/admin*" } }
+              ]
+            },
             "eagerness": "moderate"
           }
         ]

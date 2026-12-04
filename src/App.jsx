@@ -4,18 +4,20 @@ import { ArrowLeft, Bug, Megaphone, ShieldAlert, Wrench, X } from 'lucide-react'
 import { Capacitor } from '@capacitor/core';
 import AtmosBackground from './components/AtmosBackground';
 import StudioHeader, { TOOLS_LIST } from './components/StudioHeader';
-import ThemeCustomizer, { THEME_PRESETS } from './components/ThemeCustomizer';
-import SealModal from './components/SealModal';
-import SuggestionBoardModal from './components/SuggestionBoardModal';
-import ToolFeedbackModal from './components/ToolFeedbackModal';
-import AdminDashboardPage from './components/AdminDashboardPage';
+import { THEME_PRESETS } from './utils/themePresets';
 import MutoscopeToolStage from './components/MutoscopeToolStage';
-import ToolsHome from './components/ToolsHome';
 import PwaBottomBar from './components/PwaBottomBar';
-import CommandPaletteModal from './components/CommandPaletteModal';
-import PrivacyModal from './components/PrivacyModal';
-import SettingsModal from './components/SettingsModal';
 import ToastHost from './components/ToastHost';
+
+const ThemeCustomizer = lazy(() => import('./components/ThemeCustomizer'));
+const SealModal = lazy(() => import('./components/SealModal'));
+const SuggestionBoardModal = lazy(() => import('./components/SuggestionBoardModal'));
+const ToolFeedbackModal = lazy(() => import('./components/ToolFeedbackModal'));
+const AdminDashboardPage = lazy(() => import('./components/AdminDashboardPage'));
+const ToolsHome = lazy(() => import('./components/ToolsHome'));
+const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal'));
+const PrivacyModal = lazy(() => import('./components/PrivacyModal'));
+const SettingsModal = lazy(() => import('./components/SettingsModal'));
 
 const CyberChefTool = lazy(() => import('./tools/CyberChefTool'));
 const SecurityHashJwtTool = lazy(() => import('./tools/SecurityHashJwtTool'));
@@ -607,46 +609,66 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        <SealModal
-          open={sealOpen}
-          onClose={() => setSealOpen(false)}
-          themeConfig={themeConfig}
-        />
+        <Suspense fallback={null}>
+          {sealOpen && (
+            <SealModal
+              open={sealOpen}
+              onClose={() => setSealOpen(false)}
+              themeConfig={themeConfig}
+            />
+          )}
 
-        <SuggestionBoardModal
-          open={suggestionsOpen}
-          onClose={() => setSuggestionsOpen(false)}
-        />
+          {suggestionsOpen && (
+            <SuggestionBoardModal
+              open={suggestionsOpen}
+              onClose={() => setSuggestionsOpen(false)}
+            />
+          )}
 
-        <ToolFeedbackModal
-          open={feedbackOpen}
-          onClose={() => setFeedbackOpen(false)}
-          tool={currentMeta}
-        />
+          {feedbackOpen && (
+            <ToolFeedbackModal
+              open={feedbackOpen}
+              onClose={() => setFeedbackOpen(false)}
+              tool={currentMeta}
+            />
+          )}
 
-        <CommandPaletteModal
-          open={searchOpen}
-          onClose={() => setSearchOpen(false)}
-          tools={visibleTools}
-          onSelectView={openView}
-        />
+          {searchOpen && (
+            <CommandPaletteModal
+              open={searchOpen}
+              onClose={() => setSearchOpen(false)}
+              tools={visibleTools}
+              onSelectView={openView}
+            />
+          )}
 
-        <ThemeCustomizer
-          open={customizerOpen}
-          onClose={() => setCustomizerOpen(false)}
-          themeConfig={themeConfig}
-          onChangeThemeConfig={setThemeConfig}
-          onReset={() => setThemeConfig(DEFAULT_THEME)}
-        />
+          {customizerOpen && (
+            <ThemeCustomizer
+              open={customizerOpen}
+              onClose={() => setCustomizerOpen(false)}
+              themeConfig={themeConfig}
+              onChangeThemeConfig={setThemeConfig}
+              onReset={() => setThemeConfig(DEFAULT_THEME)}
+            />
+          )}
+        </Suspense>
 
         {activeView === 'admin' && (
-          <AdminDashboardPage
-            onExit={() => openView('drum')}
-            onConfigSaved={(cfg) => {
-              setSiteConfig(cfg);
-              setAnnouncementDismissed(false);
-            }}
-          />
+          <Suspense
+            fallback={
+              <div className="py-24 text-center text-xs text-[var(--ink-muted)]">
+                Yönetim paneli yükleniyor...
+              </div>
+            }
+          >
+            <AdminDashboardPage
+              onExit={() => openView('drum')}
+              onConfigSaved={(cfg) => {
+                setSiteConfig(cfg);
+                setAnnouncementDismissed(false);
+              }}
+            />
+          </Suspense>
         )}
 
         {(activeView === 'drum' || activeView === 'all') && (
@@ -676,14 +698,16 @@ export default function App() {
             )}
 
             {activeView === 'all' && (
-              <ToolsHome
-                tools={visibleTools}
-                recentToolIds={recentToolIds}
-                toolControls={siteConfig.toolControls}
-                onSelectTool={openView}
-                onOpenSuggestions={() => setSuggestionsOpen(true)}
-                onOpenPrivacy={() => setPrivacyOpen(true)}
-              />
+              <Suspense fallback={null}>
+                <ToolsHome
+                  tools={visibleTools}
+                  recentToolIds={recentToolIds}
+                  toolControls={siteConfig.toolControls}
+                  onSelectTool={openView}
+                  onOpenSuggestions={() => setSuggestionsOpen(true)}
+                  onOpenPrivacy={() => setPrivacyOpen(true)}
+                />
+              </Suspense>
             )}
           </main>
         )}
@@ -768,28 +792,32 @@ export default function App() {
             theme={themeConfig.isLight ? 'light' : 'dark'}
           />
         )}
-        <SettingsModal
-          open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          theme={themeConfig.isLight ? 'light' : 'dark'}
-          onToggleTheme={toggleLightDark}
-          ecoMode={ecoMode}
-          onToggleEcoMode={() => setEcoMode((v) => !v)}
-          onOpenCustomizer={() => setCustomizerOpen(true)}
-          onOpenDrumCustomizer={() => {
-            openView('drum');
-            setDrumCustomizerOpen(true);
-          }}
-          onOpenDockCustomizer={() => setDockCustomizerOpen(true)}
-          onOpenSearch={() => setSearchOpen(true)}
-          onOpenSuggestions={() => setSuggestionsOpen(true)}
-          onOpenPrivacy={() => setPrivacyOpen(true)}
-          onOpenSeal={() => setSealOpen(true)}
-          onOpenFeedback={() => setFeedbackOpen(true)}
-          onSelectView={openView}
-          isStandalone={isStandalone}
-          onInstallApp={handleInstallApp}
-        />
+        <Suspense fallback={null}>
+          {settingsOpen && (
+            <SettingsModal
+              open={settingsOpen}
+              onClose={() => setSettingsOpen(false)}
+              theme={themeConfig.isLight ? 'light' : 'dark'}
+              onToggleTheme={toggleLightDark}
+              ecoMode={ecoMode}
+              onToggleEcoMode={() => setEcoMode((v) => !v)}
+              onOpenCustomizer={() => setCustomizerOpen(true)}
+              onOpenDrumCustomizer={() => {
+                openView('drum');
+                setDrumCustomizerOpen(true);
+              }}
+              onOpenDockCustomizer={() => setDockCustomizerOpen(true)}
+              onOpenSearch={() => setSearchOpen(true)}
+              onOpenSuggestions={() => setSuggestionsOpen(true)}
+              onOpenPrivacy={() => setPrivacyOpen(true)}
+              onOpenSeal={() => setSealOpen(true)}
+              onOpenFeedback={() => setFeedbackOpen(true)}
+              onSelectView={openView}
+              isStandalone={isStandalone}
+              onInstallApp={handleInstallApp}
+            />
+          )}
+        </Suspense>
         {showInstallHint && !isStandalone && (
           <div className="fixed inset-x-0 top-20 z-50 mx-auto flex max-w-md items-start justify-between gap-3 rounded-2xl border border-white/15 bg-[#11141C]/92 px-4 py-3 text-xs text-white shadow-xl backdrop-blur-xl">
             <p className="leading-relaxed">
@@ -805,7 +833,11 @@ export default function App() {
             </button>
           </div>
         )}
-        <PrivacyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+        <Suspense fallback={null}>
+          {privacyOpen && (
+            <PrivacyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+          )}
+        </Suspense>
         <ToastHost />
       </div>
     </MotionConfig>

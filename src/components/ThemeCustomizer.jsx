@@ -1,53 +1,8 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { RotateCcw, X } from 'lucide-react';
+import { THEME_PRESETS } from '../utils/themePresets';
 
-export const THEME_PRESETS = [
-  {
-    id: 'atmos-cobalt',
-    name: 'Atmos Kobalt',
-    bgColor: '#0A0B10',
-    horizonColor: '#1153FA',
-    inkColor: '#F4F4F3',
-    glowIntensity: 85,
-    isLight: false,
-  },
-  {
-    id: 'aurora-emerald',
-    name: 'Kuzey Zümrüt',
-    bgColor: '#070E0C',
-    horizonColor: '#10B981',
-    inkColor: '#F2F7F5',
-    glowIntensity: 80,
-    isLight: false,
-  },
-  {
-    id: 'cosmic-violet',
-    name: 'Kozmik Mor',
-    bgColor: '#0B0812',
-    horizonColor: '#8B5CF6',
-    inkColor: '#F6F4FA',
-    glowIntensity: 85,
-    isLight: false,
-  },
-  {
-    id: 'solar-amber',
-    name: 'Güneş Kehribar',
-    bgColor: '#100B08',
-    horizonColor: '#F97316',
-    inkColor: '#FAF5F0',
-    glowIntensity: 78,
-    isLight: false,
-  },
-  {
-    id: 'editorial-light',
-    name: 'Editoryal Açık',
-    bgColor: '#F0F0EE',
-    horizonColor: '#5B7CFA',
-    inkColor: '#121212',
-    glowIntensity: 45,
-    isLight: true,
-  },
-];
+export { THEME_PRESETS };
 
 export default function ThemeCustomizer({
   open,
