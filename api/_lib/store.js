@@ -1026,6 +1026,20 @@ export async function listActiveBans() {
   if (changed) {
     await writeBansMap(map);
   }
+  if (list.some((item) => !item.device)) {
+    const events = await getSecurityEvents();
+    const deviceByHash = new Map();
+    for (const ev of events) {
+      if (ev?.ipHash && ev?.device && !deviceByHash.has(ev.ipHash)) {
+        deviceByHash.set(ev.ipHash, ev.device);
+      }
+    }
+    for (let i = 0; i < list.length; i += 1) {
+      if (!list[i].device && deviceByHash.has(list[i].ipHash)) {
+        list[i] = { ...list[i], device: deviceByHash.get(list[i].ipHash) };
+      }
+    }
+  }
   return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
@@ -1036,11 +1050,18 @@ export async function banIpHash({
   reason = '',
   category = '',
   target = '',
+  device = '',
   auto = false,
 }) {
   if (!ipHash) return [];
   const map = await readBansMap();
   const prev = map[ipHash] || {};
+  let resolvedDevice = String(device || prev.device || '').trim();
+  if (!resolvedDevice) {
+    const events = await getSecurityEvents();
+    const match = events.find((ev) => ev?.ipHash === ipHash && ev?.device);
+    if (match?.device) resolvedDevice = match.device;
+  }
   const dur = Number(durationMinutes);
   map[ipHash] = {
     ipHash,
@@ -1049,6 +1070,7 @@ export async function banIpHash({
     reason: String(reason || 'Yetkisiz erişim / şüpheli işlem').slice(0, 140),
     category: String(category || prev.category || '').slice(0, 60),
     target: String(target || prev.target || '').slice(0, 60),
+    device: resolvedDevice.slice(0, 48),
     auto: Boolean(auto),
     createdAt: prev.createdAt || Date.now(),
     adminMessage: prev.adminMessage || '',
@@ -1060,7 +1082,13 @@ export async function banIpHash({
   return listActiveBans();
 }
 
-export async function autoBanIfEnabled({ ipHash, reason = '', category = '', target = '' }) {
+export async function autoBanIfEnabled({
+  ipHash,
+  reason = '',
+  category = '',
+  target = '',
+  device = '',
+}) {
   if (!ipHash) return null;
   const cfg = await getSiteConfig();
   const sec = cfg?.security || DEFAULT_SITE_CONFIG.security;
@@ -1076,16 +1104,17 @@ export async function autoBanIfEnabled({ ipHash, reason = '', category = '', tar
     reason,
     category,
     target,
+    device,
     auto: true,
   });
   await appendAuditLog({
     type: 'security',
-    detail: `Oto-Ban: ${ipHash.slice(0, 8)} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
+    detail: `Oto-Ban: ${ipHash.slice(0, 8)}${device ? ` (${device})` : ''} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
     ipHash,
   });
   await sendAdminPush('onAdminLogin', {
     title: '⛔ Otomatik Ban Uygulandı',
-    body: `${ipHash.slice(0, 8)} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
+    body: `${ipHash.slice(0, 8)}${device ? ` · ${device}` : ''} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
     url: '/admin.html',
   });
   return getActiveBan(ipHash);

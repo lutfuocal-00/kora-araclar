@@ -2183,6 +2183,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                                       scope: selectedScope,
                                       durationMinutes: selectedDur,
                                       reason: `${ev.category} (${ev.target || '/admin'})`,
+                                      device: ev.device || '',
                                     },
                                     `${ev.ipHash.slice(0, 8)} banlandı.`
                                   )
@@ -2271,7 +2272,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     disabled={busy}
                     onClick={() =>
                       postAdmin(
-                        { action: 'save_config', config: { security: securityConfig } },
+                        { action: 'update_config', security: securityConfig },
                         'Oto-ban ayarları kaydedildi.'
                       )
                     }
@@ -2327,6 +2328,14 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                                 >
                                   {b.scope === 'full' ? 'Tam Site Engeli' : 'Yarım Yetki (Admin/API)'}
                                 </span>
+                                <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
+                                  {b.device || 'Bilinmeyen Cihaz'}
+                                </span>
+                                {b.createdAt && (
+                                  <span className="text-[11px] text-[var(--ink-muted)]">
+                                    Banlanma: {new Date(b.createdAt).toLocaleString('tr-TR')}
+                                  </span>
+                                )}
                                 <span className="text-[11px] text-[var(--ink-muted)]">
                                   {b.expiresAt
                                     ? `Bitiş: ${new Date(b.expiresAt).toLocaleString('tr-TR')}`

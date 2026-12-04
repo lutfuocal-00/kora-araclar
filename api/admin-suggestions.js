@@ -131,6 +131,7 @@ export default async function handler(req, res) {
         reason: `${analysis.category} (/admin)`,
         category: analysis.category,
         target: '/admin',
+        device: deviceHint,
       });
     } else if (!rl.allowed) {
       await autoBanIfEnabled({
@@ -138,6 +139,7 @@ export default async function handler(req, res) {
         reason: 'Çoklu hatalı yönetici şifresi denemesi (5/5)',
         category: 'Kaba Kuvvet (Brute-Force)',
         target: '/admin',
+        device: deviceHint,
       });
     }
     if (!rl.allowed) {
@@ -226,6 +228,7 @@ export default async function handler(req, res) {
           toolOrder: body.toolOrder,
           toolControls: body.toolControls,
           adminNotifications: body.adminNotifications,
+          security: body.security || body.config?.security,
         });
         const auditLogs = await appendAuditLog({
           type: 'config',
@@ -356,6 +359,7 @@ export default async function handler(req, res) {
           scope,
           durationMinutes: Number.isFinite(durationMinutes) ? durationMinutes : 1440,
           reason: body.reason || 'Şüpheli / yetkisiz erişim denemesi',
+          device: typeof body.device === 'string' ? body.device : '',
         });
         const auditLogs = await appendAuditLog({
           type: 'security',
