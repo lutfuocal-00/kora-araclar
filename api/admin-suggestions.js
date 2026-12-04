@@ -28,6 +28,7 @@ import {
   sendAdminPush,
   setBanAdminMessage,
   unbanIpHash,
+  updateBanDuration,
   updateBanScope,
   verifyAdminPassword,
 } from './_lib/store.js';
@@ -382,6 +383,35 @@ export default async function handler(req, res) {
         const auditLogs = await appendAuditLog({
           type: 'security',
           detail: `${targetHash.slice(0, 8)} kısıtlama yetkisi değişti (${nextScope === 'full' ? 'Tam Engel' : 'Yarım Yetki'})`,
+          ipHash,
+        });
+        return res.status(200).json({ ok: true, bans, auditLogs });
+      }
+
+      if (action === 'update_ban_duration') {
+        const targetHash = typeof body.ipHash === 'string' ? body.ipHash.trim() : '';
+        const deltaMinutes =
+          body.deltaMinutes !== undefined && body.deltaMinutes !== null
+            ? Number(body.deltaMinutes)
+            : null;
+        const durationMinutes =
+          body.durationMinutes !== undefined && body.durationMinutes !== null
+            ? Number(body.durationMinutes)
+            : null;
+        const permanent = Boolean(body.permanent);
+        const bans = await updateBanDuration(targetHash, {
+          deltaMinutes: Number.isFinite(deltaMinutes) ? deltaMinutes : null,
+          durationMinutes: Number.isFinite(durationMinutes) ? durationMinutes : null,
+          permanent,
+        });
+        const label = permanent
+          ? 'Kalıcı'
+          : deltaMinutes !== null && Number.isFinite(deltaMinutes)
+            ? `${deltaMinutes > 0 ? '+' : ''}${deltaMinutes} dk`
+            : `${durationMinutes} dk`;
+        const auditLogs = await appendAuditLog({
+          type: 'security',
+          detail: `${targetHash.slice(0, 8)} ban süresi güncellendi (${label})`,
           ipHash,
         });
         return res.status(200).json({ ok: true, bans, auditLogs });

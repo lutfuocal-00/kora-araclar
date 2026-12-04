@@ -1104,6 +1104,36 @@ export async function updateBanScope(ipHash, scope) {
   return listActiveBans();
 }
 
+export async function updateBanDuration(
+  ipHash,
+  { deltaMinutes = null, durationMinutes = null, permanent = false } = {}
+) {
+  if (!ipHash) return listActiveBans();
+  const map = await readBansMap();
+  const entry = map[ipHash];
+  if (!entry) return listActiveBans();
+
+  let nextExpiresAt = entry.expiresAt ?? null;
+  if (permanent || durationMinutes === 0 || durationMinutes === null && deltaMinutes === null) {
+    nextExpiresAt = null;
+  } else if (deltaMinutes !== null && Number.isFinite(Number(deltaMinutes))) {
+    const delta = Number(deltaMinutes);
+    const now = Date.now();
+    const base = entry.expiresAt && entry.expiresAt > now ? entry.expiresAt : now;
+    nextExpiresAt = Math.max(now + 60_000, base + delta * 60_000);
+  } else if (durationMinutes !== null && Number.isFinite(Number(durationMinutes))) {
+    const dur = Number(durationMinutes);
+    nextExpiresAt = dur > 0 ? Date.now() + dur * 60_000 : null;
+  }
+
+  map[ipHash] = {
+    ...entry,
+    expiresAt: nextExpiresAt,
+  };
+  await writeBansMap(map);
+  return listActiveBans();
+}
+
 export async function setBanAdminMessage(ipHash, message) {
   if (!ipHash) return listActiveBans();
   const map = await readBansMap();

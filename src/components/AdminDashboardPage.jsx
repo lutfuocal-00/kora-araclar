@@ -2332,6 +2332,81 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                                     ? `Bitiş: ${new Date(b.expiresAt).toLocaleString('tr-TR')}`
                                     : 'Kalıcı'}
                                 </span>
+                                <div className="inline-flex flex-wrap items-center gap-1">
+                                  {b.expiresAt ? (
+                                    <>
+                                      {[
+                                        { label: '-15dk', delta: -15 },
+                                        { label: '-1s', delta: -60 },
+                                        { label: '+1s', delta: 60 },
+                                        { label: '+1g', delta: 1440 },
+                                      ].map((adj) => (
+                                        <button
+                                          key={adj.label}
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            postAdmin(
+                                              {
+                                                action: 'update_ban_duration',
+                                                ipHash: b.ipHash,
+                                                deltaMinutes: adj.delta,
+                                              },
+                                              `${b.ipHash.slice(0, 8)} ban süresi güncellendi (${adj.label}).`
+                                            )
+                                          }
+                                          className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)] hover:bg-white/15"
+                                        >
+                                          {adj.label}
+                                        </button>
+                                      ))}
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          postAdmin(
+                                            {
+                                              action: 'update_ban_duration',
+                                              ipHash: b.ipHash,
+                                              permanent: true,
+                                            },
+                                            `${b.ipHash.slice(0, 8)} banı kalıcı yapıldı.`
+                                          )
+                                        }
+                                        className="cursor-pointer rounded-full border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/20"
+                                      >
+                                        Kalıcı Yap
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      {[
+                                        { label: '1s Yap', minutes: 60 },
+                                        { label: '24s Yap', minutes: 1440 },
+                                        { label: '7g Yap', minutes: 10080 },
+                                      ].map((preset) => (
+                                        <button
+                                          key={preset.label}
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            postAdmin(
+                                              {
+                                                action: 'update_ban_duration',
+                                                ipHash: b.ipHash,
+                                                durationMinutes: preset.minutes,
+                                              },
+                                              `${b.ipHash.slice(0, 8)} ban süresi ${preset.label} olarak ayarlandı.`
+                                            )
+                                          }
+                                          className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)] hover:bg-white/15"
+                                        >
+                                          {preset.label}
+                                        </button>
+                                      ))}
+                                    </>
+                                  )}
+                                </div>
                                 {b.appealMessage && (
                                   <span className="rounded-full border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
                                     📩 Savunma Var
