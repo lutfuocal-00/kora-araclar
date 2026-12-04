@@ -842,15 +842,18 @@ export function verifyAdminPassword(req) {
   return { ok: crypto.timingSafeEqual(a, b), notConfigured: false };
 }
 
-export function readJsonBody(req) {
+export function readJsonBody(req, maxBytes = 32 * 1024) {
   if (req.body && typeof req.body === 'object') {
+    if (Buffer.byteLength(JSON.stringify(req.body), 'utf8') > maxBytes) {
+      return Promise.reject(new Error('Body too large'));
+    }
     return Promise.resolve(req.body);
   }
   return new Promise((resolve, reject) => {
     let data = '';
     req.on('data', (chunk) => {
       data += chunk;
-      if (data.length > 32 * 1024) {
+      if (data.length > maxBytes) {
         reject(new Error('Body too large'));
       }
     });

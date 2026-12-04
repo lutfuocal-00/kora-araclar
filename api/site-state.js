@@ -41,9 +41,10 @@ export default async function handler(req, res) {
     try {
       const ipHash = hashIp(getClientIp(req));
       const [config, ban] = await Promise.all([getSiteConfig(), resolveBanForRequest(req, res, ipHash)]);
+      const { adminNotifications: _adminOnly, ...publicConfig } = config || {};
       return res.status(200).json({
         ok: true,
-        config,
+        config: publicConfig,
         banned: ban ? { scope: ban.scope, reason: ban.reason, expiresAt: ban.expiresAt } : null,
       });
     } catch (err) {
