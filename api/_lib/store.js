@@ -1083,6 +1083,11 @@ export async function autoBanIfEnabled({ ipHash, reason = '', category = '', tar
     detail: `Oto-Ban: ${ipHash.slice(0, 8)} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
     ipHash,
   });
+  await sendAdminPush('onAdminLogin', {
+    title: '⛔ Otomatik Ban Uygulandı',
+    body: `${ipHash.slice(0, 8)} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
+    url: '/admin.html',
+  });
   return getActiveBan(ipHash);
 }
 

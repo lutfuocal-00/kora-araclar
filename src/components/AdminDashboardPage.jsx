@@ -2332,6 +2332,11 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                                     ? `Bitiş: ${new Date(b.expiresAt).toLocaleString('tr-TR')}`
                                     : 'Kalıcı'}
                                 </span>
+                                {b.appealMessage && (
+                                  <span className="rounded-full border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
+                                    📩 Savunma Var
+                                  </span>
+                                )}
                               </div>
                               {b.reason && (
                                 <p className="text-[11px] text-rose-200/90">
@@ -2407,10 +2412,16 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                               </button>
                             </div>
 
+                            {b.adminMessage && (
+                              <p className="text-[11px] text-sky-200/85">
+                                <span className="font-semibold">Senin Mesajın:</span> {b.adminMessage}
+                              </p>
+                            )}
+
                             {b.appealMessage && (
                               <div className="rounded-xl border border-sky-400/35 bg-sky-500/10 p-3 text-[11px] text-sky-100">
                                 <p className="font-semibold text-sky-300">
-                                  Kullanıcı Savunması
+                                  Savunma ({b.ipHash.slice(0, 8)})
                                   {b.appealAt
                                     ? ` · ${new Date(b.appealAt).toLocaleString('tr-TR')}`
                                     : ''}
