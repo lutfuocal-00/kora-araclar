@@ -1,4 +1,4 @@
-import { Search, Settings } from 'lucide-react';
+import { ArrowLeft, Search, Settings } from 'lucide-react';
 
 export const TOOLS_LIST = [
   {
@@ -155,6 +155,8 @@ export const TOOLS_LIST = [
 
 export default function StudioHeader({
   activeView,
+  activeTool = null,
+  accentColor = null,
   onSelectView,
   theme,
   onOpenSettings,
@@ -162,65 +164,111 @@ export default function StudioHeader({
   specialBadge = '',
   specialAccent = null,
 }) {
+  const pillAccent = activeTool?.accent || accentColor;
+
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5 sm:pt-5">
-      {/* Outer Floating Liquid Glass Pill: Mobile (Search right) / Desktop (Tümü left + Search & Settings right) */}
+      {/* Outer Floating Liquid Glass Dynamic Island Pill */}
       <nav
         aria-label="Ana araç çubuğu"
+        style={
+          pillAccent
+            ? {
+                boxShadow:
+                  theme === 'dark'
+                    ? `0 12px 40px rgba(0,0,0,0.38), 0 0 28px -10px ${pillAccent}55, inset 0 1px 0 rgba(255,255,255,0.16)`
+                    : `0 12px 36px rgba(0,0,0,0.08), 0 0 24px -10px ${pillAccent}40, inset 0 1px 0 rgba(255,255,255,0.85)`,
+              }
+            : undefined
+        }
         className={`pointer-events-auto mx-auto grid max-w-[1160px] grid-cols-[1fr_auto_1fr] items-center rounded-full border px-2.5 py-2 backdrop-blur-xl transition-all duration-300 sm:px-3.5 ${
           theme === 'dark'
             ? 'border-white/15 bg-[#11141C]/55 shadow-[0_12px_40px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.16)]'
             : 'border-black/10 bg-white/65 shadow-[0_12px_36px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.85)]'
         }`}
       >
-        {/* Left: Spacer on mobile, Tümü pill on desktop */}
-        <div className="flex items-center justify-start">
-          <button
-            type="button"
-            onClick={() => onSelectView(activeView === 'all' ? 'drum' : 'all')}
-            className={`hidden h-9 cursor-pointer items-center rounded-full border px-4 text-xs font-medium transition-colors lg:inline-flex ${
-              activeView === 'all'
-                ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
-                : theme === 'dark'
+        {/* Left: Back to Vitrin when inside a tool, otherwise Tümü pill on desktop */}
+        <div className="flex items-center justify-start gap-1.5">
+          {activeTool ? (
+            <button
+              type="button"
+              onClick={() => onSelectView('drum')}
+              aria-label="3D Vitrine Dön"
+              className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors sm:px-3.5 ${
+                theme === 'dark'
                   ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
                   : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
-            }`}
-          >
-            Tümü
-          </button>
+              }`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Vitrin</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onSelectView(activeView === 'all' ? 'drum' : 'all')}
+              className={`hidden h-9 cursor-pointer items-center rounded-full border px-4 text-xs font-medium transition-colors lg:inline-flex ${
+                activeView === 'all'
+                  ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                  : theme === 'dark'
+                    ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
+                    : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
+              }`}
+            >
+              Tümü
+            </button>
+          )}
         </div>
 
-        {/* Center: Logo + Kora Araçlar */}
-        <button
-          type="button"
-          onClick={() => onSelectView('drum')}
-          className="mx-auto flex min-w-0 cursor-pointer items-center justify-center gap-2 text-center"
-        >
-          <img
-            src="/kora-logo.png"
-            alt="Kora Araçlar"
-            className="h-7 w-7 shrink-0 object-contain drop-shadow-[0_0_10px_rgba(255,255,255,0.22)] sm:h-8 sm:w-8"
-          />
-          <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:text-base">
-            Kora Araçlar
-          </span>
-          {specialBadge && (
+        {/* Center: Dynamic Island Tool Title or Kora Araçlar Brand */}
+        {activeTool ? (
+          <div className="mx-auto flex min-w-0 items-center justify-center gap-2 px-1 text-center">
             <span
-              style={
-                specialAccent
-                  ? {
-                      borderColor: `${specialAccent}66`,
-                      backgroundColor: `${specialAccent}22`,
-                      color: specialAccent,
-                    }
-                  : undefined
-              }
-              className="hidden rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-tight sm:inline-block"
-            >
-              {specialBadge}
+              style={{
+                backgroundColor: pillAccent || '#38bdf8',
+                boxShadow: `0 0 10px ${pillAccent || '#38bdf8'}`,
+              }}
+              className="h-2 w-2 shrink-0 rounded-full"
+            />
+            <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:text-base">
+              {activeTool.short || activeTool.name}
             </span>
-          )}
-        </button>
+            <span className="font-mono-tech hidden rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[9px] text-[var(--ink-muted)] sm:inline-block">
+              {activeTool.tag}
+            </span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onSelectView('drum')}
+            className="mx-auto flex min-w-0 cursor-pointer items-center justify-center gap-2 text-center"
+          >
+            <img
+              src="/kora-logo.png"
+              alt="Kora Araçlar"
+              className="h-7 w-7 shrink-0 object-contain drop-shadow-[0_0_10px_rgba(255,255,255,0.22)] sm:h-8 sm:w-8"
+            />
+            <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:text-base">
+              Kora Araçlar
+            </span>
+            {specialBadge && (
+              <span
+                style={
+                  specialAccent
+                    ? {
+                        borderColor: `${specialAccent}66`,
+                        backgroundColor: `${specialAccent}22`,
+                        color: specialAccent,
+                      }
+                    : undefined
+                }
+                className="hidden rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-tight sm:inline-block"
+              >
+                {specialBadge}
+              </span>
+            )}
+          </button>
+        )}
 
         {/* Right: Search (always) + Settings (desktop only, since mobile has Settings in bottom bar) */}
         <div className="flex items-center justify-end gap-1.5 sm:gap-2">

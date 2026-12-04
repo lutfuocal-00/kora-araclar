@@ -562,6 +562,8 @@ export default function App() {
         {!isAdminShell && (
           <StudioHeader
             activeView={activeView}
+            activeTool={currentMeta || null}
+            accentColor={activeStageAccent}
             onSelectView={openView}
             theme={themeConfig.isLight ? 'light' : 'dark'}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -720,41 +722,11 @@ export default function App() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-24 sm:px-6 sm:pt-28 lg:pb-14"
+            className="relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-28 sm:px-6 sm:pt-26 lg:pb-14"
           >
-            <div className="hidden flex-wrap items-center justify-between gap-2 lg:flex">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => openView('drum')}
-                  className="font-mono-tech inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3.5 py-1 text-[10px] text-[var(--ink-primary)] backdrop-blur-md hover:bg-[var(--ink-primary)] hover:text-[var(--bg-primary)] sm:px-4 sm:py-1.5 sm:text-[11px]"
-                >
-                  <ArrowLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                  3D VİTRİN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openView('all')}
-                  className="font-mono-tech cursor-pointer rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 px-3.5 py-1 text-[10px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] sm:px-4 sm:py-1.5 sm:text-[11px]"
-                >
-                  TÜM ARAÇLAR
-                </button>
-              </div>
-              <span className="font-mono-tech hidden rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[10px] text-[var(--ink-muted)] sm:inline-block">
-                {currentMeta?.tag}
-              </span>
-            </div>
+            <h1 className="sr-only">{currentMeta?.name}</h1>
 
-            <div className="mt-3.5 flex items-center justify-between gap-2 sm:mt-5">
-              <h1 className="text-xl font-semibold tracking-tight sm:text-3xl">
-                {currentMeta?.short || currentMeta?.name}
-              </h1>
-              <span className="font-mono-tech rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[10px] text-[var(--ink-muted)] sm:hidden">
-                {currentMeta?.tag}
-              </span>
-            </div>
-
-            <div className="mt-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-4 shadow-2xl backdrop-blur-2xl sm:mt-6 sm:p-8">
+            <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-4 shadow-2xl backdrop-blur-2xl sm:p-8">
               {currentControl.visibility === 'maintenance' ? (
                 <div className="py-12 text-center">
                   <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/15 text-amber-300">

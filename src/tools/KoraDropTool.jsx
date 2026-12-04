@@ -1260,11 +1260,42 @@ export default function KoraDropTool() {
 
   return (
     <div className="space-y-5">
-      {/* Compact Privacy & Identity Bar */}
+      {/* Compact Privacy & Live Radar Bar */}
       <div className="flex flex-col justify-between gap-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-2 text-xs text-emerald-200">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-          <span className="font-medium">Sunucusuz · Uçtan Uca Şifreli (DTLS)</span>
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-emerald-200">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span className="font-medium">Sunucusuz · DTLS</span>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/25 px-2.5 py-0.5 text-[10px] font-medium text-[var(--ink-primary)]">
+            <span className="relative flex h-2 w-2">
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                  transferState
+                    ? 'bg-amber-400'
+                    : combinedPeers.length > 0
+                      ? 'bg-emerald-400'
+                      : 'bg-sky-400'
+                }`}
+              />
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  transferState
+                    ? 'bg-amber-400'
+                    : combinedPeers.length > 0
+                      ? 'bg-emerald-400'
+                      : 'bg-sky-400'
+                }`}
+              />
+            </span>
+            <span>
+              {transferState
+                ? 'Aktarım sürüyor'
+                : combinedPeers.length > 0
+                  ? `${combinedPeers.length} cihaz hazır`
+                  : 'Cihaz aranıyor'}
+            </span>
+          </span>
         </div>
 
         <div className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-white/15 bg-black/30 px-3 py-1.5 text-xs sm:w-auto sm:shrink-0">
