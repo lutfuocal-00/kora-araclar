@@ -63,6 +63,11 @@ const DEFAULT_SITE_CONFIG = {
     onAdminLogin: true,
     milestoneStep: 10,
   },
+  security: {
+    autoBanEnabled: true,
+    autoBanScope: 'full', // 'full' | 'api'
+    autoBanDurationMinutes: 1440,
+  },
 };
 
 const SEED_SUGGESTIONS = [
@@ -348,6 +353,19 @@ export async function saveSiteConfig(config) {
       ...(config?.adminNotifications && typeof config.adminNotifications === 'object'
         ? config.adminNotifications
         : {}),
+    },
+    security: {
+      autoBanEnabled:
+        config?.security?.autoBanEnabled !== undefined
+          ? Boolean(config.security.autoBanEnabled)
+          : (prev.security?.autoBanEnabled ?? true),
+      autoBanScope: ['full', 'api'].includes(config?.security?.autoBanScope)
+        ? config.security.autoBanScope
+        : (prev.security?.autoBanScope || 'full'),
+      autoBanDurationMinutes:
+        config?.security?.autoBanDurationMinutes !== undefined
+          ? Math.max(0, Math.min(525600, Number(config.security.autoBanDurationMinutes) || 0))
+          : Number(prev.security?.autoBanDurationMinutes ?? 1440),
     },
   };
   const redis = getRedisClient();
@@ -1011,19 +1029,111 @@ export async function listActiveBans() {
   return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
-export async function banIpHash({ ipHash, scope = 'api', durationMinutes = 1440, reason = '' }) {
+export async function banIpHash({
+  ipHash,
+  scope = 'api',
+  durationMinutes = 1440,
+  reason = '',
+  category = '',
+  target = '',
+  auto = false,
+}) {
   if (!ipHash) return [];
   const map = await readBansMap();
+  const prev = map[ipHash] || {};
   const dur = Number(durationMinutes);
   map[ipHash] = {
     ipHash,
     scope: scope === 'full' ? 'full' : 'api',
     expiresAt: Number.isFinite(dur) && dur > 0 ? Date.now() + dur * 60_000 : null,
-    reason: String(reason || 'Yetkisiz erişim / şüpheli işlem').slice(0, 120),
-    createdAt: Date.now(),
+    reason: String(reason || 'Yetkisiz erişim / şüpheli işlem').slice(0, 140),
+    category: String(category || prev.category || '').slice(0, 60),
+    target: String(target || prev.target || '').slice(0, 60),
+    auto: Boolean(auto),
+    createdAt: prev.createdAt || Date.now(),
+    adminMessage: prev.adminMessage || '',
+    adminMessageAt: prev.adminMessageAt || null,
+    appealMessage: prev.appealMessage || '',
+    appealAt: prev.appealAt || null,
   };
   await writeBansMap(map);
   return listActiveBans();
+}
+
+export async function autoBanIfEnabled({ ipHash, reason = '', category = '', target = '' }) {
+  if (!ipHash) return null;
+  const cfg = await getSiteConfig();
+  const sec = cfg?.security || DEFAULT_SITE_CONFIG.security;
+  if (sec.autoBanEnabled === false) return null;
+  const scope = sec.autoBanScope === 'api' ? 'api' : 'full';
+  const durationMinutes = Number.isFinite(Number(sec.autoBanDurationMinutes))
+    ? Number(sec.autoBanDurationMinutes)
+    : 1440;
+  await banIpHash({
+    ipHash,
+    scope,
+    durationMinutes,
+    reason,
+    category,
+    target,
+    auto: true,
+  });
+  await appendAuditLog({
+    type: 'security',
+    detail: `Oto-Ban: ${ipHash.slice(0, 8)} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
+    ipHash,
+  });
+  return getActiveBan(ipHash);
+}
+
+export async function updateBanScope(ipHash, scope) {
+  if (!ipHash) return listActiveBans();
+  const map = await readBansMap();
+  if (map[ipHash]) {
+    map[ipHash] = {
+      ...map[ipHash],
+      scope: scope === 'full' ? 'full' : 'api',
+    };
+    await writeBansMap(map);
+  }
+  return listActiveBans();
+}
+
+export async function setBanAdminMessage(ipHash, message) {
+  if (!ipHash) return listActiveBans();
+  const map = await readBansMap();
+  if (map[ipHash]) {
+    const clean = typeof message === 'string' ? message.trim().slice(0, 400) : '';
+    map[ipHash] = {
+      ...map[ipHash],
+      adminMessage: clean,
+      adminMessageAt: clean ? Date.now() : null,
+      ...(clean ? {} : { appealMessage: '', appealAt: null }),
+    };
+    await writeBansMap(map);
+  }
+  return listActiveBans();
+}
+
+export async function submitBanAppeal(ipHash, appealText) {
+  if (!ipHash) return null;
+  const map = await readBansMap();
+  const entry = map[ipHash];
+  if (!entry || !entry.adminMessage) return null;
+  const clean = typeof appealText === 'string' ? appealText.trim().slice(0, 400) : '';
+  if (!clean) return null;
+  map[ipHash] = {
+    ...entry,
+    appealMessage: clean,
+    appealAt: Date.now(),
+  };
+  await writeBansMap(map);
+  await appendAuditLog({
+    type: 'security',
+    detail: `Ban savunması geldi (${ipHash.slice(0, 8)}): ${clean.slice(0, 80)}`,
+    ipHash,
+  });
+  return map[ipHash];
 }
 
 export async function unbanIpHash(ipHash) {

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   analyzeSuspiciousInput,
+  autoBanIfEnabled,
   checkRateLimit,
   getActiveBan,
   getAllSuggestions,
@@ -83,6 +84,12 @@ export default async function handler(req, res) {
           device: String(req.headers['user-agent'] || '').slice(0, 36),
           category: analysis.category,
           preview: analysis.preview,
+          target: 'Öneri Panosu',
+        });
+        await autoBanIfEnabled({
+          ipHash,
+          reason: `${analysis.category} (Öneri Panosu)`,
+          category: analysis.category,
           target: 'Öneri Panosu',
         });
         return res.status(400).json({ ok: false, error: 'Geçersiz veya zararlı içerik tespit edildi.' });

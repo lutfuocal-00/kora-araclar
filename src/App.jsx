@@ -148,6 +148,9 @@ export default function App() {
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
   const [showInstallHint, setShowInstallHint] = useState(false);
   const [siteBan, setSiteBan] = useState(null);
+  const [appealText, setAppealText] = useState('');
+  const [appealSending, setAppealSending] = useState(false);
+  const [appealError, setAppealError] = useState('');
   const [recentToolIds, setRecentToolIds] = useState(loadRecentToolIds);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [siteConfig, setSiteConfig] = useState({
@@ -493,6 +496,47 @@ export default function App() {
         : 'border-sky-400/35 bg-sky-500/15 text-sky-200';
 
   if (siteBan && (siteBan.scope === 'full' || isAdminShell)) {
+    const reasonText = `${siteBan.category || ''} ${siteBan.reason || ''}`.toLowerCase();
+    const isInjectionBan = /sql|xss|traversal|enjeksiyon|komut/i.test(reasonText);
+    const isBruteBan = /şifre|kaba kuvvet|brute|5\/5|admin/i.test(reasonText);
+
+    const banHeadline = isInjectionBan
+      ? 'Zararlı Kod / Enjeksiyon Denemesi Tespit Edildi'
+      : isBruteBan
+        ? 'Çoklu Hatalı Yönetici Girişi Tespit Edildi'
+        : 'Bu Cihazın Erişimi Kısıtlandı';
+
+    const banSummary = isInjectionBan
+      ? 'Sistem formları veya arama alanları üzerinden SQL/XSS/komut enjeksiyonu girişimi algılandığı için cihazınız otomatik olarak engellendi.'
+      : isBruteBan
+        ? 'Yönetici paneline art arda çok sayıda hatalı şifre denemesi yapıldığı için güvenlik sistemi tarafından erişiminiz durduruldu.'
+        : 'Şüpheli etkinlik veya yetkisiz erişim girişimi nedeniyle erişiminiz güvenlik sistemi tarafından kısıtlanmıştır.';
+
+    const submitAppeal = async (e) => {
+      e.preventDefault();
+      if (!appealText.trim() || appealSending) return;
+      setAppealSending(true);
+      setAppealError('');
+      try {
+        const res = await fetch('/api/site-state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'ban_appeal', message: appealText.trim() }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          setAppealError(data?.error || 'Savunma gönderilemedi.');
+        } else if (data.banned) {
+          setSiteBan(data.banned);
+          setAppealText('');
+        }
+      } catch {
+        setAppealError('Sunucuya ulaşılamadı.');
+      } finally {
+        setAppealSending(false);
+      }
+    };
+
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#07070b] p-5 text-white">
         <div className="w-full max-w-lg rounded-3xl border border-rose-500/40 bg-rose-950/25 p-7 text-center shadow-2xl backdrop-blur-xl sm:p-9">
@@ -503,10 +547,10 @@ export default function App() {
             HTTP 403 · Güvenlik İhlali &amp; Erişim Engeli
           </p>
           <h1 className="mt-2 text-xl font-bold tracking-tight sm:text-2xl">
-            Bu Cihazın Erişimi Kısıtlandı
+            {banHeadline}
           </h1>
           <p className="mt-3 text-xs leading-relaxed text-rose-100/80 sm:text-sm">
-            Yetkisiz yönetici girişi denemesi, SQL/XSS enjeksiyon girişimi veya kötüye kullanım tespit edildiği için erişiminiz güvenlik sistemi tarafından engellenmiştir.
+            {banSummary}
           </p>
           <div className="mt-4 rounded-2xl border border-rose-400/25 bg-black/35 p-4 text-left text-[11px] leading-relaxed text-rose-100/85">
             <p className="font-semibold text-rose-200">
@@ -523,6 +567,48 @@ export default function App() {
                 ? ` · Bitiş: ${new Date(siteBan.expiresAt).toLocaleString('tr-TR')}`
                 : ' · Kalıcı Engel'}
             </p>
+          )}
+
+          {siteBan.adminMessage && (
+            <div className="mt-5 space-y-3 rounded-2xl border border-sky-400/35 bg-sky-950/35 p-4 text-left">
+              <div>
+                <p className="font-mono-tech text-[10px] font-semibold tracking-wider text-sky-300 uppercase">
+                  Yönetici Mesajı
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-sky-100">
+                  {siteBan.adminMessage}
+                </p>
+              </div>
+
+              {siteBan.appealMessage ? (
+                <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3 text-xs text-emerald-100">
+                  <p className="font-semibold text-emerald-300">Savunmanız iletildi:</p>
+                  <p className="mt-1 leading-relaxed">{siteBan.appealMessage}</p>
+                </div>
+              ) : (
+                <form onSubmit={submitAppeal} className="space-y-2 border-t border-white/10 pt-3">
+                  <label className="block text-[11px] font-medium text-sky-200">
+                    Savunma / Açıklama Gönder
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={400}
+                    value={appealText}
+                    onChange={(e) => setAppealText(e.target.value)}
+                    placeholder="Durumu veya neden böyle bir işlem yaptığınızı kısaca açıklayın..."
+                    className="w-full rounded-xl border border-white/15 bg-black/40 p-2.5 text-xs text-white placeholder-white/40 focus:border-sky-400 focus:outline-none"
+                  />
+                  {appealError && <p className="text-[11px] text-rose-300">{appealError}</p>}
+                  <button
+                    type="submit"
+                    disabled={appealSending || appealText.trim().length < 3}
+                    className="w-full cursor-pointer rounded-xl bg-sky-500 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-400 disabled:opacity-50"
+                  >
+                    {appealSending ? 'Gönderiliyor...' : 'Savunmayı Gönder'}
+                  </button>
+                </form>
+              )}
+            </div>
           )}
         </div>
       </div>

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   analyzeSuspiciousInput,
   appendAuditLog,
+  autoBanIfEnabled,
   banIpHash,
   checkRateLimit,
   clearAuditLogs,
@@ -25,7 +26,9 @@ import {
   saveFeedbackItems,
   saveSiteConfig,
   sendAdminPush,
+  setBanAdminMessage,
   unbanIpHash,
+  updateBanScope,
   verifyAdminPassword,
 } from './_lib/store.js';
 
@@ -120,6 +123,21 @@ export default async function handler(req, res) {
           url: '/admin.html',
         });
       }
+    }
+    if (analysis.suspicious) {
+      await autoBanIfEnabled({
+        ipHash,
+        reason: `${analysis.category} (/admin)`,
+        category: analysis.category,
+        target: '/admin',
+      });
+    } else if (!rl.allowed) {
+      await autoBanIfEnabled({
+        ipHash,
+        reason: 'Çoklu hatalı yönetici şifresi denemesi (5/5)',
+        category: 'Kaba Kuvvet (Brute-Force)',
+        target: '/admin',
+      });
     }
     if (!rl.allowed) {
       return res.status(429).json({
@@ -352,6 +370,30 @@ export default async function handler(req, res) {
         const auditLogs = await appendAuditLog({
           type: 'security',
           detail: `${targetHash.slice(0, 8)} banı kaldırıldı`,
+          ipHash,
+        });
+        return res.status(200).json({ ok: true, bans, auditLogs });
+      }
+
+      if (action === 'update_ban_scope') {
+        const targetHash = typeof body.ipHash === 'string' ? body.ipHash.trim() : '';
+        const nextScope = body.scope === 'full' ? 'full' : 'api';
+        const bans = await updateBanScope(targetHash, nextScope);
+        const auditLogs = await appendAuditLog({
+          type: 'security',
+          detail: `${targetHash.slice(0, 8)} kısıtlama yetkisi değişti (${nextScope === 'full' ? 'Tam Engel' : 'Yarım Yetki'})`,
+          ipHash,
+        });
+        return res.status(200).json({ ok: true, bans, auditLogs });
+      }
+
+      if (action === 'set_ban_message') {
+        const targetHash = typeof body.ipHash === 'string' ? body.ipHash.trim() : '';
+        const message = typeof body.message === 'string' ? body.message : '';
+        const bans = await setBanAdminMessage(targetHash, message);
+        const auditLogs = await appendAuditLog({
+          type: 'security',
+          detail: `${targetHash.slice(0, 8)} için yönetici mesajı ${message.trim() ? 'gönderildi' : 'temizlendi'}`,
           ipHash,
         });
         return res.status(200).json({ ok: true, bans, auditLogs });

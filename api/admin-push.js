@@ -1,6 +1,7 @@
 import {
   analyzeSuspiciousInput,
   appendAuditLog,
+  autoBanIfEnabled,
   checkRateLimit,
   getAdminFcmTokens,
   getAdminPushSubs,
@@ -56,6 +57,21 @@ export default async function handler(req, res) {
         target: '/api/admin-push',
       }),
     ]);
+    if (analysis.suspicious) {
+      await autoBanIfEnabled({
+        ipHash,
+        reason: `${analysis.category} (/api/admin-push)`,
+        category: analysis.category,
+        target: '/api/admin-push',
+      });
+    } else if (!rl.allowed) {
+      await autoBanIfEnabled({
+        ipHash,
+        reason: 'Çoklu hatalı yönetici şifresi denemesi (5/5)',
+        category: 'Kaba Kuvvet (Brute-Force)',
+        target: '/api/admin-push',
+      });
+    }
     if (!rl.allowed) {
       return res.status(429).json({
         ok: false,

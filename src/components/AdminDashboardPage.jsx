@@ -125,6 +125,12 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
   const [currentIpHash, setCurrentIpHash] = useState('');
   const [banScopeMap, setBanScopeMap] = useState({});
   const [banDurMap, setBanDurMap] = useState({});
+  const [banMsgMap, setBanMsgMap] = useState({});
+  const [securityConfig, setSecurityConfig] = useState({
+    autoBanEnabled: true,
+    autoBanScope: 'full',
+    autoBanDurationMinutes: 1440,
+  });
   const [storageMode, setStorageMode] = useState('');
 
   const [announcement, setAnnouncement] = useState({
@@ -261,6 +267,9 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         if (data.config.adminNotifications) {
           setAdminNotifications((prev) => ({ ...prev, ...data.config.adminNotifications }));
         }
+        if (data.config.security) {
+          setSecurityConfig((prev) => ({ ...prev, ...data.config.security }));
+        }
       }
       // Check push status silently
       fetch('/api/admin-push', { headers: { 'x-admin-password': pwd } })
@@ -379,6 +388,9 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         setToolControls(data.config.toolControls);
         if (data.config.adminNotifications) {
           setAdminNotifications((prev) => ({ ...prev, ...data.config.adminNotifications }));
+        }
+        if (data.config.security) {
+          setSecurityConfig((prev) => ({ ...prev, ...data.config.security }));
         }
         onConfigSaved?.(data.config);
       }
@@ -2188,63 +2200,229 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                 </div>
               </div>
 
+              {/* 1.5 Otomatik Banlama Ayarları */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold">Otomatik Banlama Ayarları</h2>
+                    <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                      SQL/XSS enjeksiyonu veya 5 hatalı admin şifresi denemesi yapan cihazlar otomatik banlanır; buradan verilecek yetkiyi seçebilirsin.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSecurityConfig((prev) => ({ ...prev, autoBanEnabled: !prev.autoBanEnabled }))
+                    }
+                    className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                      securityConfig.autoBanEnabled
+                        ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {securityConfig.autoBanEnabled ? 'Oto-Ban: Açık' : 'Oto-Ban: Kapalı'}
+                  </button>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-[var(--ink-muted)]">Varsayılan Yetki:</span>
+                    <button
+                      type="button"
+                      onClick={() => setSecurityConfig((prev) => ({ ...prev, autoBanScope: 'full' }))}
+                      className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                        securityConfig.autoBanScope === 'full'
+                          ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+                          : 'border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      Tam Site Engeli
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSecurityConfig((prev) => ({ ...prev, autoBanScope: 'api' }))}
+                      className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                        securityConfig.autoBanScope === 'api'
+                          ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                          : 'border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      Yarım Yetki (Sadece Admin/API)
+                    </button>
+                  </div>
+
+                  <select
+                    value={String(securityConfig.autoBanDurationMinutes)}
+                    onChange={(e) =>
+                      setSecurityConfig((prev) => ({
+                        ...prev,
+                        autoBanDurationMinutes: Number(e.target.value),
+                      }))
+                    }
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+                  >
+                    <option value="60">1 Saat</option>
+                    <option value="1440">24 Saat</option>
+                    <option value="0">Kalıcı</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      postAdmin(
+                        { action: 'save_config', config: { security: securityConfig } },
+                        'Oto-ban ayarları kaydedildi.'
+                      )
+                    }
+                    className="cursor-pointer rounded-xl bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--bg-primary)] hover:opacity-90"
+                  >
+                    Kaydet
+                  </button>
+                </div>
+              </div>
+
               {/* 2. Aktif Ban Listesi */}
               <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
                 <h2 className="text-sm font-semibold">Aktif Ban Listesi ({bans.length})</h2>
                 <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-                  Yanlışlıkla banladığın cihazların engelini buradan tek tıkla kaldırabilirsin.
+                  Banlanma sebebini görebilir, tam/yarım yetki arasında geçiş yapabilir, banlı cihaza mesaj yazıp savunmasını okuyabilirsin.
                 </p>
 
-                <div className="mt-4 space-y-2">
+                <div className="mt-4 space-y-3">
                   {bans.length === 0 ? (
                     <p className="py-5 text-center text-xs text-[var(--ink-muted)]">
                       Şu an banlı cihaz/IP yok.
                     </p>
                   ) : (
-                    bans.map((b) => (
-                      <div
-                        key={b.ipHash}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-400/25 bg-rose-500/5 px-4 py-3 text-xs"
-                      >
-                        <div className="space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono-tech font-semibold text-[var(--ink-primary)]">
-                              {b.ipHash.slice(0, 8)}
-                            </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                b.scope === 'full'
-                                  ? 'border border-rose-400/40 bg-rose-500/20 text-rose-200'
-                                  : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
-                              }`}
-                            >
-                              {b.scope === 'full' ? 'Tam Site Engeli' : 'Sadece Admin/API'}
-                            </span>
-                            <span className="text-[11px] text-[var(--ink-muted)]">
-                              {b.expiresAt
-                                ? `Bitiş: ${new Date(b.expiresAt).toLocaleString('tr-TR')}`
-                                : 'Kalıcı'}
-                            </span>
-                          </div>
-                          {b.reason && (
-                            <p className="text-[11px] text-[var(--ink-muted)]">Sebep: {b.reason}</p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            postAdmin(
-                              { action: 'unban_ip', ipHash: b.ipHash },
-                              `${b.ipHash.slice(0, 8)} banı kaldırıldı.`
-                            )
-                          }
-                          className="cursor-pointer rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    bans.map((b) => {
+                      const draftMsg =
+                        banMsgMap[b.ipHash] !== undefined ? banMsgMap[b.ipHash] : b.adminMessage || '';
+                      return (
+                        <div
+                          key={b.ipHash}
+                          className="space-y-3 rounded-2xl border border-rose-400/25 bg-rose-500/5 p-4 text-xs"
                         >
-                          Banı Kaldır
-                        </button>
-                      </div>
-                    ))
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono-tech font-semibold text-[var(--ink-primary)]">
+                                  {b.ipHash.slice(0, 8)}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    b.auto
+                                      ? 'border border-sky-400/40 bg-sky-500/15 text-sky-200'
+                                      : 'border border-white/15 bg-white/10 text-[var(--ink-muted)]'
+                                  }`}
+                                >
+                                  {b.auto ? 'Oto-Ban' : 'Manuel'}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    b.scope === 'full'
+                                      ? 'border border-rose-400/40 bg-rose-500/20 text-rose-200'
+                                      : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
+                                  }`}
+                                >
+                                  {b.scope === 'full' ? 'Tam Site Engeli' : 'Yarım Yetki (Admin/API)'}
+                                </span>
+                                <span className="text-[11px] text-[var(--ink-muted)]">
+                                  {b.expiresAt
+                                    ? `Bitiş: ${new Date(b.expiresAt).toLocaleString('tr-TR')}`
+                                    : 'Kalıcı'}
+                                </span>
+                              </div>
+                              {b.reason && (
+                                <p className="text-[11px] text-rose-200/90">
+                                  <span className="font-semibold">Sebep:</span> {b.reason}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  const nextScope = b.scope === 'full' ? 'api' : 'full';
+                                  postAdmin(
+                                    { action: 'update_ban_scope', ipHash: b.ipHash, scope: nextScope },
+                                    `${b.ipHash.slice(0, 8)} yetkisi güncellendi (${
+                                      nextScope === 'full' ? 'Tam Engel' : 'Yarım Yetki'
+                                    }).`
+                                  );
+                                }}
+                                className="cursor-pointer rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                              >
+                                {b.scope === 'full' ? 'Yarım Yetkiye Çevir' : 'Tam Engele Çevir'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  postAdmin(
+                                    { action: 'unban_ip', ipHash: b.ipHash },
+                                    `${b.ipHash.slice(0, 8)} banı kaldırıldı.`
+                                  )
+                                }
+                                className="cursor-pointer rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                              >
+                                Banı Kaldır
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Yönetici Mesajı & Savunma Kutusu */}
+                          <div className="space-y-2 border-t border-white/10 pt-2.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                value={draftMsg}
+                                maxLength={400}
+                                onChange={(e) =>
+                                  setBanMsgMap((prev) => ({ ...prev, [b.ipHash]: e.target.value }))
+                                }
+                                placeholder="Banlı cihaza mesaj yaz (yazarsan kullanıcı savunma gönderebilir)..."
+                                className="min-w-[220px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-3 py-1.5 text-[11px] text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  postAdmin(
+                                    {
+                                      action: 'set_ban_message',
+                                      ipHash: b.ipHash,
+                                      message: draftMsg,
+                                    },
+                                    draftMsg.trim()
+                                      ? `${b.ipHash.slice(0, 8)} cihazına mesaj gönderildi.`
+                                      : `${b.ipHash.slice(0, 8)} mesajı temizlendi.`
+                                  )
+                                }
+                                className="cursor-pointer rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                              >
+                                {draftMsg.trim() ? 'Mesaj Gönder / Güncelle' : 'Mesajı Sil'}
+                              </button>
+                            </div>
+
+                            {b.appealMessage && (
+                              <div className="rounded-xl border border-sky-400/35 bg-sky-500/10 p-3 text-[11px] text-sky-100">
+                                <p className="font-semibold text-sky-300">
+                                  Kullanıcı Savunması
+                                  {b.appealAt
+                                    ? ` · ${new Date(b.appealAt).toLocaleString('tr-TR')}`
+                                    : ''}
+                                  :
+                                </p>
+                                <p className="mt-1 leading-relaxed">{b.appealMessage}</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </div>
