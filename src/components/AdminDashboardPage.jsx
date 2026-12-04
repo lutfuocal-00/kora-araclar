@@ -2184,6 +2184,8 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                                       durationMinutes: selectedDur,
                                       reason: `${ev.category} (${ev.target || '/admin'})`,
                                       device: ev.device || '',
+                                      country: ev.country || '',
+                                      city: ev.city || '',
                                     },
                                     `${ev.ipHash.slice(0, 8)} banlandı.`
                                   )
@@ -2331,6 +2333,11 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                                 <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
                                   {b.device || 'Bilinmeyen Cihaz'}
                                 </span>
+                                {(b.city || b.country) && (
+                                  <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
+                                    📍 {[b.city, b.country].filter(Boolean).join(', ')}
+                                  </span>
+                                )}
                                 {b.createdAt && (
                                   <span className="text-[11px] text-[var(--ink-muted)]">
                                     Banlanma: {new Date(b.createdAt).toLocaleString('tr-TR')}

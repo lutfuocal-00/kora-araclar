@@ -281,6 +281,10 @@ export async function getSiteConfig() {
           ...DEFAULT_SITE_CONFIG.adminNotifications,
           ...(raw.adminNotifications || {}),
         },
+        security: {
+          ...DEFAULT_SITE_CONFIG.security,
+          ...(raw.security || {}),
+        },
       };
     }
     return {
@@ -291,6 +295,7 @@ export async function getSiteConfig() {
       toolOrder: [],
       toolControls: {},
       adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
+      security: { ...DEFAULT_SITE_CONFIG.security },
     };
   }
   const mem = getMemoryStore();
@@ -1026,21 +1031,41 @@ export async function listActiveBans() {
   if (changed) {
     await writeBansMap(map);
   }
-  if (list.some((item) => !item.device)) {
+  if (list.some((item) => !item.device || (!item.country && !item.city))) {
     const events = await getSecurityEvents();
-    const deviceByHash = new Map();
+    const metaByHash = new Map();
     for (const ev of events) {
-      if (ev?.ipHash && ev?.device && !deviceByHash.has(ev.ipHash)) {
-        deviceByHash.set(ev.ipHash, ev.device);
-      }
+      if (!ev?.ipHash) continue;
+      const prevMeta = metaByHash.get(ev.ipHash) || {};
+      metaByHash.set(ev.ipHash, {
+        device: prevMeta.device || ev.device || '',
+        country: prevMeta.country || ev.country || '',
+        city: prevMeta.city || ev.city || '',
+      });
     }
     for (let i = 0; i < list.length; i += 1) {
-      if (!list[i].device && deviceByHash.has(list[i].ipHash)) {
-        list[i] = { ...list[i], device: deviceByHash.get(list[i].ipHash) };
+      const meta = metaByHash.get(list[i].ipHash);
+      if (meta) {
+        list[i] = {
+          ...list[i],
+          device: list[i].device || meta.device || '',
+          country: list[i].country || meta.country || '',
+          city: list[i].city || meta.city || '',
+        };
       }
     }
   }
   return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+function decodeGeoCity(city) {
+  const raw = String(city || '').trim();
+  if (!raw) return '';
+  try {
+    return decodeURIComponent(raw).slice(0, 48);
+  } catch {
+    return raw.slice(0, 48);
+  }
 }
 
 export async function banIpHash({
@@ -1051,16 +1076,26 @@ export async function banIpHash({
   category = '',
   target = '',
   device = '',
+  country = '',
+  city = '',
   auto = false,
 }) {
   if (!ipHash) return [];
   const map = await readBansMap();
   const prev = map[ipHash] || {};
   let resolvedDevice = String(device || prev.device || '').trim();
-  if (!resolvedDevice) {
+  let resolvedCountry = String(country || prev.country || '').trim();
+  let resolvedCity = decodeGeoCity(city || prev.city || '');
+  if (!resolvedDevice || (!resolvedCountry && !resolvedCity)) {
     const events = await getSecurityEvents();
-    const match = events.find((ev) => ev?.ipHash === ipHash && ev?.device);
-    if (match?.device) resolvedDevice = match.device;
+    const match = events.find(
+      (ev) => ev?.ipHash === ipHash && (ev?.device || ev?.country || ev?.city)
+    );
+    if (match) {
+      if (!resolvedDevice && match.device) resolvedDevice = match.device;
+      if (!resolvedCountry && match.country) resolvedCountry = match.country;
+      if (!resolvedCity && match.city) resolvedCity = decodeGeoCity(match.city);
+    }
   }
   const dur = Number(durationMinutes);
   map[ipHash] = {
@@ -1071,6 +1106,8 @@ export async function banIpHash({
     category: String(category || prev.category || '').slice(0, 60),
     target: String(target || prev.target || '').slice(0, 60),
     device: resolvedDevice.slice(0, 48),
+    country: resolvedCountry.slice(0, 12),
+    city: resolvedCity.slice(0, 48),
     auto: Boolean(auto),
     createdAt: prev.createdAt || Date.now(),
     adminMessage: prev.adminMessage || '',
@@ -1088,6 +1125,8 @@ export async function autoBanIfEnabled({
   category = '',
   target = '',
   device = '',
+  country = '',
+  city = '',
 }) {
   if (!ipHash) return null;
   const cfg = await getSiteConfig();
@@ -1105,16 +1144,19 @@ export async function autoBanIfEnabled({
     category,
     target,
     device,
+    country,
+    city,
     auto: true,
   });
+  const loc = [decodeGeoCity(city), String(country || '').trim()].filter(Boolean).join(', ');
   await appendAuditLog({
     type: 'security',
-    detail: `Oto-Ban: ${ipHash.slice(0, 8)}${device ? ` (${device})` : ''} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
+    detail: `Oto-Ban: ${ipHash.slice(0, 8)}${device ? ` (${device})` : ''}${loc ? ` [${loc}]` : ''} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
     ipHash,
   });
   await sendAdminPush('onAdminLogin', {
     title: '⛔ Otomatik Ban Uygulandı',
-    body: `${ipHash.slice(0, 8)}${device ? ` · ${device}` : ''} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
+    body: `${ipHash.slice(0, 8)}${device ? ` · ${device}` : ''}${loc ? ` · ${loc}` : ''} (${scope === 'full' ? 'Tam Engel' : 'Yarım Yetki'}) — ${reason}`,
     url: '/admin.html',
   });
   return getActiveBan(ipHash);

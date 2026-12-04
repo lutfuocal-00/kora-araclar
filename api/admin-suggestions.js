@@ -132,6 +132,8 @@ export default async function handler(req, res) {
         category: analysis.category,
         target: '/admin',
         device: deviceHint,
+        country: req.headers['x-vercel-ip-country'] || '',
+        city: req.headers['x-vercel-ip-city'] || '',
       });
     } else if (!rl.allowed) {
       await autoBanIfEnabled({
@@ -140,6 +142,8 @@ export default async function handler(req, res) {
         category: 'Kaba Kuvvet (Brute-Force)',
         target: '/admin',
         device: deviceHint,
+        country: req.headers['x-vercel-ip-country'] || '',
+        city: req.headers['x-vercel-ip-city'] || '',
       });
     }
     if (!rl.allowed) {
@@ -360,6 +364,8 @@ export default async function handler(req, res) {
           durationMinutes: Number.isFinite(durationMinutes) ? durationMinutes : 1440,
           reason: body.reason || 'Şüpheli / yetkisiz erişim denemesi',
           device: typeof body.device === 'string' ? body.device : '',
+          country: typeof body.country === 'string' ? body.country : '',
+          city: typeof body.city === 'string' ? body.city : '',
         });
         const auditLogs = await appendAuditLog({
           type: 'security',
