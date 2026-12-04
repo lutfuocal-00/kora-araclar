@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowRight,
   ChevronDown,
   ShieldAlert,
   Lock,
@@ -16,7 +17,6 @@ import {
   Coins,
   StickyNote,
   Shield,
-  SlidersHorizontal,
   Check,
   RotateCcw,
   X,
@@ -42,6 +42,142 @@ const TOOL_ICONS = {
   drop: Wifi,
 };
 
+function ToolCardMotif({ toolId, accent }) {
+  const stroke = accent;
+  if (toolId === 'drop') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 400 260"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.16]"
+      >
+        <circle cx="200" cy="130" r="56" fill="none" stroke={stroke} strokeWidth="1.2" strokeDasharray="4 4" />
+        <circle cx="200" cy="130" r="96" fill="none" stroke={stroke} strokeWidth="1" opacity="0.7" />
+        <circle cx="200" cy="130" r="142" fill="none" stroke={stroke} strokeWidth="0.9" opacity="0.45" />
+      </svg>
+    );
+  }
+  if (toolId === 'speedtest') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 400 260"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.16]"
+      >
+        <path
+          d="M 85 215 A 120 120 0 0 1 315 215"
+          fill="none"
+          stroke={stroke}
+          strokeWidth="2"
+          strokeDasharray="6 8"
+        />
+        <path
+          d="M 115 215 A 90 90 0 0 1 285 215"
+          fill="none"
+          stroke={stroke}
+          strokeWidth="1"
+          opacity="0.6"
+        />
+      </svg>
+    );
+  }
+  if (toolId === 'currency') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 400 260"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.16]"
+      >
+        <polyline
+          fill="none"
+          stroke={stroke}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points="20,210 85,180 140,192 205,135 265,150 330,85 385,60"
+        />
+        <polyline
+          fill="none"
+          stroke={stroke}
+          strokeWidth="1"
+          opacity="0.5"
+          strokeDasharray="4 4"
+          points="20,230 110,205 180,212 250,170 385,115"
+        />
+      </svg>
+    );
+  }
+  if (toolId === 'qr') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 400 260"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]"
+      >
+        <rect x="28" y="28" width="44" height="44" rx="8" fill="none" stroke={stroke} strokeWidth="2" />
+        <rect x="40" y="40" width="20" height="20" rx="4" fill="none" stroke={stroke} strokeWidth="1.5" />
+        <rect x="328" y="28" width="44" height="44" rx="8" fill="none" stroke={stroke} strokeWidth="2" />
+        <rect x="340" y="40" width="20" height="20" rx="4" fill="none" stroke={stroke} strokeWidth="1.5" />
+        <rect x="28" y="188" width="44" height="44" rx="8" fill="none" stroke={stroke} strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (toolId === 'color') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 400 260"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.15]"
+      >
+        <circle cx="170" cy="130" r="68" fill="none" stroke={stroke} strokeWidth="1.5" />
+        <circle cx="230" cy="130" r="68" fill="none" stroke={stroke} strokeWidth="1.5" opacity="0.7" />
+        <circle cx="200" cy="92" r="56" fill="none" stroke={stroke} strokeWidth="1" opacity="0.5" />
+      </svg>
+    );
+  }
+  if (toolId === 'exif' || toolId === 'stego' || toolId === 'image') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 400 260"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.15]"
+      >
+        <path d="M 30 62 L 30 30 L 62 30" fill="none" stroke={stroke} strokeWidth="2" />
+        <path d="M 338 30 L 370 30 L 370 62" fill="none" stroke={stroke} strokeWidth="2" />
+        <path d="M 30 198 L 30 230 L 62 230" fill="none" stroke={stroke} strokeWidth="2" />
+        <path d="M 338 230 L 370 230 L 370 198" fill="none" stroke={stroke} strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (toolId === 'pdf' || toolId === 'secretnote' || toolId === 'vault') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 400 260"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.13]"
+      >
+        <rect x="64" y="34" width="272" height="192" rx="18" fill="none" stroke={stroke} strokeWidth="1.2" strokeDasharray="6 6" />
+        <line x1="92" y1="74" x2="220" y2="74" stroke={stroke} strokeWidth="1.2" opacity="0.6" />
+        <line x1="92" y1="190" x2="308" y2="190" stroke={stroke} strokeWidth="1.2" opacity="0.5" />
+      </svg>
+    );
+  }
+  // cyberchef, hashjwt, phishing, password
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 400 260"
+      className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]"
+    >
+      <circle cx="200" cy="130" r="88" fill="none" stroke={stroke} strokeWidth="1" strokeDasharray="3 6" />
+      <line x1="40" y1="130" x2="112" y2="130" stroke={stroke} strokeWidth="1" opacity="0.6" />
+      <line x1="288" y1="130" x2="360" y2="130" stroke={stroke} strokeWidth="1" opacity="0.6" />
+      <circle cx="112" cy="130" r="3" fill={stroke} />
+      <circle cx="288" cy="130" r="3" fill={stroke} />
+    </svg>
+  );
+}
+
 function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent = true }) {
   const Icon = TOOL_ICONS[tool.id] || ShieldAlert;
   const accent = dynamicAccent && tool.accent ? tool.accent : 'var(--horizon-color, #1153FA)';
@@ -49,7 +185,7 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
 
   return (
     <div
-      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-3.5 text-[var(--ink-primary)] select-none sm:p-8 lg:p-10 ${
+      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-3.5 text-[var(--ink-primary)] transition-transform duration-150 select-none group-active:scale-[0.985] sm:p-8 lg:p-10 ${
         isBackground ? '' : 'backdrop-blur-md sm:backdrop-blur-xl'
       }`}
     >
@@ -61,6 +197,7 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
         }}
         className="pointer-events-none absolute inset-0 opacity-25"
       />
+      <ToolCardMotif toolId={tool.id} accent={accent} />
       <div
         aria-hidden="true"
         style={{
@@ -120,9 +257,10 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
             borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
             backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
           }}
-          className="mt-3 inline-flex items-center rounded-full border px-5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] transition-transform active:scale-95 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs"
+          className="mt-3 inline-flex items-center gap-1 rounded-full border px-5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] transition-all duration-200 group-hover:px-6 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs sm:group-hover:px-7"
         >
-          Aç
+          <span>Aç</span>
+          <ArrowRight className="h-3.5 w-0 opacity-0 transition-all duration-200 group-hover:w-3.5 group-hover:opacity-100" />
         </span>
       </div>
 
