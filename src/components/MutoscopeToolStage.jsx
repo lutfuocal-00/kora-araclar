@@ -178,6 +178,193 @@ function ToolCardMotif({ toolId, accent }) {
   );
 }
 
+function ToolMiniPreview({ toolId, accent }) {
+  const boxCls =
+    'w-full max-w-[260px] rounded-2xl border border-white/12 bg-black/30 p-4 shadow-xl backdrop-blur-md';
+
+  if (toolId === 'drop') {
+    return (
+      <div className={boxCls}>
+        <div className="flex items-center justify-between text-[10px] text-emerald-300">
+          <span className="font-mono-tech">P2P · DTLS</span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            Hazır
+          </span>
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
+          <span className="rounded-lg bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-200">
+            Telefon
+          </span>
+          <span className="h-[1px] flex-1 bg-gradient-to-r from-emerald-400/70 to-sky-400/70" />
+          <span className="rounded-lg bg-sky-500/20 px-2 py-1 text-[10px] font-semibold text-sky-200">
+            PC
+          </span>
+        </div>
+        <div className="mt-2.5 flex items-center justify-between text-[10px] text-[var(--ink-muted)]">
+          <span>Orijinal Kalite</span>
+          <span className="font-mono-tech text-emerald-300">100%</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (toolId === 'currency') {
+    return (
+      <div className={boxCls}>
+        <div className="flex items-center justify-between text-[10px] text-[var(--ink-muted)]">
+          <span className="font-mono-tech">CANLI KUR</span>
+          <span className="text-emerald-400">▲ Canlı</span>
+        </div>
+        <div className="mt-2.5 space-y-1.5 font-mono text-[11px]">
+          <div className="flex items-center justify-between rounded-lg bg-white/5 px-2.5 py-1.5">
+            <span>USD / TRY</span>
+            <span className="text-emerald-300">Canlı</span>
+          </div>
+          <div className="flex items-center justify-between rounded-lg bg-white/5 px-2.5 py-1.5">
+            <span>GRAM ALTIN</span>
+            <span className="text-amber-300">Canlı</span>
+          </div>
+        </div>
+        <svg viewBox="0 0 120 26" className="mt-2.5 h-6 w-full" aria-hidden="true">
+          <polyline
+            fill="none"
+            stroke={accent}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            points="2,22 25,17 48,19 72,11 96,13 118,4"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  if (toolId === 'speedtest') {
+    return (
+      <div className={boxCls}>
+        <svg viewBox="0 0 160 88" className="mx-auto h-20 w-36" aria-hidden="true">
+          <path
+            d="M 20 76 A 60 60 0 0 1 140 76"
+            fill="none"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth="8"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 20 76 A 60 60 0 0 1 124 34"
+            fill="none"
+            stroke={accent}
+            strokeWidth="8"
+            strokeLinecap="round"
+          />
+        </svg>
+        <div className="mt-1 grid grid-cols-3 gap-1 text-center font-mono text-[10px] text-[var(--ink-muted)]">
+          <div className="rounded-lg bg-white/5 py-1">PING</div>
+          <div className="rounded-lg bg-white/5 py-1">DL</div>
+          <div className="rounded-lg bg-white/5 py-1">UL</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (toolId === 'pdf') {
+    return (
+      <div className={boxCls}>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px]">
+            <span className="font-mono-tech">Sayfa 1</span>
+            <span className="text-emerald-300">✓</span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] opacity-80">
+            <span className="font-mono-tech">Sayfa 2</span>
+            <span className="text-rose-300">✕ Sil</span>
+          </div>
+          <div className="flex gap-1.5 pt-0.5 text-[9px] font-medium text-[var(--ink-muted)]">
+            <span className="rounded-full border border-white/10 px-2 py-0.5">Birleştir</span>
+            <span className="rounded-full border border-white/10 px-2 py-0.5">Böl</span>
+            <span className="rounded-full border border-white/10 px-2 py-0.5">Sırala</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (toolId === 'secretnote' || toolId === 'vault' || toolId === 'password') {
+    return (
+      <div className={boxCls}>
+        <div className="flex items-center justify-between text-[10px]">
+          <span className="font-mono-tech text-[var(--ink-muted)]">AES-256-GCM</span>
+          <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-emerald-300">Şifreli</span>
+        </div>
+        <div className="mt-3 space-y-2">
+          <div className="h-2.5 w-full rounded-full bg-white/10">
+            <div style={{ backgroundColor: accent }} className="h-full w-4/5 rounded-full opacity-75" />
+          </div>
+          <div className="h-2.5 w-3/4 rounded-full bg-white/10" />
+          <div className="h-2.5 w-1/2 rounded-full bg-white/10" />
+        </div>
+      </div>
+    );
+  }
+
+  if (toolId === 'qr') {
+    return (
+      <div className={boxCls}>
+        <div className="mx-auto grid w-24 grid-cols-3 gap-1.5 rounded-xl bg-white p-2.5">
+          <span className="aspect-square rounded-sm bg-black" />
+          <span className="aspect-square rounded-sm bg-black/20" />
+          <span className="aspect-square rounded-sm bg-black" />
+          <span className="aspect-square rounded-sm bg-black/25" />
+          <span className="aspect-square rounded-sm bg-black" />
+          <span className="aspect-square rounded-sm bg-black/30" />
+          <span className="aspect-square rounded-sm bg-black" />
+          <span className="aspect-square rounded-sm bg-black/20" />
+          <span className="aspect-square rounded-sm bg-black/80" />
+        </div>
+      </div>
+    );
+  }
+
+  if (toolId === 'color') {
+    return (
+      <div className={boxCls}>
+        <div className="flex h-14 overflow-hidden rounded-xl border border-white/10">
+          <span className="flex-1 bg-sky-500" />
+          <span className="flex-1 bg-indigo-500" />
+          <span className="flex-1 bg-emerald-400" />
+          <span className="flex-1 bg-amber-400" />
+          <span className="flex-1 bg-rose-400" />
+        </div>
+        <div className="mt-2.5 flex items-center justify-between font-mono text-[10px] text-[var(--ink-muted)]">
+          <span>WCAG AA / AAA</span>
+          <span className="text-emerald-300">7.4:1</span>
+        </div>
+      </div>
+    );
+  }
+
+  // cyberchef, hashjwt, phishing, exif, stego, image
+  return (
+    <div className={boxCls}>
+      <div className="space-y-2 font-mono text-[10px]">
+        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5">
+          <span className="text-[var(--ink-muted)]">Girdi</span>
+          <span style={{ color: accent }}>● Hazır</span>
+        </div>
+        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5">
+          <span className="text-[var(--ink-muted)]">İşlem</span>
+          <span className="text-emerald-300">Cihaz İçi</span>
+        </div>
+        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5">
+          <span className="text-[var(--ink-muted)]">Çıktı</span>
+          <span className="text-[var(--ink-primary)]">Anında</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent = true }) {
   const Icon = TOOL_ICONS[tool.id] || ShieldAlert;
   const accent = dynamicAccent && tool.accent ? tool.accent : 'var(--horizon-color, #1153FA)';
@@ -185,7 +372,7 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
 
   return (
     <div
-      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-3.5 text-[var(--ink-primary)] transition-transform duration-150 select-none group-active:scale-[0.985] sm:p-8 lg:p-10 ${
+      className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-[var(--bg-secondary)] p-4 text-[var(--ink-primary)] transition-transform duration-150 select-none group-active:scale-[0.985] sm:p-8 lg:p-10 ${
         isBackground ? '' : 'backdrop-blur-md sm:backdrop-blur-xl'
       }`}
     >
@@ -193,7 +380,7 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
       <div
         aria-hidden="true"
         style={{
-          background: `radial-gradient(circle at 50% 15%, ${accent} 0%, transparent 65%), radial-gradient(circle at 85% 90%, ${accent} 0%, transparent 55%)`,
+          background: `radial-gradient(circle at 25% 20%, ${accent} 0%, transparent 62%), radial-gradient(circle at 85% 85%, ${accent} 0%, transparent 55%)`,
         }}
         className="pointer-events-none absolute inset-0 opacity-25"
       />
@@ -206,21 +393,13 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
           maskImage: 'radial-gradient(circle at 50% 45%, black 15%, transparent 75%)',
           WebkitMaskImage: 'radial-gradient(circle at 50% 45%, black 15%, transparent 75%)',
         }}
-        className="pointer-events-none absolute inset-0 opacity-45"
-      />
-      <Icon
-        aria-hidden="true"
-        style={{ color: accent }}
-        className="pointer-events-none absolute -right-5 -bottom-5 h-36 w-36 rotate-12 opacity-[0.08] sm:-right-8 sm:-bottom-8 sm:h-56 sm:w-56"
+        className="pointer-events-none absolute inset-0 opacity-40"
       />
 
       {/* Top Tag Row */}
       <div className="relative z-10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.1em] text-[var(--ink-muted)] uppercase sm:text-[11px]">
-          <span
-            style={{ backgroundColor: accent }}
-            className="h-2 w-2 rounded-full"
-          />
+          <span style={{ backgroundColor: accent }} className="h-2 w-2 rounded-full" />
           <span>{tool.tag}</span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -237,34 +416,47 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
         </div>
       </div>
 
-      {/* Centered Focal Content */}
-      <div className="relative z-10 my-auto flex flex-col items-center text-center">
-        <div
-          style={{
-            borderColor: `color-mix(in srgb, ${accent} 50%, transparent)`,
-            backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
-            boxShadow: `0 0 36px -6px color-mix(in srgb, ${accent} 55%, transparent)`,
-          }}
-          className="inline-flex h-14 w-14 items-center justify-center rounded-2xl border sm:h-20 sm:w-20 sm:rounded-3xl"
-        >
-          <Icon className="h-7 w-7 sm:h-10 sm:w-10" style={{ color: accent }} />
+      {/* Two-Column Vitrin Body (Left: Icon, Title, Desc, Action | Right: Mini Preview on sm+) */}
+      <div className="relative z-10 my-auto grid items-center gap-5 sm:grid-cols-[1.15fr_0.85fr] sm:gap-8">
+        <div className="flex flex-col items-start text-left">
+          <div
+            style={{
+              borderColor: `color-mix(in srgb, ${accent} 50%, transparent)`,
+              backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
+              boxShadow: `0 0 32px -6px color-mix(in srgb, ${accent} 55%, transparent)`,
+            }}
+            className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border sm:h-14 sm:w-14"
+          >
+            <Icon className="h-6 w-6 sm:h-7 sm:w-7" style={{ color: accent }} />
+          </div>
+          <h3 className="mt-3 text-xl leading-tight font-semibold tracking-tight sm:mt-4 sm:text-3xl">
+            {tool.short || tool.name}
+          </h3>
+          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--ink-muted)] sm:mt-2 sm:text-sm">
+            {tool.desc}
+          </p>
+          <span
+            style={{
+              borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
+              backgroundColor: `color-mix(in srgb, ${accent} 20%, transparent)`,
+            }}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-full border px-5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] transition-all duration-200 group-hover:px-6 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs sm:group-hover:px-7"
+          >
+            <span>Aracı Aç</span>
+            <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+          </span>
         </div>
-        <h3 className="mt-3 text-lg leading-tight font-semibold tracking-tight sm:mt-5 sm:text-3xl lg:text-4xl">
-          {tool.short || tool.name}
-        </h3>
-        <span
-          style={{
-            borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
-            backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
-          }}
-          className="mt-3 inline-flex items-center gap-1 rounded-full border px-5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] transition-all duration-200 group-hover:px-6 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs sm:group-hover:px-7"
-        >
-          <span>Aç</span>
-          <ArrowRight className="h-3.5 w-0 opacity-0 transition-all duration-200 group-hover:w-3.5 group-hover:opacity-100" />
-        </span>
+
+        <div className="hidden items-center justify-end sm:flex">
+          <ToolMiniPreview toolId={tool.id} accent={accent} />
+        </div>
       </div>
 
-      <div aria-hidden="true" className="h-2" />
+      {/* Subtle Footer Meta */}
+      <div className="relative z-10 flex items-center justify-between text-[10px] text-[var(--ink-muted)]">
+        <span className="font-mono-tech uppercase opacity-75">{tool.category}</span>
+        <span className="opacity-75">Tarayıcı İçi · Ücretsiz</span>
+      </div>
     </div>
   );
 }
