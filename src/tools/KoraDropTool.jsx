@@ -1267,34 +1267,41 @@ export default function KoraDropTool() {
             <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
             <span className="font-medium">Sunucusuz · DTLS</span>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/25 px-2.5 py-0.5 text-[10px] font-medium text-[var(--ink-primary)]">
-            <span className="relative flex h-2 w-2">
-              <span
-                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                  transferState
-                    ? 'bg-amber-400'
-                    : combinedPeers.length > 0
-                      ? 'bg-emerald-400'
-                      : 'bg-sky-400'
-                }`}
-              />
-              <span
-                className={`relative inline-flex h-2 w-2 rounded-full ${
-                  transferState
-                    ? 'bg-amber-400'
-                    : combinedPeers.length > 0
-                      ? 'bg-emerald-400'
-                      : 'bg-sky-400'
-                }`}
-              />
-            </span>
-            <span>
-              {transferState
+          <span
+            title={
+              transferState
                 ? 'Aktarım sürüyor'
                 : combinedPeers.length > 0
                   ? `${combinedPeers.length} cihaz hazır`
-                  : 'Cihaz aranıyor'}
+                  : "Wi-Fi'da cihaz aranıyor"
+            }
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/25 px-2.5 py-0.5 text-[10px] font-medium text-[var(--ink-primary)]"
+          >
+            <span className="relative flex h-4 w-4 items-center justify-center">
+              <span
+                className={`absolute inline-flex h-4 w-4 animate-ping rounded-full opacity-55 ${
+                  transferState
+                    ? 'bg-amber-400'
+                    : combinedPeers.length > 0
+                      ? 'bg-emerald-400'
+                      : 'bg-sky-400'
+                }`}
+              />
+              <Wifi
+                className={`relative h-3 w-3 ${
+                  transferState
+                    ? 'text-amber-300'
+                    : combinedPeers.length > 0
+                      ? 'text-emerald-300'
+                      : 'text-sky-300'
+                }`}
+              />
             </span>
+            {transferState ? (
+              <span>Aktarım</span>
+            ) : combinedPeers.length > 0 ? (
+              <span>{combinedPeers.length} hazır</span>
+            ) : null}
           </span>
         </div>
 
@@ -1610,10 +1617,15 @@ export default function KoraDropTool() {
           </div>
 
           {combinedPeers.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 p-4 text-center text-xs text-[var(--ink-muted)]">
-              <p className="font-medium text-[var(--ink-primary)]">
-                Aynı Wi-Fi&apos;da cihaz aranıyor...
-              </p>
+            <div
+              aria-label="Aynı Wi-Fi'da cihaz aranıyor"
+              className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/45 py-6 text-center"
+            >
+              <div className="relative flex h-12 w-12 items-center justify-center">
+                <span className="absolute inline-flex h-12 w-12 animate-ping rounded-full border border-sky-400/50 bg-sky-400/15 opacity-60" />
+                <span className="absolute inline-flex h-8 w-8 animate-pulse rounded-full border border-sky-400/40 bg-sky-400/10" />
+                <Wifi className="relative h-5 w-5 text-sky-300" />
+              </div>
             </div>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2">
