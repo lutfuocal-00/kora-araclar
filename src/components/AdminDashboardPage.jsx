@@ -696,7 +696,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
     <motion.main
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`relative z-10 mx-auto min-h-screen max-w-6xl overflow-x-hidden px-3.5 pb-16 sm:px-6 ${
+      className={`relative z-10 mx-auto min-h-screen max-w-6xl overflow-x-hidden px-3.5 pb-28 sm:px-6 md:pb-16 ${
         dedicatedAdminApp
           ? 'pt-[max(1rem,env(safe-area-inset-top))] sm:pt-8'
           : 'pt-24 sm:pt-28'
@@ -734,33 +734,38 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         </div>
 
         {unlocked && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {!isStandalone && (
               <button
                 type="button"
                 onClick={handleAdminInstallClick}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 sm:px-3.5 sm:text-xs"
               >
                 <Download className="h-3.5 w-3.5" />
-                {isOnAdminPage ? 'Mobilime Yükle' : 'Admin Uygulamasını Yükle'}
+                <span className="hidden sm:inline">
+                  {isOnAdminPage ? 'Mobilime Yükle' : 'Admin Uygulamasını Yükle'}
+                </span>
+                <span className="sm:hidden">Yükle</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => loadAll(password, 14, { isRefresh: true })}
               disabled={loading}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-3.5 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              aria-label="Yenile"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-3 py-1.5 text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] sm:px-3.5 sm:text-xs"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Yenile
+              <span className="hidden sm:inline">Yenile</span>
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/10 px-3.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+              aria-label="Çıkış Yap"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 sm:px-3.5 sm:text-xs"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Çıkış Yap
+              <span className="hidden sm:inline">Çıkış Yap</span>
             </button>
           </div>
         )}
@@ -832,17 +837,27 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         </div>
       ) : (
         <div className="mt-6 space-y-6">
-          {/* Navigation Tabs */}
-          <div className="flex flex-wrap gap-2">
+          {/* Desktop Navigation Bar */}
+          <nav
+            aria-label="Yönetici sekmeleri"
+            className="hidden items-center gap-1.5 overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-1.5 backdrop-blur-xl md:flex"
+          >
             {[
-              { id: 'overview', label: 'Genel Bakış', icon: BarChart3 },
-              { id: 'suggestions', label: `Öneriler (${pendingCount})`, icon: Lightbulb },
-              { id: 'feedback', label: `Gelen Kutusu (${unresolvedFeedbackCount})`, icon: Inbox },
-              { id: 'controls', label: 'Araçlar & Duyuru', icon: Sliders },
-              { id: 'notifications', label: 'Bildirimler & Mobil', icon: Bell },
-              { id: 'security', label: `Güvenlik (${auditLogs.length})`, icon: ShieldCheck },
+              { id: 'overview', label: 'Genel Bakış', icon: BarChart3, badge: 0 },
+              { id: 'suggestions', label: 'Öneriler', icon: Lightbulb, badge: pendingCount },
+              { id: 'feedback', label: 'Gelen Kutusu', icon: Inbox, badge: unresolvedFeedbackCount },
+              { id: 'controls', label: 'Araçlar & Duyuru', icon: Sliders, badge: 0 },
+              { id: 'notifications', label: 'Bildirimler & Mobil', icon: Bell, badge: 0 },
+              {
+                id: 'security',
+                label: 'Güvenlik',
+                icon: ShieldCheck,
+                badge: bans.length > 0 ? bans.length : auditLogs.length,
+                danger: bans.length > 0,
+              },
             ].map((t) => {
               const Icon = t.icon;
+              const active = tab === t.id;
               return (
                 <button
                   key={t.id}
@@ -852,18 +867,31 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     setNotice('');
                     setError('');
                   }}
-                  className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition-colors ${
-                    tab === t.id
-                      ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
+                    active
+                      ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)] shadow-sm'
+                      : 'text-[var(--ink-muted)] hover:bg-white/5 hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{t.label}</span>
+                  {t.badge > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                        active
+                          ? 'bg-[var(--bg-primary)]/20 text-[var(--bg-primary)]'
+                          : t.danger
+                            ? 'bg-rose-500/25 text-rose-300'
+                            : 'bg-white/10 text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
-          </div>
+          </nav>
 
           {error && (
             <div className="rounded-2xl border border-rose-400/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
@@ -2577,6 +2605,63 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
             </div>
             </div>
           )}
+
+          {/* Mobile Floating Bottom Navigation Bar */}
+          <nav
+            aria-label="Mobil yönetici alt menüsü"
+            className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-6 gap-1 rounded-2xl border border-white/15 bg-[var(--bg-secondary)]/92 p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:hidden"
+          >
+            {[
+              { id: 'overview', label: 'Genel', icon: BarChart3, badge: 0 },
+              { id: 'suggestions', label: 'Öneri', icon: Lightbulb, badge: pendingCount },
+              { id: 'feedback', label: 'Kutu', icon: Inbox, badge: unresolvedFeedbackCount },
+              { id: 'controls', label: 'Araçlar', icon: Sliders, badge: 0 },
+              { id: 'notifications', label: 'Bildirim', icon: Bell, badge: 0 },
+              {
+                id: 'security',
+                label: 'Güvenlik',
+                icon: ShieldCheck,
+                badge: bans.length,
+                danger: bans.length > 0,
+              },
+            ].map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(t.id);
+                    setNotice('');
+                    setError('');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`relative flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-all ${
+                    active
+                      ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)] shadow-sm'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="max-w-full truncate px-0.5">{t.label}</span>
+                  {t.badge > 0 && (
+                    <span
+                      className={`absolute top-1 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none ${
+                        active
+                          ? 'bg-[var(--bg-primary)] text-[var(--ink-primary)]'
+                          : t.danger
+                            ? 'bg-rose-500 text-white'
+                            : 'bg-amber-400 text-black'
+                      }`}
+                    >
+                      {t.badge > 99 ? '99+' : t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
       )}
     </motion.main>
