@@ -1,3 +1,5 @@
+import { checkRateLimit, getClientIp, hashIp } from './_lib/store.js';
+
 function parseTrNumber(raw) {
   if (typeof raw === 'number') return raw;
   if (!raw || typeof raw !== 'string') return 0;
@@ -36,6 +38,12 @@ const METAL_DEFS = [
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+
+  const ipHash = hashIp(getClientIp(req));
+  const rl = await checkRateLimit(`rates:${ipHash}`, 60, 60);
+  if (!rl.allowed) {
+    return res.status(429).json({ ok: false, error: 'Çok fazla istek. Lütfen kısa süre sonra tekrar deneyin.' });
   }
 
   res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=60');
