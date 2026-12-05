@@ -281,12 +281,12 @@ export default function PhishingUrlTool() {
   const hostForLinks = staticReport?.parsed?.hostname || '';
 
   return (
-    <div className="space-y-6">
-      <div>
+    <div className="min-w-0 space-y-6">
+      <div className="min-w-0">
         <label className="font-mono-tech block text-[10px] text-[var(--ink-muted)]">
           URL VEYA ALAN ADI
         </label>
-        <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+        <div className="mt-2 flex min-w-0 flex-col gap-3 sm:flex-row">
           <input
             type="text"
             value={urlInput}
@@ -295,7 +295,7 @@ export default function PhishingUrlTool() {
               setLiveState({ loading: false, error: '', data: null });
             }}
             placeholder="https://ornek-site.com/..."
-            className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-4 py-3 font-mono text-sm text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
+            className="min-w-0 w-full flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-4 py-3 font-mono text-sm text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
           />
           <button
             type="button"
@@ -347,9 +347,9 @@ export default function PhishingUrlTool() {
           Geçerli bir URL formatı algılanamadı.
         </div>
       ) : staticReport ? (
-        <div className="grid gap-6 lg:grid-cols-12">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-12">
           {/* Left: Score + External Intel Links */}
-          <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-5 lg:col-span-5">
+          <div className="min-w-0 space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-5 lg:col-span-5">
             <div className="flex items-center justify-between">
               <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
                 BİLEŞİK RİSK SKORU
@@ -366,10 +366,10 @@ export default function PhishingUrlTool() {
               <span className="text-lg text-[var(--ink-muted)]"> / 100</span>
             </div>
 
-            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4 font-mono text-xs">
-              <div className="flex justify-between gap-2">
-                <span className="text-[var(--ink-muted)]">Alan Adı</span>
-                <span className="truncate">{hostForLinks}</span>
+            <div className="min-w-0 space-y-2 border-t border-[var(--border-subtle)] pt-4 font-mono text-xs">
+              <div className="flex min-w-0 justify-between gap-2">
+                <span className="shrink-0 text-[var(--ink-muted)]">Alan Adı</span>
+                <span className="min-w-0 truncate">{hostForLinks}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[var(--ink-muted)]">Canlı DNS / RDAP</span>
@@ -413,11 +413,11 @@ export default function PhishingUrlTool() {
           </div>
 
           {/* Right: Live + Static Findings */}
-          <div className="space-y-2.5 lg:col-span-7">
+          <div className="min-w-0 space-y-2.5 lg:col-span-7">
             {allChecks.map((chk, idx) => (
               <div
                 key={idx}
-                className="flex items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-3.5"
+                className="flex min-w-0 items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-3.5"
               >
                 {chk.level === 'danger' ? (
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
@@ -426,11 +426,11 @@ export default function PhishingUrlTool() {
                 ) : (
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                 )}
-                <div>
-                  <div className="text-xs font-semibold text-[var(--ink-primary)]">
+                <div className="min-w-0 flex-1">
+                  <div className="break-words [overflow-wrap:anywhere] text-xs font-semibold text-[var(--ink-primary)]">
                     {chk.title}
                   </div>
-                  <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
+                  <p className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs leading-relaxed text-[var(--ink-muted)]">
                     {chk.detail}
                   </p>
                 </div>
