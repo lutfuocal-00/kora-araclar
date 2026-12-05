@@ -8,7 +8,9 @@ import {
   TrendingDown,
   Calculator,
   Search,
+  LineChart,
 } from 'lucide-react';
+import { PeakChart } from '../components/ui/PeakChart';
 
 function fmtTry(num, digits = 2) {
   return Number(num || 0).toLocaleString('tr-TR', {
@@ -17,7 +19,7 @@ function fmtTry(num, digits = 2) {
   });
 }
 
-export default function CurrencyGoldTool() {
+export default function CurrencyGoldTool({ themeAccent = '#f59e0b' }) {
   const [data, setData] = useState({
     currencies: [],
     metals: [],
@@ -44,8 +46,21 @@ export default function CurrencyGoldTool() {
     { id: 'b1', qty: '100', code: 'USD' },
     { id: 'b2', qty: '1', code: 'CEYREK' },
   ]);
-  const [mainTab, setMainTab] = useState('rates'); // 'rates' | 'tools'
+  const [mainTab, setMainTab] = useState('rates'); // 'rates' | 'chart' | 'tools'
   const [calcTab, setCalcTab] = useState('converter'); // 'converter' | 'basket'
+  const [selectedChartCode, setSelectedChartCode] = useState('USD');
+  const [chartPeriod, setChartPeriod] = useState('Canlı Akış');
+  const [chartWidth, setChartWidth] = useState(() =>
+    typeof window !== 'undefined' ? Math.max(260, Math.min(360, window.innerWidth - 76)) : 340
+  );
+
+  useEffect(() => {
+    const onResize = () => {
+      setChartWidth(Math.max(260, Math.min(360, window.innerWidth - 76)));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const loadRates = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -253,6 +268,18 @@ export default function CurrencyGoldTool() {
         </button>
         <button
           type="button"
+          onClick={() => setMainTab('chart')}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
+            mainTab === 'chart'
+              ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          <LineChart className="h-3.5 w-3.5" />
+          <span>Grafik &amp; Takip</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setMainTab('tools')}
           className={`cursor-pointer rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
             mainTab === 'tools'
@@ -263,6 +290,210 @@ export default function CurrencyGoldTool() {
           Çevirici &amp; Sepet
         </button>
       </div>
+
+      {mainTab === 'chart' && (() => {
+        const allItems = [
+          ...data.currencies.map((c) => ({ ...c, kind: 'currency' })),
+          ...data.metals.map((m) => ({ ...m, kind: 'metal' })),
+        ];
+        const activeItem =
+          allItems.find((x) => x.code === selectedChartCode) ||
+          allItems[0] || {
+            code: 'USD',
+            name: 'Amerikan Doları',
+            buy: 0,
+            sell: 0,
+            change: 0,
+            kind: 'currency',
+          };
+        const isUp = Number(activeItem.change || 0) >= 0;
+        const isUsd = activeItem.isUsd;
+        const suffix = isUsd ? ' $' : ' ₺';
+        const decimals = activeItem.sell < 10 ? 4 : 2;
+        const openVal =
+          activeItem.change !== 0
+            ? activeItem.sell / (1 + activeItem.change / 100)
+            : activeItem.sell;
+        const livePts = historyMap[activeItem.code] || [];
+        const baseLive =
+          livePts.length >= 2
+            ? livePts
+            : [openVal, (openVal + activeItem.sell) / 2, activeItem.sell];
+
+        const buildTrend = (count, spreadPct) => {
+          const seed = activeItem.code
+            .split('')
+            .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+          return Array.from({ length: count }, (_, idx) => {
+            if (idx === count - 1) return activeItem.sell;
+            const t = idx / Math.max(1, count - 1);
+            const anchor = openVal + (activeItem.sell - openVal) * t;
+            const wave = Math.sin((idx + 1) * 1.15 + seed * 0.2) * spreadPct * activeItem.sell;
+            return Math.max(0.0001, Number((anchor + wave * (1 - t * 0.65)).toFixed(decimals)));
+          });
+        };
+
+        const chartSeries =
+          chartPeriod === 'Canlı Akış'
+            ? baseLive
+            : chartPeriod === 'Haftalık'
+              ? buildTrend(7, 0.006)
+              : buildTrend(16, 0.014);
+
+        const chartLabels =
+          chartPeriod === 'Canlı Akış'
+            ? chartSeries.map((_, i) =>
+                i === chartSeries.length - 1 ? 'Şimdi' : `Tik ${i + 1}`
+              )
+            : chartPeriod === 'Haftalık'
+              ? ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Bugün']
+              : chartSeries.map((_, i) =>
+                  i === chartSeries.length - 1 ? 'Bugün' : `${chartSeries.length - i}g önce`
+                );
+
+        const accentColor = /^#[0-9a-fA-F]{6}$/.test(String(themeAccent || ''))
+          ? themeAccent
+          : '#f59e0b';
+        const spread = Math.max(0, Number(activeItem.sell || 0) - Number(activeItem.buy || 0));
+
+        return (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-4 sm:p-6 lg:col-span-5">
+              <PeakChart
+                width={chartWidth}
+                accent={accentColor}
+                data={chartSeries}
+                labels={chartLabels}
+                value={Number(activeItem.sell || 0)}
+                valueSuffix={suffix}
+                decimals={decimals}
+                locale="tr-TR"
+                title={`${activeItem.name} (${activeItem.code})`}
+                caption={`Günlük değişim: ${isUp ? '+' : ''}%${Number(activeItem.change || 0).toFixed(2)}`}
+                updatedText={liveStream ? 'Canlı · 5sn akış' : 'Manuel yenileme'}
+                trend={isUp ? 'up' : 'down'}
+                periods={['Canlı Akış', 'Haftalık', 'Aylık']}
+                period={chartPeriod}
+                onPeriodChange={setChartPeriod}
+                formatValue={(v) => `${fmtTry(v, decimals)}${suffix}`}
+              />
+            </div>
+
+            <div className="space-y-4 lg:col-span-7">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                      VARLIK SEÇİMİ
+                    </span>
+                    <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+                      {activeItem.name} ({activeItem.code})
+                    </h3>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono-tech text-xs font-semibold ${
+                      isUp
+                        ? 'bg-emerald-500/15 text-emerald-400'
+                        : 'bg-rose-500/15 text-rose-400'
+                    }`}
+                  >
+                    {isUp ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}
+                    %{Math.abs(Number(activeItem.change || 0)).toFixed(2)}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {allItems.map((item) => (
+                    <button
+                      key={item.code}
+                      type="button"
+                      onClick={() => setSelectedChartCode(item.code)}
+                      className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                        item.code === activeItem.code
+                          ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {item.code}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--border-subtle)] pt-4 font-mono-tech text-xs">
+                  <div>
+                    <span className="block text-[10px] text-[var(--ink-muted)]">ALIŞ</span>
+                    <span className="text-sm font-semibold text-[var(--ink-primary)]">
+                      {fmtTry(activeItem.buy, decimals)}
+                      {suffix}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-[var(--ink-muted)]">SATIŞ</span>
+                    <span className="text-sm font-semibold text-emerald-400">
+                      {fmtTry(activeItem.sell, decimals)}
+                      {suffix}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-[var(--ink-muted)]">MAKAS</span>
+                    <span className="text-sm font-semibold text-[var(--ink-primary)]">
+                      {fmtTry(spread, decimals)}
+                      {suffix}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/45 p-5">
+                <span className="font-mono-tech block text-[10px] text-[var(--ink-muted)]">
+                  HIZLI İZLEME LİSTESİ
+                </span>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {['USD', 'EUR', 'GBP', 'GA', 'CEYREK', 'ONS']
+                    .map((code) => allItems.find((x) => x.code === code))
+                    .filter(Boolean)
+                    .map((item) => {
+                      const up = Number(item.change || 0) >= 0;
+                      const itemSuffix = item.isUsd ? ' $' : ' ₺';
+                      const itemDec = item.sell < 10 ? 4 : 2;
+                      return (
+                        <button
+                          key={item.code}
+                          type="button"
+                          onClick={() => setSelectedChartCode(item.code)}
+                          className={`flex cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                            item.code === activeItem.code
+                              ? 'border-[var(--ink-primary)]/50 bg-[var(--bg-secondary)]/80'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/30 hover:border-[var(--ink-primary)]/30'
+                          }`}
+                        >
+                          <div>
+                            <div className="text-xs font-semibold text-[var(--ink-primary)]">
+                              {item.code}
+                            </div>
+                            <div className="text-[11px] text-[var(--ink-muted)]">{item.name}</div>
+                          </div>
+                          <div className="text-right font-mono-tech">
+                            <div className="text-xs font-semibold text-[var(--ink-primary)]">
+                              {fmtTry(item.sell, itemDec)}
+                              {itemSuffix}
+                            </div>
+                            <div className={`text-[10px] ${up ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {up ? '+' : ''}%{Number(item.change || 0).toFixed(2)}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+                <p className="mt-3 text-[11px] text-[var(--ink-muted)]">
+                  Canlı Akış oturum boyunca 5 saniyede bir gelen gerçek tikleri gösterir; Haftalık ve Aylık görünümleri günlük değişim bazlı trend eğrisi sunar. Grafik üzerinde gezinerek nokta değerlerini okuyabilirsin.
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {mainTab === 'tools' && (
       <>
@@ -569,6 +800,18 @@ export default function CurrencyGoldTool() {
                   </span>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedChartCode(item.code);
+                  setMainTab('chart');
+                }}
+                className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/40 py-1.5 text-[11px] font-medium text-[var(--ink-muted)] transition-colors hover:border-[var(--ink-primary)]/40 hover:text-[var(--ink-primary)]"
+              >
+                <LineChart className="h-3.5 w-3.5" />
+                <span>Grafikte Aç</span>
+              </button>
             </div>
           );
         })}

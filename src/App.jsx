@@ -831,7 +831,9 @@ export default function App() {
                     </div>
                   }
                 >
-                  <ActiveToolComponent />
+                  <ActiveToolComponent
+                    themeAccent={effectiveThemeConfig?.horizonColor || activeStageAccent || '#f59e0b'}
+                  />
                 </Suspense>
               )}
             </div>
