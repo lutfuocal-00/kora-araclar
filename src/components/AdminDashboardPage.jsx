@@ -924,7 +924,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                   </span>
                 </div>
               )}
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
                 {[
                   {
                     label: 'Bugünkü Ziyaretçi',
@@ -932,20 +932,29 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     sub: visitorStats
                       ? `Giriş: ${visitorStats.todayVisits} · Dün: ${visitorStats.yesterdayUnique}`
                       : undefined,
+                    tone: 'text-sky-300',
                   },
-                  { label: 'Toplam Araç Açılma', value: totalOpens },
-                  { label: 'Toplam Topluluk Oyu', value: totalVotes },
-                  { label: 'Onay Bekleyen Öneri', value: pendingCount },
-                  { label: 'En Popüler Araç', value: topTool && topTool.opens > 0 ? topTool.short : '—' },
+                  { label: 'Toplam Araç Açılma', value: totalOpens, tone: 'text-emerald-300' },
+                  { label: 'Toplam Topluluk Oyu', value: totalVotes, tone: 'text-amber-300' },
+                  { label: 'Onay Bekleyen Öneri', value: pendingCount, tone: 'text-rose-300' },
+                  {
+                    label: 'En Popüler Araç',
+                    value: topTool && topTool.opens > 0 ? topTool.short : '—',
+                    sub: topTool && topTool.opens > 0 ? `${topTool.opens} açılma` : undefined,
+                    tone: 'text-violet-300',
+                    spanTwoMobile: true,
+                  },
                 ].map((kpi) => (
                   <div
                     key={kpi.label}
-                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-5 backdrop-blur-xl"
+                    className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-4 backdrop-blur-xl sm:p-5 ${
+                      kpi.spanTwoMobile ? 'col-span-2 sm:col-span-1' : ''
+                    }`}
                   >
                     <p className="font-mono-tech text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
                       {kpi.label}
                     </p>
-                    <p className="mt-2 text-2xl font-semibold tracking-tight">
+                    <p className={`mt-1.5 text-xl font-semibold tracking-tight tabular-nums sm:mt-2 sm:text-2xl ${kpi.tone}`}>
                       {kpi.value}
                     </p>
                     {kpi.sub && (
@@ -956,10 +965,10 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
               </div>
 
               {visitorStats?.dailyHistory?.length > 0 && (
-                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-5 backdrop-blur-xl sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-semibold">Son 7 Gün Ziyaretçi Sayısı</h2>
+                      <h2 className="text-sm font-semibold">Son 7 Gün Ziyaretçi Grafiği</h2>
                       <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
                         Günlük tekil ziyaretçi ve toplam giriş sayısı (TSİ)
                       </p>
@@ -979,28 +988,45 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                       Günlük Özeti Telefona Gönder
                     </button>
                   </div>
-                  <div className="mt-4 grid grid-cols-7 gap-2">
+                  <div className="mt-5 grid grid-cols-7 gap-1.5 sm:gap-2.5">
                     {(() => {
                       const maxU = Math.max(
                         1,
                         ...visitorStats.dailyHistory.map((d) => d.unique || 0)
                       );
-                      return visitorStats.dailyHistory.map((d) => {
-                        const hPct = Math.max(8, Math.round(((d.unique || 0) / maxU) * 100));
+                      const lastIdx = visitorStats.dailyHistory.length - 1;
+                      return visitorStats.dailyHistory.map((d, idx) => {
+                        const hPct = Math.max(10, Math.round(((d.unique || 0) / maxU) * 100));
                         const shortDate = d.date.slice(5).replace('-', '.');
+                        const isToday = idx === lastIdx;
                         return (
                           <div
                             key={d.date}
-                            className="flex flex-col items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 px-2 py-2.5 text-center"
+                            className={`flex flex-col items-center rounded-2xl border px-1.5 py-2.5 text-center transition-colors sm:px-2 ${
+                              isToday
+                                ? 'border-sky-400/45 bg-sky-500/10'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/40'
+                            }`}
                           >
-                            <div className="flex h-14 w-full items-end justify-center">
+                            <div className="flex h-20 w-full items-end justify-center border-b border-white/10 pb-1.5">
                               <div
                                 style={{ height: `${hPct}%` }}
-                                className="w-3.5 rounded-t-md bg-sky-400/80 transition-all"
+                                className={`w-3.5 rounded-t-lg transition-all sm:w-5 ${
+                                  isToday
+                                    ? 'bg-gradient-to-t from-sky-500 to-emerald-300 shadow-[0_0_12px_rgba(56,189,248,0.45)]'
+                                    : 'bg-gradient-to-t from-sky-500/45 to-sky-300/90'
+                                }`}
                               />
                             </div>
-                            <span className="mt-2 text-xs font-semibold">{d.unique}</span>
-                            <span className="text-[10px] text-[var(--ink-muted)]">{shortDate}</span>
+                            <span className="mt-2 text-xs font-semibold tabular-nums">
+                              {d.unique}
+                            </span>
+                            <span className="text-[9px] text-[var(--ink-muted)] tabular-nums">
+                              {d.visits ?? 0} grş
+                            </span>
+                            <span className="mt-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                              {isToday ? 'Bugün' : shortDate}
+                            </span>
                           </div>
                         );
                       });
@@ -1008,33 +1034,6 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                   </div>
                 </div>
               )}
-
-              {/* Site Search Queries */}
-              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-6 backdrop-blur-xl">
-                <h2 className="text-sm font-semibold">En Çok Aranan Kelimeler</h2>
-                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-                  Ziyaretçilerin site içi arama kutusuna yazdığı kelimeler
-                </p>
-                {searchQueries.length > 0 ? (
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {searchQueries.map((sq) => (
-                      <div
-                        key={sq.query}
-                        className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-primary)]/55 px-3.5 py-1.5 text-xs"
-                      >
-                        <span className="font-medium text-[var(--ink-primary)]">{sq.query}</span>
-                        <span className="rounded-full bg-sky-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
-                          {sq.count}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mt-4 text-xs text-[var(--ink-muted)]">
-                    Henüz site içi arama kaydı yok.
-                  </p>
-                )}
-              </div>
 
               {/* Geo & Device Breakdown */}
               {visitorStats && (
@@ -1178,21 +1177,30 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                   <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
                     Her aracın canlı sitede kaç kez açıldığı
                   </p>
-                  <div className="mt-5 space-y-3.5">
-                    {rankedTools.map((t) => {
+                  <div className="mt-5 space-y-3">
+                    {rankedTools.map((t, idx) => {
                       const pct = Math.round((t.opens / maxOpens) * 100);
+                      const sharePct = totalOpens > 0 ? Math.round((t.opens / totalOpens) * 100) : 0;
                       return (
                         <div key={t.id}>
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium">{t.name}</span>
-                            <span className="font-mono-tech text-[var(--ink-muted)]">
-                              {t.opens} açılma
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="font-mono-tech w-5 shrink-0 text-[10px] text-[var(--ink-muted)]">
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
+                              <span className="truncate font-medium">{t.name}</span>
+                            </div>
+                            <span className="font-mono-tech shrink-0 text-[11px] tabular-nums text-[var(--ink-muted)]">
+                              {t.opens} <span className="opacity-65">(%{sharePct})</span>
                             </span>
                           </div>
                           <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[var(--bg-primary)]/80">
                             <div
-                              style={{ width: `${pct}%` }}
-                              className="h-full rounded-full bg-[var(--horizon-color,#5B7CFA)] transition-all"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: t.accent || 'var(--horizon-color, #5B7CFA)',
+                              }}
+                              className="h-full rounded-full transition-all"
                             />
                           </div>
                         </div>
@@ -1208,24 +1216,30 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     En çok oy alan onaylı fikirler
                   </p>
                   <div className="mt-4 space-y-2.5">
-                    {items
-                      .filter((i) => i.approved)
-                      .sort((a, b) => b.votes - a.votes)
-                      .slice(0, 5)
-                      .map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 px-3.5 py-2.5"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold">{item.title}</p>
-                            <p className="text-[10px] text-[var(--ink-muted)]">{item.category}</p>
+                    {items.filter((i) => i.approved).length === 0 ? (
+                      <p className="py-6 text-center text-xs text-[var(--ink-muted)]">
+                        Henüz onaylı öneri bulunmuyor.
+                      </p>
+                    ) : (
+                      items
+                        .filter((i) => i.approved)
+                        .sort((a, b) => b.votes - a.votes)
+                        .slice(0, 5)
+                        .map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/50 px-3.5 py-2.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold">{item.title}</p>
+                              <p className="text-[10px] text-[var(--ink-muted)]">{item.category}</p>
+                            </div>
+                            <span className="font-mono-tech shrink-0 rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-xs font-semibold tabular-nums">
+                              {item.votes} oy
+                            </span>
                           </div>
-                          <span className="font-mono-tech shrink-0 rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-xs font-semibold">
-                            {item.votes} oy
-                          </span>
-                        </div>
-                      ))}
+                        ))
+                    )}
                   </div>
                 </div>
               </div>
@@ -1534,8 +1548,22 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="w-full min-w-0 sm:flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/10 px-2.5 py-0.5 text-[10px] font-medium text-rose-300">
-                            <Bug className="h-3 w-3" />
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
+                              fb.type === 'bug'
+                                ? 'border-rose-400/35 bg-rose-500/10 text-rose-300'
+                                : fb.type === 'feature'
+                                  ? 'border-amber-400/35 bg-amber-500/10 text-amber-300'
+                                  : 'border-sky-400/35 bg-sky-500/10 text-sky-300'
+                            }`}
+                          >
+                            {fb.type === 'bug' ? (
+                              <Bug className="h-3 w-3" />
+                            ) : fb.type === 'feature' ? (
+                              <Lightbulb className="h-3 w-3" />
+                            ) : (
+                              <Inbox className="h-3 w-3" />
+                            )}
                             {fb.type === 'bug' ? 'Hata Bildirimi' : fb.type === 'feature' ? 'Geliştirme İsteği' : 'İletişim'}
                           </span>
                           <span className="font-mono-tech rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
