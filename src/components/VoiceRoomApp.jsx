@@ -536,6 +536,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   const screenStageRef = useRef(null);
   const lastVoiceAtRef = useRef(0);
   const gateOpenRef = useRef(true);
+  const noiseFloorRef = useRef(8);
+  const docPipWinRef = useRef(null);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const hpFilterRef = useRef(null);
@@ -681,8 +683,7 @@ export default function VoiceRoomApp({ embedded = false }) {
 
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
     const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
-    const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
+    const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       Object.values(pcsRef.current).forEach((pc) => {
@@ -700,8 +701,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     const ctx = audioCtxRef.current;
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
     const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
-    const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
+    const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       Object.values(pcsRef.current).forEach((pc) => {
@@ -944,14 +944,20 @@ export default function VoiceRoomApp({ embedded = false }) {
         const nrFactor = opts.noiseSuppression ? noiseReductionLevel / 100 : 0;
         const hpFilter = ctx.createBiquadFilter();
         hpFilter.type = 'highpass';
-        hpFilter.frequency.value = nrFactor > 0 ? 35 + nrFactor * 145 : 10;
+        hpFilter.frequency.value = nrFactor > 0 ? 75 + nrFactor * 165 : 10;
 
         const lpFilter = ctx.createBiquadFilter();
         lpFilter.type = 'lowpass';
-        lpFilter.frequency.value = nrFactor > 0 ? 16000 - nrFactor * 8500 : 20000;
+        lpFilter.frequency.value = nrFactor > 0 ? 12500 - nrFactor * 6500 : 20000;
 
         const gainNode = ctx.createGain();
         gainNode.gain.value = !muted && !deafened ? micGainPct / 100 : 0;
+        const micCompressor = ctx.createDynamicsCompressor();
+        micCompressor.threshold.value = -14;
+        micCompressor.knee.value = 12;
+        micCompressor.ratio.value = 10;
+        micCompressor.attack.value = 0.002;
+        micCompressor.release.value = 0.12;
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         const dest = ctx.createMediaStreamDestination();
@@ -959,8 +965,9 @@ export default function VoiceRoomApp({ embedded = false }) {
         source.connect(hpFilter);
         hpFilter.connect(lpFilter);
         lpFilter.connect(gainNode);
+        gainNode.connect(micCompressor);
+        micCompressor.connect(dest);
         source.connect(analyser);
-        gainNode.connect(dest);
 
         rawMicStreamRef.current = raw;
         processedStreamRef.current = dest.stream;
@@ -976,8 +983,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         setMicPermission('granted');
         setMuted(false);
         const dspReady = ctx.state === 'running';
-        const customFilterWanted = opts.noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
-        const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
+        const useDsp = ((opts.noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
         attachLocalTrackToPeers(useDsp ? dest.stream : raw);
         document.querySelectorAll('audio').forEach((el) => {
           if (el.paused && el.srcObject) el.play?.().catch(() => {});
@@ -1040,21 +1046,28 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         const now = performance.now();
         const nrActive = noiseSuppression && noiseReductionLevel > 0;
-        const gateThresh = nrActive ? Math.round((noiseReductionLevel / 100) * 14) + 5 : 0;
+        if (voicePct <= noiseFloorRef.current + 10) {
+          noiseFloorRef.current = Math.max(
+            4,
+            Math.min(35, noiseFloorRef.current * 0.92 + voicePct * 0.08)
+          );
+        }
+        const baseThresh = nrActive ? Math.round((noiseReductionLevel / 100) * 16) + 6 : 0;
+        const gateThresh = nrActive ? Math.max(baseThresh, Math.round(noiseFloorRef.current + 9)) : 0;
         if (!nrActive || voicePct >= gateThresh) {
           lastVoiceAtRef.current = now;
         }
-        const shouldOpen = !nrActive || now - lastVoiceAtRef.current <= 400;
+        const shouldOpen = !nrActive || now - lastVoiceAtRef.current <= 360;
 
         if (gn && ctx && gateOpenRef.current !== shouldOpen) {
           gateOpenRef.current = shouldOpen;
           const baseGain = micGainPct / 100;
-          gn.gain.setTargetAtTime(shouldOpen ? baseGain : baseGain * 0.04, ctx.currentTime, shouldOpen ? 0.015 : 0.12);
+          gn.gain.setTargetAtTime(shouldOpen ? baseGain : 0, ctx.currentTime, shouldOpen ? 0.012 : 0.09);
         }
 
-        const displayPct = shouldOpen ? pct : Math.min(pct, 4);
+        const displayPct = shouldOpen ? pct : 0;
         setMicLevel(displayPct);
-        setSelfSpeaking(shouldOpen && voicePct > Math.max(12, gateThresh));
+        setSelfSpeaking(shouldOpen && voicePct > Math.max(14, gateThresh));
       } else {
         setMicLevel(0);
         setSelfSpeaking(false);
@@ -1183,8 +1196,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       setPeerConnStates((prev) => ({ ...prev, [rpId]: 'connecting' }));
 
       const dspReady = audioCtxRef.current?.state === 'running';
-      const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
-      const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
+      const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
       const localStream = useDsp
         ? processedStreamRef.current || rawMicStreamRef.current
         : rawMicStreamRef.current || processedStreamRef.current;
@@ -1351,6 +1363,10 @@ export default function VoiceRoomApp({ embedded = false }) {
       setScreenExpanded(false);
       if (typeof document !== 'undefined' && document.pictureInPictureElement) {
         document.exitPictureInPicture().catch(() => {});
+      }
+      if (docPipWinRef.current && !docPipWinRef.current.closed) {
+        docPipWinRef.current.close();
+        docPipWinRef.current = null;
       }
       setPipOpen(false);
       stopMicrophone();
@@ -2293,17 +2309,117 @@ export default function VoiceRoomApp({ embedded = false }) {
     return () => window.removeEventListener('popstate', onEmbeddedBack);
   }, [screenExpanded, embedded]);
 
+  const renderDocPipContent = useCallback(
+    (win) => {
+      if (!win || win.closed) return;
+      const doc = win.document;
+      const root = doc.getElementById('kora-pip-root');
+      if (!root) return;
+      const activeSpeakers = participants.filter((p) => p.speaking);
+      const shown =
+        overlayMode === 'all'
+          ? participants.slice(0, 6)
+          : (activeSpeakers.length > 0 ? activeSpeakers : participants.slice(0, 2)).slice(0, 4);
+
+      root.replaceChildren();
+
+      const header = doc.createElement('div');
+      header.style.cssText =
+        'display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.03);';
+      const title = doc.createElement('div');
+      title.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#e2e8f0;';
+      const dot = doc.createElement('span');
+      dot.style.cssText = 'width:8px;height:8px;border-radius:999px;background:#34d399;box-shadow:0 0 8px #34d399;';
+      title.append(dot, doc.createTextNode(`Kora Ses • ${roomCode || 'Oda'} (${participants.length})`));
+
+      const actions = doc.createElement('div');
+      actions.style.cssText = 'display:flex;gap:6px;';
+      const muteBtn = doc.createElement('button');
+      muteBtn.textContent = effectiveMicLive ? 'Mikrofon' : 'Sessiz';
+      muteBtn.style.cssText = `cursor:pointer;border-radius:8px;border:1px solid ${
+        effectiveMicLive ? 'rgba(52,211,153,0.4)' : 'rgba(244,63,94,0.45)'
+      };background:${
+        effectiveMicLive ? 'rgba(16,185,129,0.18)' : 'rgba(244,63,94,0.2)'
+      };color:#fff;font-size:11px;font-weight:600;padding:3px 8px;`;
+      muteBtn.onclick = () => setMuted((v) => !v);
+      actions.append(muteBtn);
+      header.append(title, actions);
+      root.append(header);
+
+      const list = doc.createElement('div');
+      list.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;';
+      shown.forEach((p) => {
+        const card = doc.createElement('div');
+        card.style.cssText = `display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:12px;border:1px solid ${
+          p.speaking ? 'rgba(52,211,153,0.65)' : 'rgba(255,255,255,0.1)'
+        };background:${
+          p.speaking ? 'rgba(16,185,129,0.16)' : 'rgba(255,255,255,0.04)'
+        };flex:1 1 120px;min-width:0;`;
+        const av = doc.createElement('div');
+        av.textContent = (p.name || '?').slice(0, 1).toUpperCase();
+        av.style.cssText = `width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0;background:${
+          p.speaking ? '#34d399' : '#334155'
+        };color:${p.speaking ? '#052e16' : '#fff'};`;
+        const nm = doc.createElement('span');
+        nm.textContent = p.name;
+        nm.style.cssText =
+          'font-size:12px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        card.append(av, nm);
+        list.append(card);
+      });
+      root.append(list);
+    },
+    [participants, overlayMode, roomCode, effectiveMicLive]
+  );
+
+  useEffect(() => {
+    if (pipOpen && docPipWinRef.current && !docPipWinRef.current.closed) {
+      renderDocPipContent(docPipWinRef.current);
+    }
+  }, [pipOpen, renderDocPipContent]);
+
   const togglePipOverlay = useCallback(async () => {
     if (typeof document === 'undefined') return;
+    if (docPipWinRef.current && !docPipWinRef.current.closed) {
+      docPipWinRef.current.close();
+      docPipWinRef.current = null;
+      setPipOpen(false);
+      return;
+    }
     if (document.pictureInPictureElement) {
       await document.exitPictureInPicture().catch(() => {});
       setPipOpen(false);
       return;
     }
+
+    // Prefer clean compact HTML Document Picture-in-Picture on desktop Chrome/Edge when not screen-sharing
+    if (!displayedScreenEntry && typeof window !== 'undefined' && window.documentPictureInPicture?.requestWindow) {
+      try {
+        const pipWin = await window.documentPictureInPicture.requestWindow({
+          width: 320,
+          height: 175,
+        });
+        pipWin.document.body.style.cssText =
+          'margin:0;background:#080b12;color:#fff;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;';
+        const root = pipWin.document.createElement('div');
+        root.id = 'kora-pip-root';
+        pipWin.document.body.append(root);
+        docPipWinRef.current = pipWin;
+        pipWin.addEventListener('pagehide', () => {
+          docPipWinRef.current = null;
+          setPipOpen(false);
+        });
+        renderDocPipContent(pipWin);
+        setPipOpen(true);
+        return;
+      } catch {
+        // fallback to canvas PiP
+      }
+    }
+
     const video = pipVideoRef.current;
     const canvas = pipCanvasRef.current;
     if (!video || !canvas || !document.pictureInPictureEnabled || !video.requestPictureInPicture) {
-      // Fallback on unsupported mobile browsers: open closable in-app floating popup
       setInAppPopupEnabled(true);
       setInAppPopupDismissed(false);
       return;
@@ -2311,11 +2427,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     try {
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        ctx.fillStyle = '#090b12';
+        ctx.fillStyle = '#080b12';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = '#34d399';
-        ctx.font = '600 15px system-ui, -apple-system, sans-serif';
-        ctx.fillText(`Kora Ses • ${roomCode || 'Oda'}`, 20, 32);
       }
       if (!video.srcObject && canvas.captureStream) {
         video.srcObject = canvas.captureStream(15);
@@ -2334,11 +2447,10 @@ export default function VoiceRoomApp({ embedded = false }) {
       await video.requestPictureInPicture();
       setPipOpen(true);
     } catch {
-      // Fallback to closable in-app popup if PiP is blocked/unsupported
       setInAppPopupEnabled(true);
       setInAppPopupDismissed(false);
     }
-  }, [roomCode]);
+  }, [displayedScreenEntry, renderDocPipContent]);
 
   // Keep PiP hidden screen video synced with active screen share
   useEffect(() => {
@@ -2374,7 +2486,10 @@ export default function VoiceRoomApp({ embedded = false }) {
     const draw = () => {
       const w = canvas.width;
       const h = canvas.height;
-      ctx.fillStyle = '#090b12';
+      const bgGrad = ctx.createLinearGradient(0, 0, w, h);
+      bgGrad.addColorStop(0, '#0b101d');
+      bgGrad.addColorStop(1, '#06080f');
+      ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, w, h);
 
       const sv = pipScreenVideoRef.current;
@@ -2386,61 +2501,49 @@ export default function VoiceRoomApp({ embedded = false }) {
         const dw = vw * scale;
         const dh = vh * scale;
         ctx.drawImage(sv, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      } else {
-        // Voice overlay header
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
-        ctx.fillRect(0, 0, w, 38);
-        ctx.fillStyle = '#34d399';
-        ctx.beginPath();
-        ctx.arc(20, 19, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '600 14px system-ui, -apple-system, sans-serif';
-        ctx.fillText(`Kora Ses • ${roomCode} (${participants.length})`, 34, 24);
       }
 
       const activeSpeakers = participants.filter((p) => p.speaking);
       const list =
         overlayMode === 'all'
           ? participants.slice(0, 5)
-          : (activeSpeakers.length > 0 ? activeSpeakers : participants.slice(0, 1)).slice(0, 4);
+          : (activeSpeakers.length > 0 ? activeSpeakers : participants.slice(0, 2)).slice(0, 4);
 
-      const chipH = overlayMode === 'compact' ? 30 : 34;
-      const chipW = overlayMode === 'compact' ? 156 : 196;
-      const pad = 12;
+      const chipH = overlayMode === 'compact' ? 32 : 38;
+      const chipW = overlayMode === 'compact' ? 176 : 220;
+      const pad = 14;
+      const topSafe = 50; // Keep clear of Chrome's native PiP URL bar
       const isRight = overlayPosition.includes('right');
       const isBottom = overlayPosition.includes('bottom');
 
       list.forEach((p, idx) => {
         const x = isRight ? w - chipW - pad : pad;
-        const yBase = hasScreen ? pad : 50;
         const y = isBottom
-          ? h - pad - chipH - idx * (chipH + 6)
-          : yBase + idx * (chipH + 6);
+          ? h - pad - chipH - idx * (chipH + 8)
+          : topSafe + idx * (chipH + 8);
 
-        ctx.fillStyle = p.speaking ? 'rgba(6, 78, 59, 0.88)' : 'rgba(14, 16, 24, 0.85)';
+        ctx.fillStyle = p.speaking ? 'rgba(6, 78, 59, 0.92)' : 'rgba(15, 20, 32, 0.9)';
         ctx.beginPath();
-        ctx.roundRect(x, y, chipW, chipH, 10);
+        ctx.roundRect(x, y, chipW, chipH, 12);
         ctx.fill();
-        ctx.strokeStyle = p.speaking ? '#34d399' : 'rgba(255,255,255,0.16)';
+        ctx.strokeStyle = p.speaking ? '#34d399' : 'rgba(255,255,255,0.14)';
         ctx.lineWidth = p.speaking ? 2 : 1;
         ctx.stroke();
 
-        // Avatar circle
-        ctx.fillStyle = p.speaking ? '#10b981' : '#334155';
+        ctx.fillStyle = p.speaking ? '#34d399' : '#334155';
         ctx.beginPath();
-        ctx.arc(x + 18, y + chipH / 2, 10, 0, Math.PI * 2);
+        ctx.arc(x + 20, y + chipH / 2, 11, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = p.speaking ? '#052e16' : '#ffffff';
+        ctx.font = '700 12px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText((p.name || '?').slice(0, 1).toUpperCase(), x + 18, y + chipH / 2 + 4);
+        ctx.fillText((p.name || '?').slice(0, 1).toUpperCase(), x + 20, y + chipH / 2 + 4);
 
         ctx.textAlign = 'left';
         ctx.fillStyle = p.speaking ? '#ecfdf5' : '#e2e8f0';
-        ctx.font = '600 12px system-ui, -apple-system, sans-serif';
-        const label = p.speaking ? `${p.name}` : overlayMode === 'speaking' && activeSpeakers.length === 0 ? `${p.name} (Sessiz)` : p.name;
-        ctx.fillText(label.slice(0, 18), x + 36, y + chipH / 2 + 4);
+        ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+        const label = p.speaking ? `${p.name}` : p.muted ? `${p.name} (Sessiz)` : p.name;
+        ctx.fillText(label.slice(0, 20), x + 40, y + chipH / 2 + 4);
       });
     };
 
