@@ -781,6 +781,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [musicAutoContinue, setMusicAutoContinue] = useState(true);
   const [musicTabBroadcasting, setMusicTabBroadcasting] = useState(false);
   const [listenOnlyMode, setListenOnlyMode] = useState(false);
+  const [ytMountVideoId, setYtMountVideoId] = useState('');
   const [musicError, setMusicError] = useState('');
   const musicAudioRef = useRef(null);
   const ytIframeRef = useRef(null);
@@ -791,6 +792,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const musicAnchorRef = useRef({ position: 0, updatedAt: 0 });
   const musicWakeSyncRef = useRef(null);
   const ytReadyRef = useRef(false);
+  const ytLoadedVideoIdRef = useRef('');
   const ytLastHiddenChangeRef = useRef(false);
   const musicSyncRef = useRef({ track: null, queue: [], playing: false, position: 0, updatedAt: 0, ownerPeerId: '', ownerName: '' });
 
@@ -3053,11 +3055,17 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened]);
 
-  // Reset ytReady when videoId changes & remember if changed while tab was hidden
+  // Keep a stable initial videoId for the YouTube iframe so subsequent skips use loadVideoById without reloading in background
   useEffect(() => {
-    ytReadyRef.current = false;
-    if (musicTrack?.source === 'youtube' && typeof document !== 'undefined' && document.hidden) {
-      ytLastHiddenChangeRef.current = true;
+    if (musicTrack?.source === 'youtube' && musicTrack.videoId) {
+      setYtMountVideoId((prev) => prev || musicTrack.videoId);
+      if (typeof document !== 'undefined' && document.hidden) {
+        ytLastHiddenChangeRef.current = true;
+      }
+    } else {
+      setYtMountVideoId('');
+      ytReadyRef.current = false;
+      ytLoadedVideoIdRef.current = '';
     }
   }, [musicTrack?.videoId, musicTrack?.source]);
 
@@ -3071,7 +3079,15 @@ export default function VoiceRoomApp({ embedded = false }) {
     const anchor = musicAnchorRef.current;
     const elapsed = cur.playing && anchor.updatedAt ? Math.max(0, (Date.now() - anchor.updatedAt) / 1000) : 0;
     const targetSec = Math.max(0, (anchor.position || 0) + elapsed);
-    win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [targetSec, true] }), '*');
+    if (cur.track.videoId && ytLoadedVideoIdRef.current !== cur.track.videoId) {
+      ytLoadedVideoIdRef.current = cur.track.videoId;
+      win.postMessage(
+        JSON.stringify({ event: 'command', func: 'loadVideoById', args: [cur.track.videoId, targetSec] }),
+        '*'
+      );
+    } else {
+      win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [targetSec, true] }), '*');
+    }
     win.postMessage(
       JSON.stringify({ event: 'command', func: cur.playing ? 'playVideo' : 'pauseVideo', args: [] }),
       '*'
@@ -5657,7 +5673,10 @@ export default function VoiceRoomApp({ embedded = false }) {
         {/* Conditional Room Music <audio> element (mounted only when non-YouTube track active to preserve mobile Call Volume) */}
         {musicTrack && musicTrack.source !== 'youtube' && (
           <audio
+            key={musicTrack.id}
             ref={musicAudioRef}
+            autoPlay
+            playsInline
             onLoadedMetadata={(e) => {
               const d = Number(e.currentTarget.duration);
               if (Number.isFinite(d) && d > 0) setMusicDuration(d);
@@ -5883,15 +5902,16 @@ export default function VoiceRoomApp({ embedded = false }) {
                     </div>
                   </div>
 
-                  {musicTrack.source === 'youtube' && musicTrack.videoId && (
+                  {musicTrack.source === 'youtube' && ytMountVideoId && (
                     <div className="overflow-hidden rounded-xl border border-white/10 bg-black">
                       <iframe
                         ref={ytIframeRef}
                         title={musicTrack.title}
-                        src={`https://www.youtube-nocookie.com/embed/${musicTrack.videoId}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}`}
+                        src={`https://www.youtube-nocookie.com/embed/${ytMountVideoId}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}`}
                         allow="autoplay; encrypted-media"
                         onLoad={() => {
                           ytReadyRef.current = true;
+                          ytLoadedVideoIdRef.current = ytMountVideoId;
                           const win = ytIframeRef.current?.contentWindow;
                           if (win) {
                             win.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
