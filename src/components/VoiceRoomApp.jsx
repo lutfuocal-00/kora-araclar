@@ -3141,6 +3141,37 @@ export default function VoiceRoomApp({ embedded = false }) {
     };
   }, [broadcastRoomEvent]);
 
+  // Keepalive watchdog so mobile Chrome backgrounding doesn't pause active room music
+  useEffect(() => {
+    if (!inRoom || !musicPlaying || !musicTrack) return undefined;
+    const ensurePlaying = () => {
+      const cur = musicSyncRef.current;
+      if (!cur?.playing || !cur.track) return;
+      if (cur.track.source === 'youtube') {
+        if (typeof document !== 'undefined' && document.hidden) {
+          ytIframeRef.current?.contentWindow?.postMessage(
+            JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
+            '*'
+          );
+        }
+      } else if (musicAudioRef.current && musicAudioRef.current.paused) {
+        musicAudioRef.current.play().catch(() => {});
+      }
+    };
+    const onVisHidden = () => {
+      if (document.hidden) {
+        window.setTimeout(ensurePlaying, 120);
+        window.setTimeout(ensurePlaying, 450);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisHidden);
+    const id = window.setInterval(ensurePlaying, 1500);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisHidden);
+      window.clearInterval(id);
+    };
+  }, [inRoom, musicPlaying, musicTrack]);
+
   // Listen to YouTube IFrame infoDelivery events for accurate time/duration/ended state
   useEffect(() => {
     if (!musicTrack || musicTrack.source !== 'youtube') return undefined;
@@ -5648,6 +5679,16 @@ export default function VoiceRoomApp({ embedded = false }) {
             }}
             onTimeUpdate={(e) => {
               setMusicPosition(Number(e.currentTarget.currentTime) || 0);
+            }}
+            onPause={(e) => {
+              if (typeof document !== 'undefined' && document.hidden && musicSyncRef.current?.playing) {
+                const el = e.currentTarget;
+                window.setTimeout(() => {
+                  if (musicSyncRef.current?.playing && el?.paused) {
+                    el.play().catch(() => {});
+                  }
+                }, 120);
+              }
             }}
             onEnded={() => {
               if (musicOwnerPeerId === peerId) {
