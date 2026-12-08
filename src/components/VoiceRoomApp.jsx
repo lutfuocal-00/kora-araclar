@@ -207,9 +207,18 @@ async function fileToPayload(file) {
   });
 }
 
+function isAppleTouchDevice() {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
 function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
   const audioRef = useRef(null);
   const boostRef = useRef({ ctx: null, gain: null, stream: null });
+  const wantedWebAudioRef = useRef(false);
 
   useEffect(() => {
     const el = audioRef.current;
@@ -220,16 +229,27 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
     const tryPlay = () => {
       el.play?.().catch(() => {});
       const b = boostRef.current;
-      if (b.ctx?.state === 'suspended') {
-        b.ctx.resume().catch(() => {});
+      if (b.ctx && (b.ctx.state === 'suspended' || b.ctx.state === 'interrupted')) {
+        b.ctx
+          .resume()
+          .then(() => {
+            if (wantedWebAudioRef.current && b.ctx?.state === 'running') {
+              el.muted = true;
+            }
+          })
+          .catch(() => {});
       }
     };
     tryPlay();
     const tracks = stream.getAudioTracks();
     tracks.forEach((t) => t.addEventListener('unmute', tryPlay));
+    window.addEventListener('touchstart', tryPlay, { passive: true });
+    window.addEventListener('touchend', tryPlay, { passive: true });
     window.addEventListener('pointerdown', tryPlay, { passive: true });
     return () => {
       tracks.forEach((t) => t.removeEventListener('unmute', tryPlay));
+      window.removeEventListener('touchstart', tryPlay);
+      window.removeEventListener('touchend', tryPlay);
       window.removeEventListener('pointerdown', tryPlay);
     };
   }, [stream]);
@@ -238,9 +258,21 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
     const el = audioRef.current;
     if (!el || !stream) return;
 
-    const needsBoost = !deafened && volume > 1;
-    if (!needsBoost) {
-      el.muted = Boolean(deafened);
+    if (deafened || volume <= 0.005) {
+      wantedWebAudioRef.current = false;
+      el.muted = true;
+      el.volume = 0;
+      if (boostRef.current.gain) {
+        boostRef.current.gain.gain.value = 0;
+      }
+      return;
+    }
+
+    const useWebAudio = volume > 1 || (isAppleTouchDevice() && Math.abs(volume - 1) > 0.01);
+    wantedWebAudioRef.current = useWebAudio;
+
+    if (!useWebAudio) {
+      el.muted = false;
       el.volume = Math.max(0, Math.min(1, volume));
       if (boostRef.current.gain) {
         boostRef.current.gain.gain.value = 0;
@@ -248,12 +280,12 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
       return;
     }
 
-    // Use Web Audio GainNode + soft limiter when boosted > 100%, keeping <audio> muted so Chromium keeps decoding
+    // Use Web Audio GainNode + soft limiter for >100% boost OR custom volume on iOS Safari (where audio.volume is read-only)
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) {
         el.muted = false;
-        el.volume = 1;
+        el.volume = Math.max(0, Math.min(1, volume));
         return;
       }
       if (!boostRef.current.ctx || boostRef.current.stream !== stream) {
@@ -272,17 +304,29 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
         source.connect(gain);
         gain.connect(compressor);
         compressor.connect(ctx.destination);
+        ctx.onstatechange = () => {
+          if (audioRef.current && wantedWebAudioRef.current) {
+            audioRef.current.muted = ctx.state === 'running';
+          }
+        };
         boostRef.current = { ctx, gain, stream };
       }
       const { ctx, gain } = boostRef.current;
-      gain.gain.value = Math.max(1, Math.min(4.5, volume));
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
+      gain.gain.value = Math.max(0, Math.min(4.5, volume));
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+        ctx
+          .resume()
+          .then(() => {
+            if (audioRef.current && wantedWebAudioRef.current) {
+              audioRef.current.muted = ctx.state === 'running';
+            }
+          })
+          .catch(() => {});
       }
-      el.muted = true;
+      el.muted = ctx.state === 'running';
     } catch {
       el.muted = false;
-      el.volume = 1;
+      el.volume = Math.max(0, Math.min(1, volume));
     }
   }, [stream, volume, deafened]);
 
