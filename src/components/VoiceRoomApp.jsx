@@ -209,24 +209,91 @@ async function fileToPayload(file) {
 
 function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
   const audioRef = useRef(null);
+  const boostRef = useRef({ ctx: null, gain: null, stream: null });
+
   useEffect(() => {
     const el = audioRef.current;
     if (!el || !stream) return undefined;
     if (el.srcObject !== stream) {
       el.srcObject = stream;
     }
-    el.muted = Boolean(deafened);
-    el.volume = Math.max(0, Math.min(1, volume));
     const tryPlay = () => {
       el.play?.().catch(() => {});
+      const b = boostRef.current;
+      if (b.ctx?.state === 'suspended') {
+        b.ctx.resume().catch(() => {});
+      }
     };
     tryPlay();
     const tracks = stream.getAudioTracks();
     tracks.forEach((t) => t.addEventListener('unmute', tryPlay));
+    window.addEventListener('pointerdown', tryPlay, { passive: true });
     return () => {
       tracks.forEach((t) => t.removeEventListener('unmute', tryPlay));
+      window.removeEventListener('pointerdown', tryPlay);
     };
+  }, [stream]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || !stream) return;
+
+    const needsBoost = !deafened && volume > 1;
+    if (!needsBoost) {
+      el.muted = Boolean(deafened);
+      el.volume = Math.max(0, Math.min(1, volume));
+      if (boostRef.current.gain) {
+        boostRef.current.gain.gain.value = 0;
+      }
+      return;
+    }
+
+    // Use Web Audio GainNode + soft limiter when boosted > 100%, keeping <audio> muted so Chromium keeps decoding
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        el.muted = false;
+        el.volume = 1;
+        return;
+      }
+      if (!boostRef.current.ctx || boostRef.current.stream !== stream) {
+        if (boostRef.current.ctx) {
+          boostRef.current.ctx.close().catch(() => {});
+        }
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaStreamSource(stream);
+        const gain = ctx.createGain();
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -6;
+        compressor.knee.value = 12;
+        compressor.ratio.value = 8;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.15;
+        source.connect(gain);
+        gain.connect(compressor);
+        compressor.connect(ctx.destination);
+        boostRef.current = { ctx, gain, stream };
+      }
+      const { ctx, gain } = boostRef.current;
+      gain.gain.value = Math.max(1, Math.min(4.5, volume));
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      el.muted = true;
+    } catch {
+      el.muted = false;
+      el.volume = 1;
+    }
   }, [stream, volume, deafened]);
+
+  useEffect(() => {
+    return () => {
+      if (boostRef.current.ctx) {
+        boostRef.current.ctx.close().catch(() => {});
+        boostRef.current = { ctx: null, gain: null, stream: null };
+      }
+    };
+  }, []);
 
   return <audio ref={audioRef} autoPlay playsInline className="sr-only pointer-events-none" />;
 }
@@ -2286,11 +2353,33 @@ export default function VoiceRoomApp({ embedded = false }) {
 
                   {!p.self && (
                     <div className="mt-3 flex w-full items-center gap-1.5">
-                      <Volume2 className="h-3 w-3 shrink-0 text-white/45" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPeerVolumes((prev) => {
+                            const cur = prev[p.peerId] ?? 100;
+                            const next = cur < 100 ? 100 : cur === 100 ? 180 : cur < 250 ? 250 : 100;
+                            return { ...prev, [p.peerId]: next };
+                          })
+                        }
+                        title={
+                          vol > 100
+                            ? `Ses yükseltme aktif (${vol}%) — sıfırlamak/arttırmak için tıkla`
+                            : 'Sesi %100 üstüne çıkar'
+                        }
+                        className={`inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-lg border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                          vol > 100
+                            ? 'border-amber-400/45 bg-amber-500/20 text-amber-200'
+                            : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
+                        }`}
+                      >
+                        <Volume2 className="h-3 w-3" />
+                        <span>{vol > 100 ? `${vol}%` : '+'}</span>
+                      </button>
                       <input
                         type="range"
                         min={0}
-                        max={100}
+                        max={250}
                         value={vol}
                         onChange={(e) =>
                           setPeerVolumes((prev) => ({
@@ -2298,7 +2387,9 @@ export default function VoiceRoomApp({ embedded = false }) {
                             [p.peerId]: Number(e.target.value),
                           }))
                         }
-                        className="h-1 w-full cursor-pointer accent-emerald-400"
+                        className={`h-1 w-full cursor-pointer ${
+                          vol > 100 ? 'accent-amber-400' : 'accent-emerald-400'
+                        }`}
                       />
                     </div>
                   )}
