@@ -5,9 +5,11 @@ import {
   Check,
   Copy,
   Crown,
+  Download,
   FileDown,
   HeadphoneOff,
   Headphones,
+  Image as ImageIcon,
   KeyRound,
   Keyboard,
   Link2,
@@ -284,11 +286,14 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [newPasscode, setNewPasscode] = useState('');
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
   const [sendingFile, setSendingFile] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [previewMedia, setPreviewMedia] = useState(null);
 
   // Refs for WebRTC & Web Audio
   const pcsRef = useRef({});
   const dcsRef = useRef({});
   const fileInputRef = useRef(null);
+  const mediaInputRef = useRef(null);
   const chunkBufferRef = useRef({});
   const rawMicStreamRef = useRef(null);
   const processedStreamRef = useRef(null);
@@ -2004,31 +2009,55 @@ export default function VoiceRoomApp({ embedded = false }) {
                     {m.file && (
                       <div className="mb-1">
                         {m.file.mime?.startsWith('image/') ? (
-                          <a
-                            href={m.file.dataUrl}
-                            download={m.file.name || 'gorsel.jpg'}
-                            className="block overflow-hidden rounded-xl border border-white/15"
+                          <button
+                            type="button"
+                            onClick={() => setPreviewMedia(m.file)}
+                            className="block cursor-pointer overflow-hidden rounded-xl border border-white/15 transition-opacity hover:opacity-90"
+                            title="Ön izlemeyi aç"
                           >
                             <img
                               src={m.file.dataUrl}
                               alt={m.file.name || 'Fotoğraf'}
                               className="max-h-52 w-auto rounded-xl object-contain"
                             />
-                          </a>
-                        ) : (
-                          <a
-                            href={m.file.dataUrl}
-                            download={m.file.name || 'dosya'}
-                            className="flex items-center gap-2 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white hover:bg-black/50"
+                          </button>
+                        ) : m.file.mime?.startsWith('video/') ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewMedia(m.file)}
+                            className="group relative block cursor-pointer overflow-hidden rounded-xl border border-white/15 bg-black/50"
+                            title="Videoyu ön izle"
                           >
-                            <FileDown className="h-4 w-4 shrink-0 text-emerald-300" />
-                            <div className="min-w-0">
-                              <div className="truncate font-medium">{m.file.name}</div>
-                              <div className="text-[10px] text-white/50">
-                                {formatBytes(m.file.size)}
+                            <video
+                              src={m.file.dataUrl}
+                              muted
+                              playsInline
+                              className="max-h-52 w-auto rounded-xl object-contain"
+                            />
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-[11px] font-semibold text-white">
+                              ▶ Ön İzle
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <FileDown className="h-4 w-4 shrink-0 text-emerald-300" />
+                              <div className="min-w-0">
+                                <div className="truncate font-medium">{m.file.name}</div>
+                                <div className="text-[10px] text-white/50">
+                                  {formatBytes(m.file.size)}
+                                </div>
                               </div>
                             </div>
-                          </a>
+                            <a
+                              href={m.file.dataUrl}
+                              download={m.file.name || 'dosya'}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1 text-[11px] font-semibold text-black hover:opacity-90"
+                            >
+                              <Download className="h-3 w-3" />
+                              <span>İndir</span>
+                            </a>
+                          </div>
                         )}
                       </div>
                     )}
@@ -2053,20 +2082,65 @@ export default function VoiceRoomApp({ embedded = false }) {
                 </button>
               ))}
             </div>
-            <form onSubmit={handleSendChat} className="flex gap-2">
+            <form onSubmit={handleSendChat} className="relative flex gap-2">
+              <input
+                ref={mediaInputRef}
+                type="file"
+                accept="image/*,video/*"
+                onChange={(e) => {
+                  setAttachMenuOpen(false);
+                  handleFileAttach(e);
+                }}
+                className="hidden"
+              />
               <input
                 ref={fileInputRef}
                 type="file"
-                onChange={handleFileAttach}
+                onChange={(e) => {
+                  setAttachMenuOpen(false);
+                  handleFileAttach(e);
+                }}
                 className="hidden"
               />
+
+              {attachMenuOpen && (
+                <div className="absolute bottom-full left-0 z-30 mb-2 flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-[#121520]/95 p-2 shadow-2xl backdrop-blur-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      mediaInputRef.current?.click();
+                    }}
+                    className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-white hover:bg-white/10"
+                  >
+                    <ImageIcon className="h-4 w-4 text-emerald-400" />
+                    <span>Fotoğraf / Video</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-white hover:bg-white/10"
+                  >
+                    <FileDown className="h-4 w-4 text-sky-400" />
+                    <span>Dosya Gönder</span>
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={sendingFile}
-                onClick={() => fileInputRef.current?.click()}
-                title="Fotoğraf veya dosya gönder"
+                onClick={() => setAttachMenuOpen((v) => !v)}
+                title="Fotoğraf, video veya dosya gönder"
                 aria-label="Dosya veya fotoğraf ekle"
-                className="flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/12 bg-white/5 px-3 text-white/75 hover:bg-white/10 hover:text-white disabled:opacity-45"
+                className={`flex shrink-0 cursor-pointer items-center justify-center rounded-xl border px-3 transition-colors disabled:opacity-45 ${
+                  attachMenuOpen
+                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                    : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white'
+                }`}
               >
                 <Paperclip className="h-3.5 w-3.5" />
               </button>
@@ -2387,6 +2461,60 @@ export default function VoiceRoomApp({ embedded = false }) {
           {noiseSuppression ? 'Gürültü Azaltma Açık' : 'Ham Ses'}
         </div>
       </footer>
+
+      {previewMedia && (
+        <div
+          onClick={() => setPreviewMedia(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/88 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[88dvh] w-full max-w-3xl flex-col items-center gap-3"
+          >
+            <div className="flex w-full items-center justify-between gap-2 rounded-2xl border border-white/12 bg-[#0e1018]/90 px-4 py-2.5 text-xs text-white">
+              <span className="truncate font-medium">
+                {previewMedia.name || 'Medya Ön İzleme'}
+              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <a
+                  href={previewMedia.dataUrl}
+                  download={previewMedia.name || 'medya'}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-black hover:opacity-90"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>İndir</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMedia(null)}
+                  className="cursor-pointer rounded-xl border border-white/15 bg-white/5 p-1.5 text-white/75 hover:text-white"
+                  aria-label="Kapat"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex max-h-[75dvh] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-2">
+              {previewMedia.mime?.startsWith('video/') ? (
+                <video
+                  src={previewMedia.dataUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-h-[72dvh] max-w-full rounded-xl"
+                />
+              ) : (
+                <img
+                  src={previewMedia.dataUrl}
+                  alt={previewMedia.name || 'Ön izleme'}
+                  className="max-h-[72dvh] max-w-full rounded-xl object-contain"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmExitOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">

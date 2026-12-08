@@ -639,7 +639,7 @@ export default function App() {
       >
         <AtmosBackground themeConfig={effectiveThemeConfig} transitionDir={drumDirection} ecoMode={ecoMode} />
 
-        {!isAdminShell && !ecoMode && (siteConfig.snowEnabled || siteConfig.snowmanEnabled) && (
+        {!isAdminShell && activeView !== 'ses' && !ecoMode && (siteConfig.snowEnabled || siteConfig.snowmanEnabled) && (
           <Suspense fallback={null}>
             <SnowOverlay
               isLight={themeConfig.isLight}
