@@ -536,7 +536,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const screenStageRef = useRef(null);
   const lastVoiceAtRef = useRef(0);
   const gateOpenRef = useRef(true);
-  const noiseFloorRef = useRef(8);
+  const noiseFloorRef = useRef(18);
   const docPipWinRef = useRef(null);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
@@ -936,7 +936,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           }
         }
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        const ctx = new AudioCtx();
+        const ctx = new AudioCtx({ latencyHint: 'interactive' });
         if (ctx.state === 'suspended') {
           await ctx.resume().catch(() => {});
         }
@@ -953,11 +953,11 @@ export default function VoiceRoomApp({ embedded = false }) {
         const gainNode = ctx.createGain();
         gainNode.gain.value = !muted && !deafened ? micGainPct / 100 : 0;
         const micCompressor = ctx.createDynamicsCompressor();
-        micCompressor.threshold.value = -14;
-        micCompressor.knee.value = 12;
-        micCompressor.ratio.value = 10;
-        micCompressor.attack.value = 0.002;
-        micCompressor.release.value = 0.12;
+        micCompressor.threshold.value = -18;
+        micCompressor.knee.value = 18;
+        micCompressor.ratio.value = 6;
+        micCompressor.attack.value = 0.005;
+        micCompressor.release.value = 0.15;
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         const dest = ctx.createMediaStreamDestination();
@@ -965,9 +965,9 @@ export default function VoiceRoomApp({ embedded = false }) {
         source.connect(hpFilter);
         hpFilter.connect(lpFilter);
         lpFilter.connect(gainNode);
+        lpFilter.connect(analyser);
         gainNode.connect(micCompressor);
         micCompressor.connect(dest);
-        source.connect(analyser);
 
         rawMicStreamRef.current = raw;
         processedStreamRef.current = dest.stream;
@@ -1046,14 +1046,13 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         const now = performance.now();
         const nrActive = noiseSuppression && noiseReductionLevel > 0;
-        if (voicePct <= noiseFloorRef.current + 10) {
-          noiseFloorRef.current = Math.max(
-            4,
-            Math.min(35, noiseFloorRef.current * 0.92 + voicePct * 0.08)
-          );
+        if (voicePct < noiseFloorRef.current) {
+          noiseFloorRef.current = Math.max(4, noiseFloorRef.current * 0.85 + voicePct * 0.15);
+        } else if (voicePct < 42) {
+          noiseFloorRef.current = Math.min(35, noiseFloorRef.current * 0.98 + voicePct * 0.02);
         }
         const baseThresh = nrActive ? Math.round((noiseReductionLevel / 100) * 16) + 6 : 0;
-        const gateThresh = nrActive ? Math.max(baseThresh, Math.round(noiseFloorRef.current + 9)) : 0;
+        const gateThresh = nrActive ? Math.max(baseThresh, Math.round(noiseFloorRef.current + 8)) : 0;
         if (!nrActive || voicePct >= gateThresh) {
           lastVoiceAtRef.current = now;
         }
