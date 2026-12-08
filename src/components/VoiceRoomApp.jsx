@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioWaveform,
+  Ban,
   Check,
   Copy,
   Crown,
   HeadphoneOff,
   Headphones,
   KeyRound,
+  Keyboard,
   Link2,
   Lock,
   MessageSquare,
@@ -21,6 +23,7 @@ import {
   Sliders,
   Sparkles,
   Unlock,
+  UserCheck,
   UserX,
   Users,
   Volume2,
@@ -35,11 +38,23 @@ const ICE_CONFIG = {
   ],
 };
 
-function randomPeerId() {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return `v-${crypto.randomUUID().slice(0, 12)}`;
+function getStablePeerId() {
+  try {
+    const saved = sessionStorage.getItem('kora-ses-peer-id');
+    if (saved && /^[a-zA-Z0-9_-]{6,40}$/.test(saved)) return saved;
+  } catch {
+    // ignore
   }
-  return `v-${Math.random().toString(36).slice(2, 12)}`;
+  const fresh =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? `v-${crypto.randomUUID().slice(0, 12)}`
+      : `v-${Math.random().toString(36).slice(2, 12)}`;
+  try {
+    sessionStorage.setItem('kora-ses-peer-id', fresh);
+  } catch {
+    // ignore
+  }
+  return fresh;
 }
 
 function randomRoomCode() {
@@ -49,6 +64,16 @@ function randomRoomCode() {
     out += chars[Math.floor(Math.random() * chars.length)];
   }
   return out;
+}
+
+function formatKeyLabel(e) {
+  if (e.code === 'Space') return 'Boşluk';
+  if (e.code === 'ControlLeft' || e.code === 'ControlRight') return 'Ctrl';
+  if (e.code === 'AltLeft' || e.code === 'AltRight') return 'Alt';
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') return 'Shift';
+  if (e.code === 'CapsLock') return 'CapsLock';
+  if (e.key && e.key.length === 1) return e.key.toLocaleUpperCase('tr-TR');
+  return e.code;
 }
 
 const AVATAR_TONES = [
@@ -112,7 +137,7 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
 }
 
 export default function VoiceRoomApp({ embedded = false }) {
-  const [peerId] = useState(() => randomPeerId());
+  const [peerId] = useState(() => getStablePeerId());
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem('kora-ses-name') || '';
@@ -140,8 +165,12 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [hostPeerId, setHostPeerId] = useState('');
   const [roomLocked, setRoomLocked] = useState(false);
   const [hasPasscode, setHasPasscode] = useState(false);
+  const [joinRequests, setJoinRequests] = useState([]);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Kicked & Rejoin Request state
+  const [kickedState, setKickedState] = useState(null); // { roomCode, status: 'idle'|'pending'|'rejected'|'banned'|'closed' }
 
   // Audio / Mic controls (NO auto permission on load!)
   const [micPermission, setMicPermission] = useState('idle'); // 'idle' | 'pending' | 'granted' | 'denied'
@@ -149,6 +178,19 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [deafened, setDeafened] = useState(false);
   const [pushToTalk, setPushToTalk] = useState(false);
   const [pttDown, setPttDown] = useState(false);
+  const [pttKey, setPttKey] = useState(() => {
+    try {
+      const raw = localStorage.getItem('kora-ses-ptt-key');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.code && parsed?.label) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return { code: 'Space', label: 'Boşluk' };
+  });
+  const [bindingPttKey, setBindingPttKey] = useState(false);
   const [noiseSuppression, setNoiseSuppression] = useState(true);
   const [echoCancellation, setEchoCancellation] = useState(true);
   const [autoGainControl, setAutoGainControl] = useState(true);
@@ -159,9 +201,9 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [selfSpeaking, setSelfSpeaking] = useState(false);
   const [audioDevices, setAudioDevices] = useState([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
-  const [peerVolumes, setPeerVolumes] = useState({}); // { [peerId]: 0..100 }
-  const [remoteStreams, setRemoteStreams] = useState({}); // { [peerId]: MediaStream }
-  const [remoteSpeaking, setRemoteSpeaking] = useState({}); // { [peerId]: boolean }
+  const [peerVolumes, setPeerVolumes] = useState({});
+  const [remoteStreams, setRemoteStreams] = useState({});
+  const [remoteSpeaking, setRemoteSpeaking] = useState({});
 
   // UI & Chat
   const [mobileTab, setMobileTab] = useState('voice'); // 'voice' | 'chat'
@@ -181,6 +223,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const analyserRef = useRef(null);
   const prevPeersRef = useRef([]);
   const chatEndRef = useRef(null);
+  const wakeLockRef = useRef(null);
   const stateRef = useRef({});
 
   const effectiveMicLive =
@@ -221,20 +264,97 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   }, [effectiveMicLive, micGainPct]);
 
-  // Push-to-talk Spacebar listener
+  // Background keepalive: MediaSession + AudioContext resume + WakeLock
   useEffect(() => {
-    if (!inRoom || !pushToTalk) {
+    if (!inRoom) return undefined;
+
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: `Kora Ses · ${roomCode}`,
+          artist: 'Anlık Sesli Oda',
+          album: 'Kora Ses',
+        });
+        navigator.mediaSession.playbackState = 'playing';
+      } catch {
+        // ignore
+      }
+    }
+
+    const requestWake = async () => {
+      try {
+        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+          wakeLockRef.current = await navigator.wakeLock.request('screen');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    requestWake();
+
+    const onVis = () => {
+      if (audioCtxRef.current?.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      if (document.visibilityState === 'visible') {
+        requestWake();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+      wakeLockRef.current?.release?.().catch(() => {});
+      wakeLockRef.current = null;
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.playbackState = 'none';
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [inRoom, roomCode]);
+
+  // Push-to-Talk keybinding capture & active listener
+  useEffect(() => {
+    if (!bindingPttKey) return undefined;
+    const capture = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setBindingPttKey(false);
+        return;
+      }
+      const next = { code: e.code, label: formatKeyLabel(e) };
+      setPttKey(next);
+      setPushToTalk(true);
+      setBindingPttKey(false);
+      try {
+        localStorage.setItem('kora-ses-ptt-key', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('keydown', capture, true);
+    return () => window.removeEventListener('keydown', capture, true);
+  }, [bindingPttKey]);
+
+  useEffect(() => {
+    if (!inRoom || !pushToTalk || bindingPttKey) {
       setPttDown(false);
       return undefined;
     }
     const down = (e) => {
-      if (e.code === 'Space' && !['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) {
+      if (e.code === pttKey.code && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) {
         e.preventDefault();
         setPttDown(true);
       }
     };
     const up = (e) => {
-      if (e.code === 'Space') {
+      if (e.code === pttKey.code) {
         setPttDown(false);
       }
     };
@@ -246,7 +366,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', up);
     };
-  }, [inRoom, pushToTalk]);
+  }, [inRoom, pushToTalk, pttKey.code, bindingPttKey]);
 
   const stopMicrophone = useCallback(() => {
     if (rawMicStreamRef.current) {
@@ -285,8 +405,12 @@ export default function VoiceRoomApp({ embedded = false }) {
   // Explicit user-triggered microphone permission & Web Audio pipeline
   const enableMicrophone = useCallback(
     async (overrideDeviceId = selectedDeviceId, overrideOpts = null) => {
+      if (typeof window !== 'undefined' && !window.isSecureContext) {
+        setError('Mikrofon izni için site HTTPS üzerinden açılmalıdır.');
+        return;
+      }
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Tarayıcın mikrofon erişimini desteklemiyor.');
+        setError('Tarayıcın mikrofon API’sini desteklemiyor.');
         return;
       }
       setMicPermission('pending');
@@ -297,14 +421,26 @@ export default function VoiceRoomApp({ embedded = false }) {
           echoCancellation,
           autoGainControl,
         };
-        const raw = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            deviceId: overrideDeviceId ? { exact: overrideDeviceId } : undefined,
-            noiseSuppression: opts.noiseSuppression,
-            echoCancellation: opts.echoCancellation,
-            autoGainControl: opts.autoGainControl,
-          },
-        });
+        const audioConstraints = {
+          noiseSuppression: opts.noiseSuppression,
+          echoCancellation: opts.echoCancellation,
+          autoGainControl: opts.autoGainControl,
+          ...(overrideDeviceId ? { deviceId: { exact: overrideDeviceId } } : {}),
+        };
+
+        let raw;
+        try {
+          raw = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+        } catch (firstErr) {
+          if (
+            firstErr?.name === 'OverconstrainedError' ||
+            firstErr?.name === 'ConstraintNotSatisfiedError'
+          ) {
+            raw = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } else {
+            throw firstErr;
+          }
+        }
 
         if (rawMicStreamRef.current) {
           rawMicStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -315,6 +451,9 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
         const source = ctx.createMediaStreamSource(raw);
         const gainNode = ctx.createGain();
         gainNode.gain.value = !muted && !deafened ? micGainPct / 100 : 0;
@@ -340,11 +479,19 @@ export default function VoiceRoomApp({ embedded = false }) {
           const devs = await navigator.mediaDevices.enumerateDevices();
           setAudioDevices(devs.filter((d) => d.kind === 'audioinput'));
         } catch {
-          // ignore enumerateDevices error
+          // ignore
         }
-      } catch {
+      } catch (err) {
         setMicPermission('denied');
-        setError('Mikrofon izni verilmedi. Tarayıcı adres çubuğundan izin verebilirsin.');
+        if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+          setError('Cihazda bağlı mikrofon bulunamadı.');
+        } else if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          setError(
+            'Tarayıcı mikrofon iznini engelledi. Adres çubuğundaki kilit/ayar simgesinden Mikrofon’a "İzin ver" de.'
+          );
+        } else {
+          setError(`Mikrofon açılamadı (${err?.name || 'Hata'}).`);
+        }
       }
     },
     [
@@ -401,12 +548,15 @@ export default function VoiceRoomApp({ embedded = false }) {
         }),
       });
     } catch {
-      // ignore transient signal errors
+      // ignore
     }
   }, []);
 
   const appendChat = useCallback((msg) => {
-    setMessages((prev) => [...prev.slice(-90), msg]);
+    setMessages((prev) => {
+      if (msg.id && prev.some((m) => m.id === msg.id)) return prev;
+      return [...prev.slice(-90), msg];
+    });
     if (stateRef.current.mobileTab !== 'chat') {
       setUnreadCount((c) => c + 1);
     }
@@ -418,28 +568,19 @@ export default function VoiceRoomApp({ embedded = false }) {
       dc.onmessage = (ev) => {
         try {
           const parsed = JSON.parse(ev.data);
-          if (parsed?.type === 'chat' && parsed.text) {
+          if ((parsed?.type === 'chat' || parsed?.type === 'react') && parsed.text) {
             appendChat({
-              id: `${Date.now()}-${Math.random()}`,
+              id: parsed.id || `${Date.now()}-${remotePeerId}`,
               fromPeerId: remotePeerId,
               author: parsed.author || remoteName || 'Misafir',
               text: String(parsed.text).slice(0, 500),
-              ts: Date.now(),
-              self: false,
-            });
-          } else if (parsed?.type === 'react' && parsed.emoji) {
-            appendChat({
-              id: `${Date.now()}-${Math.random()}`,
-              fromPeerId: remotePeerId,
-              author: parsed.author || remoteName || 'Misafir',
-              text: parsed.emoji,
-              isReaction: true,
-              ts: Date.now(),
+              isReaction: parsed.type === 'react',
+              ts: parsed.ts || Date.now(),
               self: false,
             });
           }
         } catch {
-          // ignore malformed chat packet
+          // ignore
         }
       };
     },
@@ -454,7 +595,6 @@ export default function VoiceRoomApp({ embedded = false }) {
       const pc = new RTCPeerConnection(ICE_CONFIG);
       pcsRef.current[rpId] = pc;
 
-      // Add local audio if granted, otherwise add recvonly transceiver so audio still flows!
       const localStream = processedStreamRef.current;
       const localTrack = localStream?.getAudioTracks()?.[0];
       if (localTrack) {
@@ -481,7 +621,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           await pc.setLocalDescription(offer);
           sendSignal(rpId, 'offer', pc.localDescription);
         } catch {
-          // ignore negotiation race
+          // ignore
         }
       };
 
@@ -550,6 +690,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       setRemoteStreams({});
       setRemoteSpeaking({});
       setPeers([]);
+      setJoinRequests([]);
       prevPeersRef.current = [];
       setMessages([]);
       setInRoom(false);
@@ -558,7 +699,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     [stopMicrophone]
   );
 
-  // Poll loop while in room
+  // Unthrottled Web Worker timer + poll loop while in room (keeps working in background!)
   useEffect(() => {
     if (!inRoom || !roomCode) return undefined;
     let cancelled = false;
@@ -585,9 +726,14 @@ export default function VoiceRoomApp({ embedded = false }) {
         const data = await res.json();
         if (cancelled) return;
         if (!res.ok || !data.ok) {
-          if (data?.kicked) {
-            setError(data.error || 'Odadan çıkarıldın.');
+          if (data?.banned) {
+            const kickedRoom = st.roomCode;
             cleanupRoom(false);
+            setKickedState({ roomCode: kickedRoom, status: 'banned' });
+          } else if (data?.kicked) {
+            const kickedRoom = st.roomCode;
+            cleanupRoom(false);
+            setKickedState({ roomCode: kickedRoom, status: 'idle' });
           }
           return;
         }
@@ -606,6 +752,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         setHostPeerId(data.hostPeerId || '');
         setRoomLocked(Boolean(data.roomLocked));
         setHasPasscode(Boolean(data.hasPasscode));
+        setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
 
         const spMap = {};
         nextPeers.forEach((p) => {
@@ -613,7 +760,6 @@ export default function VoiceRoomApp({ embedded = false }) {
         });
         setRemoteSpeaking(spMap);
 
-        // Close departed peer connections
         Object.keys(pcsRef.current).forEach((id) => {
           if (!nextIds.has(id)) {
             try {
@@ -631,7 +777,6 @@ export default function VoiceRoomApp({ embedded = false }) {
           }
         });
 
-        // Connect to new peers (lexicographically smaller peerId initiates)
         for (const p of nextPeers) {
           if (!pcsRef.current[p.peerId]) {
             const shouldInit = st.peerId < p.peerId;
@@ -639,13 +784,25 @@ export default function VoiceRoomApp({ embedded = false }) {
           }
         }
 
-        // Handle incoming signals
         const sigs = Array.isArray(data.signals) ? data.signals : [];
         for (const sig of sigs) {
           if (sig.signalType === 'kicked') {
-            setError('Oda kurucusu tarafından odadan çıkarıldın.');
+            const kickedRoom = st.roomCode;
             cleanupRoom(false);
+            setKickedState({ roomCode: kickedRoom, status: 'idle' });
             return;
+          }
+          if (sig.signalType === 'chat_msg' && sig.payload?.text) {
+            appendChat({
+              id: sig.payload.id || `${sig.at}-${sig.fromPeerId}`,
+              fromPeerId: sig.fromPeerId,
+              author: sig.fromName || 'Misafir',
+              text: sig.payload.text,
+              isReaction: Boolean(sig.payload.isReaction),
+              ts: sig.payload.ts || sig.at || Date.now(),
+              self: false,
+            });
+            continue;
           }
           const fromId = sig.fromPeerId;
           if (!fromId) continue;
@@ -673,7 +830,22 @@ export default function VoiceRoomApp({ embedded = false }) {
     };
 
     tick();
-    const id = setInterval(tick, 1800);
+
+    // Use Web Worker interval when available so background tab stays active
+    let worker = null;
+    let fallbackId = null;
+    try {
+      const blob = new Blob(['setInterval(() => postMessage(1), 1700);'], {
+        type: 'application/javascript',
+      });
+      const url = URL.createObjectURL(blob);
+      worker = new Worker(url);
+      worker.onmessage = tick;
+      worker._blobUrl = url;
+    } catch {
+      fallbackId = setInterval(tick, 1700);
+    }
+
     const onUnload = () => {
       const st = stateRef.current;
       if (st.roomCode) {
@@ -689,105 +861,237 @@ export default function VoiceRoomApp({ embedded = false }) {
     window.addEventListener('beforeunload', onUnload);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      if (worker) {
+        worker.terminate();
+        if (worker._blobUrl) URL.revokeObjectURL(worker._blobUrl);
+      }
+      if (fallbackId) clearInterval(fallbackId);
       window.removeEventListener('beforeunload', onUnload);
     };
-  }, [inRoom, roomCode, ensurePeerConnection, sendSignal, cleanupRoom]);
+  }, [inRoom, roomCode, ensurePeerConnection, sendSignal, cleanupRoom, appendChat]);
 
-  const handleJoinRoom = async (targetCode) => {
-    const cleanName = name.trim();
-    if (!cleanName) {
-      setError('Önce görünmesini istediğin adını yaz.');
-      return;
-    }
-    const code = String(targetCode || roomInput || '')
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '');
-    if (!/^[A-Z0-9]{4,12}$/.test(code)) {
-      setError('4–12 karakterlik geçerli bir oda kodu gir.');
-      return;
-    }
+  const handleJoinRoom = useCallback(
+    async (targetCode) => {
+      const cleanName = name.trim();
+      if (!cleanName) {
+        setError('Önce görünmesini istediğin adını yaz.');
+        return;
+      }
+      const code = String(targetCode || roomInput || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '');
+      if (!/^[A-Z0-9]{4,12}$/.test(code)) {
+        setError('4–12 karakterlik geçerli bir oda kodu gir.');
+        return;
+      }
 
-    try {
-      localStorage.setItem('kora-ses-name', cleanName);
-    } catch {
-      // ignore
-    }
+      try {
+        localStorage.setItem('kora-ses-name', cleanName);
+      } catch {
+        // ignore
+      }
 
-    setJoining(true);
-    setError('');
+      setJoining(true);
+      setError('');
+      try {
+        const res = await fetch('/api/voice-signal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'join',
+            peerId,
+            name: cleanName,
+            roomCode: code,
+            passcode: passcodeInput,
+            muted: true,
+            deafened: false,
+            hasMic: false,
+            speaking: false,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (data?.banned) {
+            setKickedState({ roomCode: code, status: 'banned' });
+            return;
+          }
+          if (data?.kicked) {
+            setKickedState({ roomCode: code, status: 'idle' });
+            return;
+          }
+          if (data?.passcodeRequired) setShowPassInput(true);
+          throw new Error(data?.error || 'Odaya girilemedi.');
+        }
+        setKickedState(null);
+        setRoomInput(code);
+        setRoomCode(code);
+        setPeers(Array.isArray(data.peers) ? data.peers : []);
+        prevPeersRef.current = Array.isArray(data.peers) ? data.peers : [];
+        setIsHost(Boolean(data.isHost));
+        setHostPeerId(data.hostPeerId || '');
+        setRoomLocked(Boolean(data.roomLocked));
+        setHasPasscode(Boolean(data.hasPasscode));
+        setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
+        setInRoom(true);
+        if (soundFx) playTone('join');
+      } catch (err) {
+        setError(err?.message || 'Bağlantı hatası.');
+      } finally {
+        setJoining(false);
+      }
+    },
+    [name, roomInput, peerId, passcodeInput, soundFx]
+  );
+
+  // Poll rejoin status when kicked user is waiting for Host decision
+  useEffect(() => {
+    if (!kickedState || kickedState.status !== 'pending' || !kickedState.roomCode) return undefined;
+    let cancelled = false;
+    const check = async () => {
+      if (cancelled) return;
+      try {
+        const res = await fetch('/api/voice-signal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'check_rejoin',
+            peerId,
+            roomCode: kickedState.roomCode,
+          }),
+        });
+        const data = await res.json();
+        if (cancelled || !data.ok) return;
+        if (data.status === 'approved') {
+          setKickedState(null);
+          handleJoinRoom(kickedState.roomCode);
+        } else if (data.status !== 'pending') {
+          setKickedState((prev) => (prev ? { ...prev, status: data.status } : null));
+        }
+      } catch {
+        // ignore
+      }
+    };
+    const id = setInterval(check, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [kickedState, peerId, handleJoinRoom]);
+
+  const handleRequestRejoin = async () => {
+    if (!kickedState?.roomCode) return;
     try {
       const res = await fetch('/api/voice-signal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'join',
+          action: 'request_rejoin',
           peerId,
-          name: cleanName,
-          roomCode: code,
-          passcode: passcodeInput,
-          muted: true,
-          deafened: false,
-          hasMic: false,
-          speaking: false,
+          roomCode: kickedState.roomCode,
+          name: name.trim() || 'Misafir',
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok) {
-        if (data?.passcodeRequired) setShowPassInput(true);
-        throw new Error(data?.error || 'Odaya girilemedi.');
+      if (data?.banned) {
+        setKickedState((prev) => (prev ? { ...prev, status: 'banned' } : null));
+        return;
       }
-      setRoomInput(code);
-      setRoomCode(code);
-      setPeers(Array.isArray(data.peers) ? data.peers : []);
-      prevPeersRef.current = Array.isArray(data.peers) ? data.peers : [];
-      setIsHost(Boolean(data.isHost));
-      setHostPeerId(data.hostPeerId || '');
-      setRoomLocked(Boolean(data.roomLocked));
-      setHasPasscode(Boolean(data.hasPasscode));
-      setInRoom(true);
-      if (soundFx) playTone('join');
-    } catch (err) {
-      setError(err?.message || 'Bağlantı hatası.');
-    } finally {
-      setJoining(false);
+      if (res.ok && data.ok) {
+        setKickedState((prev) => (prev ? { ...prev, status: 'pending' } : null));
+      } else {
+        setError(data?.error || 'İstek gönderilemedi.');
+      }
+    } catch {
+      setError('İstek gönderilemedi.');
     }
   };
 
-  const handleSendChat = (e) => {
+  const handleResolveRejoin = async (targetPeerId, decision) => {
+    if (!isHost) return;
+    try {
+      const res = await fetch('/api/voice-signal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'resolve_rejoin',
+          peerId,
+          roomCode,
+          targetPeerId,
+          decision,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSendChat = async (e) => {
     e?.preventDefault();
     const text = chatText.trim();
     if (!text) return;
-    const packet = JSON.stringify({ type: 'chat', author: name.trim() || 'Misafir', text });
+    const msgId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const author = name.trim() || 'Misafir';
+    const ts = Date.now();
+    const packet = JSON.stringify({ id: msgId, type: 'chat', author, text, ts });
     Object.values(dcsRef.current).forEach((dc) => {
-      if (dc.readyState === 'open') dc.send(packet);
+      if (dc.readyState === 'open') {
+        try {
+          dc.send(packet);
+        } catch {
+          // ignore
+        }
+      }
     });
-    appendChat({
-      id: `${Date.now()}-${Math.random()}`,
-      fromPeerId: peerId,
-      author: name.trim() || 'Misafir',
-      text,
-      ts: Date.now(),
-      self: true,
-    });
+    appendChat({ id: msgId, fromPeerId: peerId, author, text, ts, self: true });
     setChatText('');
+    fetch('/api/voice-signal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'chat',
+        peerId,
+        fromName: author,
+        roomCode,
+        msgId,
+        text,
+        isReaction: false,
+      }),
+    }).catch(() => {});
   };
 
   const sendReaction = (emoji) => {
-    const packet = JSON.stringify({ type: 'react', author: name.trim() || 'Misafir', emoji });
+    const msgId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const author = name.trim() || 'Misafir';
+    const ts = Date.now();
+    const packet = JSON.stringify({ id: msgId, type: 'react', author, text: emoji, ts });
     Object.values(dcsRef.current).forEach((dc) => {
-      if (dc.readyState === 'open') dc.send(packet);
+      if (dc.readyState === 'open') {
+        try {
+          dc.send(packet);
+        } catch {
+          // ignore
+        }
+      }
     });
-    appendChat({
-      id: `${Date.now()}-${Math.random()}`,
-      fromPeerId: peerId,
-      author: name.trim() || 'Misafir',
-      text: emoji,
-      isReaction: true,
-      ts: Date.now(),
-      self: true,
-    });
+    appendChat({ id: msgId, fromPeerId: peerId, author, text: emoji, isReaction: true, ts, self: true });
+    fetch('/api/voice-signal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'chat',
+        peerId,
+        fromName: author,
+        roomCode,
+        msgId,
+        text: emoji,
+        isReaction: true,
+      }),
+    }).catch(() => {});
   };
 
   const toggleNoiseSuppression = async () => {
@@ -951,6 +1255,64 @@ export default function VoiceRoomApp({ embedded = false }) {
     ],
     [peerId, name, effectiveMicLive, deafened, micPermission, selfSpeaking, peers, remoteSpeaking]
   );
+
+  // KICKED / REJOIN REQUEST VIEW
+  if (!inRoom && kickedState) {
+    return (
+      <div
+        className={`relative flex w-full flex-col items-center justify-center overflow-hidden bg-[#07080d] px-4 py-10 text-white ${
+          embedded ? 'min-h-[560px] rounded-2xl border border-white/10' : 'min-h-[100dvh]'
+        }`}
+      >
+        <div className="relative z-10 w-full max-w-md rounded-3xl border border-rose-400/25 bg-[#0e1018]/90 p-6 text-center shadow-2xl backdrop-blur-2xl sm:p-8">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-rose-400/35 bg-rose-500/15 text-rose-300">
+            {kickedState.status === 'banned' ? <Ban className="h-7 w-7" /> : <UserX className="h-7 w-7" />}
+          </div>
+          <h2 className="mt-4 text-lg font-semibold">
+            {kickedState.status === 'banned'
+              ? 'Kalıcı Olarak Engellendin'
+              : kickedState.status === 'closed'
+                ? 'Oda Kapandı'
+                : 'Odadan Çıkarıldın'}
+          </h2>
+          <p className="mt-1.5 text-xs text-white/65">
+            {kickedState.status === 'banned'
+              ? `${kickedState.roomCode} odasının kurucusu tekrar katılma isteklerini kalıcı olarak kapattı.`
+              : kickedState.status === 'pending'
+                ? `${kickedState.roomCode} oda kurucusuna isteğin iletildi, onay bekleniyor...`
+                : kickedState.status === 'rejected'
+                  ? 'Kurucu isteğini şimdilik reddetti. Tekrar istek gönderebilirsin.'
+                  : kickedState.status === 'closed'
+                    ? 'Oda şu an aktif değil.'
+                    : `${kickedState.roomCode} odasından çıkarıldın.`}
+          </p>
+
+          <div className="mt-6 flex flex-col gap-2.5">
+            {kickedState.status !== 'banned' && kickedState.status !== 'closed' && (
+              <button
+                type="button"
+                disabled={kickedState.status === 'pending'}
+                onClick={handleRequestRejoin}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-emerald-400 py-3 text-xs font-semibold text-black hover:opacity-90 disabled:opacity-50"
+              >
+                <UserCheck className="h-4 w-4" />
+                {kickedState.status === 'pending'
+                  ? 'Onay Bekleniyor...'
+                  : 'Tekrar Katılma İsteği Gönder'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setKickedState(null)}
+              className="w-full cursor-pointer rounded-2xl border border-white/15 bg-white/5 py-2.5 text-xs font-medium text-white/80 hover:bg-white/10"
+            >
+              Lobiye Dön
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // LOBBY VIEW
   if (!inRoom) {
@@ -1158,6 +1520,42 @@ export default function VoiceRoomApp({ embedded = false }) {
         </div>
       </header>
 
+      {/* Host Rejoin Requests Banner */}
+      {isHost && joinRequests.length > 0 && (
+        <div className="shrink-0 space-y-2 border-b border-amber-400/25 bg-amber-500/10 px-4 py-2.5">
+          {joinRequests.map((req) => (
+            <div key={req.peerId} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-amber-200">
+                <strong className="text-white">{req.name}</strong> odaya tekrar katılmak istiyor
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleResolveRejoin(req.peerId, 'approve')}
+                  className="cursor-pointer rounded-full bg-emerald-400 px-3 py-1 text-[11px] font-semibold text-black hover:opacity-90"
+                >
+                  Onayla
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResolveRejoin(req.peerId, 'reject_temp')}
+                  className="cursor-pointer rounded-full border border-amber-400/45 bg-amber-500/15 px-3 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                >
+                  Geçici Reddet
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResolveRejoin(req.peerId, 'reject_perm')}
+                  className="cursor-pointer rounded-full border border-rose-400/45 bg-rose-500/20 px-3 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/35"
+                >
+                  Kalıcı Engelle
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Mobile Tab Switcher */}
       <div className="flex shrink-0 gap-1 border-b border-white/10 bg-[#0a0c13] px-3 py-1.5 lg:hidden">
         <button
@@ -1195,7 +1593,6 @@ export default function VoiceRoomApp({ embedded = false }) {
             mobileTab === 'voice' ? 'flex' : 'hidden lg:flex'
           }`}
         >
-          {/* Explicit Mic Permission Visual Callout (when mic not granted yet) */}
           {micPermission !== 'granted' && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3">
               <div className="flex items-center gap-2.5">
@@ -1205,7 +1602,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                 <div>
                   <p className="text-xs font-semibold text-emerald-200">
                     {micPermission === 'denied'
-                      ? 'Mikrofon İzni Reddedildi'
+                      ? 'Mikrofon İzni Engelli'
                       : 'Dinleyici Modundasın'}
                   </p>
                   <p className="text-[11px] text-white/60">
@@ -1277,7 +1674,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                     {p.name} {p.self ? '(Sen)' : ''}
                   </p>
 
-                  {/* Status icons */}
                   <div className="mt-1.5 flex items-center gap-1.5">
                     {!p.hasMic ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-white/55">
@@ -1305,7 +1701,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                     )}
                   </div>
 
-                  {/* Per-user volume slider */}
                   {!p.self && (
                     <div className="mt-3 flex w-full items-center gap-1.5">
                       <Volume2 className="h-3 w-3 shrink-0 text-white/45" />
@@ -1342,7 +1737,7 @@ export default function VoiceRoomApp({ embedded = false }) {
               <span>Anlık Sohbet</span>
             </div>
             <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-white/45">
-              P2P · Kayıtsız
+              Kayıtsız · Anlık
             </span>
           </div>
 
@@ -1382,7 +1777,6 @@ export default function VoiceRoomApp({ embedded = false }) {
             <div ref={chatEndRef} />
           </div>
 
-          {/* Emoji quick bar + input */}
           <div className="border-t border-white/10 p-3">
             <div className="mb-2 flex items-center gap-1.5">
               {['👍', '🔥', '😂', '👏', '❤️'].map((em) => (
@@ -1486,6 +1880,25 @@ export default function VoiceRoomApp({ embedded = false }) {
                 />
               </div>
 
+              {/* Push-to-Talk Keybinding */}
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-white/80">
+                  <Keyboard className="h-3.5 w-3.5 text-amber-300" />
+                  Bas-Konuş Tuşu
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBindingPttKey(true)}
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                    bindingPttKey
+                      ? 'border-amber-400 bg-amber-400 text-black'
+                      : 'border-white/15 bg-black/40 text-amber-200 hover:border-amber-400/50'
+                  }`}
+                >
+                  {bindingPttKey ? 'Tuşa bas...' : pttKey.label}
+                </button>
+              </div>
+
               {/* Audio Toggles */}
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -1540,7 +1953,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                 </button>
               </div>
 
-              {/* Device Selector */}
               {audioDevices.length > 0 && (
                 <div>
                   <span className="block text-[11px] text-white/70">Mikrofon Cihazı</span>
@@ -1561,7 +1973,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                 </div>
               )}
 
-              {/* Host Controls */}
               {isHost && (
                 <div className="space-y-2 border-t border-white/10 pt-3">
                   <div className="flex items-center justify-between">
@@ -1605,9 +2016,8 @@ export default function VoiceRoomApp({ embedded = false }) {
         )}
       </div>
 
-      {/* Bottom Control Dock (Discord style) */}
+      {/* Bottom Control Dock */}
       <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#0c0e16]/95 px-3 py-2.5 backdrop-blur-xl sm:px-6">
-        {/* Mic VU indicator pill */}
         <div className="hidden items-center gap-2 sm:flex">
           <span
             className={`h-2.5 w-2.5 rounded-full ${
@@ -1623,7 +2033,6 @@ export default function VoiceRoomApp({ embedded = false }) {
           </span>
         </div>
 
-        {/* Center Main Audio Controls */}
         <div className="mx-auto flex items-center gap-2 sm:mx-0">
           {micPermission !== 'granted' ? (
             <button
@@ -1648,7 +2057,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             >
               {effectiveMicLive ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
               <span className="hidden sm:inline">
-                {pushToTalk ? (pttDown ? 'Konuşuyor' : 'Boşluk Tuşu') : muted ? 'Sessiz' : 'Açık'}
+                {pushToTalk ? (pttDown ? 'Konuşuyor' : pttKey.label) : muted ? 'Sessiz' : 'Açık'}
               </span>
             </button>
           )}
@@ -1669,7 +2078,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           <button
             type="button"
             onClick={() => setPushToTalk((v) => !v)}
-            title="Bas-Konuş (Boşluk Tuşu)"
+            title={`Bas-Konuş (${pttKey.label})`}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
               pushToTalk
                 ? 'border-amber-400/45 bg-amber-500/20 text-amber-200'
@@ -1677,7 +2086,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             }`}
           >
             <Radio className="h-4 w-4" />
-            <span className="hidden md:inline">Bas-Konuş</span>
+            <span className="hidden md:inline">Bas-Konuş ({pttKey.label})</span>
           </button>
 
           <button
