@@ -14,11 +14,15 @@ import {
   Keyboard,
   Link2,
   Lock,
+  Maximize2,
   MessageSquare,
   Mic,
   MicOff,
+  Monitor,
+  MonitorOff,
   Paperclip,
   PhoneOff,
+  PictureInPicture2,
   Plus,
   Radio,
   Send,
@@ -342,6 +346,20 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
   return <audio ref={audioRef} autoPlay playsInline className="sr-only pointer-events-none" />;
 }
 
+function ScreenVideoTile({ stream, className = '' }) {
+  const videoRef = useRef(null);
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !stream) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+    el.play?.().catch(() => {});
+  }, [stream]);
+
+  return <video ref={videoRef} autoPlay playsInline muted className={className} />;
+}
+
 const AUDIO_PREFS_KEY = 'kora-ses-audio-prefs';
 
 function loadAudioPrefs() {
@@ -462,6 +480,28 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [remoteStreams, setRemoteStreams] = useState({});
   const [remoteSpeaking, setRemoteSpeaking] = useState({});
   const [peerConnStates, setPeerConnStates] = useState({});
+  const [screenSharing, setScreenSharing] = useState(false);
+  const [localScreenStream, setLocalScreenStream] = useState(null);
+  const [remoteScreenStreams, setRemoteScreenStreams] = useState({});
+  const [focusedScreenPeer, setFocusedScreenPeer] = useState(null);
+  const [screenExpanded, setScreenExpanded] = useState(false);
+
+  // Floating Overlay / Popup customization
+  const [overlayPosition, setOverlayPosition] = useState(() =>
+    ['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(initialAudioPrefs.overlayPosition)
+      ? initialAudioPrefs.overlayPosition
+      : 'top-left'
+  );
+  const [overlayMode, setOverlayMode] = useState(() =>
+    ['speaking', 'all', 'compact'].includes(initialAudioPrefs.overlayMode)
+      ? initialAudioPrefs.overlayMode
+      : 'speaking'
+  );
+  const [inAppPopupEnabled, setInAppPopupEnabled] = useState(() =>
+    typeof initialAudioPrefs.inAppPopupEnabled === 'boolean' ? initialAudioPrefs.inAppPopupEnabled : true
+  );
+  const [inAppPopupDismissed, setInAppPopupDismissed] = useState(false);
+  const [pipOpen, setPipOpen] = useState(false);
 
   // UI & Chat
   const [mobileTab, setMobileTab] = useState('voice'); // 'voice' | 'chat'
@@ -486,6 +526,10 @@ export default function VoiceRoomApp({ embedded = false }) {
   const chunkBufferRef = useRef({});
   const rawMicStreamRef = useRef(null);
   const processedStreamRef = useRef(null);
+  const localScreenStreamRef = useRef(null);
+  const pipCanvasRef = useRef(null);
+  const pipVideoRef = useRef(null);
+  const pipScreenVideoRef = useRef(null);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const hpFilterRef = useRef(null);
@@ -569,6 +613,9 @@ export default function VoiceRoomApp({ embedded = false }) {
           masterVolPct,
           soundFx,
           selectedDeviceId,
+          overlayPosition,
+          overlayMode,
+          inAppPopupEnabled,
         })
       );
       localStorage.setItem('kora-ses-nr-level', String(noiseReductionLevel));
@@ -585,6 +632,9 @@ export default function VoiceRoomApp({ embedded = false }) {
     masterVolPct,
     soundFx,
     selectedDeviceId,
+    overlayPosition,
+    overlayMode,
+    inAppPopupEnabled,
   ]);
 
   // Apply mic track enabled, DSP noise reduction filters & GainNode live
@@ -1100,10 +1150,26 @@ export default function VoiceRoomApp({ embedded = false }) {
       } else {
         pc.addTransceiver('audio', { direction: 'sendrecv' });
       }
+      if (localScreenStreamRef.current) {
+        localScreenStreamRef.current.getTracks().forEach((stTrack) => {
+          pc.addTrack(stTrack, localScreenStreamRef.current);
+        });
+      }
 
       pc.ontrack = (ev) => {
         const stream = ev.streams?.[0] || new MediaStream([ev.track]);
-        setRemoteStreams((prev) => ({ ...prev, [rpId]: stream }));
+        if (ev.track.kind === 'video') {
+          setRemoteScreenStreams((prev) => ({ ...prev, [rpId]: stream }));
+          ev.track.onended = () => {
+            setRemoteScreenStreams((prev) => {
+              const copy = { ...prev };
+              delete copy[rpId];
+              return copy;
+            });
+          };
+        } else {
+          setRemoteStreams((prev) => ({ ...prev, [rpId]: stream }));
+        }
       };
 
       pc.onicecandidate = (ev) => {
@@ -1230,6 +1296,19 @@ export default function VoiceRoomApp({ embedded = false }) {
       iceRestartTimersRef.current = {};
       pendingIceRef.current = {};
       pcsRef.current = {};
+      if (localScreenStreamRef.current) {
+        localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
+        localScreenStreamRef.current = null;
+      }
+      setLocalScreenStream(null);
+      setScreenSharing(false);
+      setRemoteScreenStreams({});
+      setFocusedScreenPeer(null);
+      setScreenExpanded(false);
+      if (typeof document !== 'undefined' && document.pictureInPictureElement) {
+        document.exitPictureInPicture().catch(() => {});
+      }
+      setPipOpen(false);
       stopMicrophone();
       setRemoteStreams({});
       setRemoteSpeaking({});
@@ -1339,6 +1418,11 @@ export default function VoiceRoomApp({ embedded = false }) {
               delete copy[id];
               return copy;
             });
+            setRemoteScreenStreams((prev) => {
+              const copy = { ...prev };
+              delete copy[id];
+              return copy;
+            });
           }
         });
 
@@ -1388,6 +1472,16 @@ export default function VoiceRoomApp({ embedded = false }) {
           }
           const fromId = sig.fromPeerId;
           if (!fromId) continue;
+          if (sig.signalType === 'screen_state') {
+            if (!sig.payload?.sharing) {
+              setRemoteScreenStreams((prev) => {
+                const copy = { ...prev };
+                delete copy[fromId];
+                return copy;
+              });
+            }
+            continue;
+          }
           if (sig.signalType === 'ice' && sig.payload) {
             const existingPc = pcsRef.current[fromId];
             if (existingPc && existingPc.remoteDescription) {
@@ -1969,6 +2063,238 @@ export default function VoiceRoomApp({ embedded = false }) {
     [peerId, name, effectiveMicLive, deafened, micPermission, selfSpeaking, peers, remoteSpeaking]
   );
 
+  const stopScreenShare = useCallback(async () => {
+    const stream = localScreenStreamRef.current;
+    if (stream) {
+      const trackIds = new Set(stream.getTracks().map((t) => t.id));
+      stream.getTracks().forEach((t) => t.stop());
+      localScreenStreamRef.current = null;
+      Object.entries(pcsRef.current).forEach(async ([rpId, pc]) => {
+        try {
+          let removed = false;
+          pc.getSenders().forEach((sender) => {
+            if (sender.track && trackIds.has(sender.track.id)) {
+              pc.removeTrack(sender);
+              removed = true;
+            }
+          });
+          if (removed && pc.signalingState === 'stable') {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            sendSignal(rpId, 'offer', pc.localDescription);
+          }
+        } catch {
+          // ignore
+        }
+      });
+    }
+    setLocalScreenStream(null);
+    setScreenSharing(false);
+    Object.keys(pcsRef.current).forEach((rpId) => {
+      sendSignal(rpId, 'screen_state', { sharing: false });
+    });
+  }, [sendSignal]);
+
+  const startScreenShare = useCallback(async () => {
+    if (screenSharing) {
+      await stopScreenShare();
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
+      setError('Bu tarayıcı ekran yansıtmayı desteklemiyor.');
+      return;
+    }
+    setError('');
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30, max: 60 } },
+        audio: true,
+      });
+      localScreenStreamRef.current = stream;
+      setLocalScreenStream(stream);
+      setScreenSharing(true);
+      setFocusedScreenPeer('self');
+
+      const tracks = stream.getTracks();
+      const videoTrack = stream.getVideoTracks()?.[0];
+      if (videoTrack) {
+        videoTrack.onended = () => {
+          stopScreenShare();
+        };
+      }
+
+      Object.entries(pcsRef.current).forEach(([rpId, pc]) => {
+        tracks.forEach((tr) => pc.addTrack(tr, stream));
+        sendSignal(rpId, 'screen_state', { sharing: true });
+      });
+    } catch (err) {
+      if (err?.name !== 'AbortError' && err?.name !== 'NotAllowedError') {
+        setError('Ekran yansıtma başlatılamadı.');
+      }
+    }
+  }, [screenSharing, stopScreenShare, sendSignal]);
+
+  const screenEntries = useMemo(() => {
+    const entries = [];
+    if (localScreenStream) {
+      entries.push({
+        id: 'self',
+        name: `${name.trim() || 'Sen'} (Ekranın)`,
+        stream: localScreenStream,
+        self: true,
+      });
+    }
+    Object.entries(remoteScreenStreams).forEach(([id, stream]) => {
+      const p = peers.find((item) => item.peerId === id);
+      entries.push({
+        id,
+        name: p?.name || 'Katılımcı',
+        stream,
+        self: false,
+      });
+    });
+    return entries;
+  }, [localScreenStream, remoteScreenStreams, peers, name]);
+
+  const displayedScreenEntry = useMemo(() => {
+    if (screenEntries.length === 0) return null;
+    return screenEntries.find((e) => e.id === focusedScreenPeer) || screenEntries[0];
+  }, [screenEntries, focusedScreenPeer]);
+
+  const togglePipOverlay = useCallback(async () => {
+    if (typeof document === 'undefined') return;
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture().catch(() => {});
+      setPipOpen(false);
+      return;
+    }
+    const video = pipVideoRef.current;
+    const canvas = pipCanvasRef.current;
+    if (!video || !canvas || !document.pictureInPictureEnabled || !video.requestPictureInPicture) {
+      setError('Bu tarayıcı yüzen pencere (Picture-in-Picture) desteklemiyor.');
+      return;
+    }
+    try {
+      if (!video.srcObject && canvas.captureStream) {
+        video.srcObject = canvas.captureStream(15);
+      }
+      await video.play().catch(() => {});
+      await video.requestPictureInPicture();
+      setPipOpen(true);
+    } catch {
+      setError('Yüzen pencere açılamadı.');
+    }
+  }, []);
+
+  // Keep PiP hidden screen video synced with active screen share
+  useEffect(() => {
+    const sv = pipScreenVideoRef.current;
+    if (!sv) return;
+    if (displayedScreenEntry?.stream) {
+      if (sv.srcObject !== displayedScreenEntry.stream) {
+        sv.srcObject = displayedScreenEntry.stream;
+      }
+      sv.play?.().catch(() => {});
+    } else {
+      sv.srcObject = null;
+    }
+  }, [displayedScreenEntry]);
+
+  // Listen to native PiP close button
+  useEffect(() => {
+    const video = pipVideoRef.current;
+    if (!video) return undefined;
+    const onLeave = () => setPipOpen(false);
+    video.addEventListener('leavepictureinpicture', onLeave);
+    return () => video.removeEventListener('leavepictureinpicture', onLeave);
+  }, [inRoom]);
+
+  // Render live Canvas frame for Always-on-Top PiP Popup
+  useEffect(() => {
+    if (!inRoom || !pipOpen) return undefined;
+    const canvas = pipCanvasRef.current;
+    if (!canvas) return undefined;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+
+    const draw = () => {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = '#090b12';
+      ctx.fillRect(0, 0, w, h);
+
+      const sv = pipScreenVideoRef.current;
+      const hasScreen = Boolean(displayedScreenEntry && sv && sv.readyState >= 2);
+      if (hasScreen) {
+        const vw = sv.videoWidth || w;
+        const vh = sv.videoHeight || h;
+        const scale = Math.min(w / vw, h / vh);
+        const dw = vw * scale;
+        const dh = vh * scale;
+        ctx.drawImage(sv, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      } else {
+        // Voice overlay header
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(0, 0, w, 38);
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(20, 19, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '600 14px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`Kora Ses • ${roomCode} (${participants.length})`, 34, 24);
+      }
+
+      const activeSpeakers = participants.filter((p) => p.speaking);
+      const list =
+        overlayMode === 'all'
+          ? participants.slice(0, 5)
+          : (activeSpeakers.length > 0 ? activeSpeakers : participants.slice(0, 1)).slice(0, 4);
+
+      const chipH = overlayMode === 'compact' ? 30 : 34;
+      const chipW = overlayMode === 'compact' ? 156 : 196;
+      const pad = 12;
+      const isRight = overlayPosition.includes('right');
+      const isBottom = overlayPosition.includes('bottom');
+
+      list.forEach((p, idx) => {
+        const x = isRight ? w - chipW - pad : pad;
+        const yBase = hasScreen ? pad : 50;
+        const y = isBottom
+          ? h - pad - chipH - idx * (chipH + 6)
+          : yBase + idx * (chipH + 6);
+
+        ctx.fillStyle = p.speaking ? 'rgba(6, 78, 59, 0.88)' : 'rgba(14, 16, 24, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(x, y, chipW, chipH, 10);
+        ctx.fill();
+        ctx.strokeStyle = p.speaking ? '#34d399' : 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = p.speaking ? 2 : 1;
+        ctx.stroke();
+
+        // Avatar circle
+        ctx.fillStyle = p.speaking ? '#10b981' : '#334155';
+        ctx.beginPath();
+        ctx.arc(x + 18, y + chipH / 2, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText((p.name || '?').slice(0, 1).toUpperCase(), x + 18, y + chipH / 2 + 4);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = p.speaking ? '#ecfdf5' : '#e2e8f0';
+        ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+        const label = p.speaking ? `${p.name}` : overlayMode === 'speaking' && activeSpeakers.length === 0 ? `${p.name} (Sessiz)` : p.name;
+        ctx.fillText(label.slice(0, 18), x + 36, y + chipH / 2 + 4);
+      });
+    };
+
+    draw();
+    const timer = setInterval(draw, 80);
+    return () => clearInterval(timer);
+  }, [inRoom, pipOpen, participants, displayedScreenEntry, overlayPosition, overlayMode, roomCode]);
+
   // KICKED / REJOIN REQUEST VIEW
   if (!inRoom && kickedState) {
     return (
@@ -2300,12 +2626,123 @@ export default function VoiceRoomApp({ embedded = false }) {
 
       {/* Main Content */}
       <div className="relative grid min-h-0 flex-1 lg:grid-cols-12">
+        {/* Closable In-App Floating Speaker Popup (when on Chat tab or Screen Share theater) */}
+        {inAppPopupEnabled &&
+          !inAppPopupDismissed &&
+          (mobileTab === 'chat' || Boolean(displayedScreenEntry)) && (() => {
+            const activeSpeakers = participants.filter((p) => p.speaking);
+            const shown =
+              overlayMode === 'all'
+                ? participants.slice(0, 4)
+                : (activeSpeakers.length > 0 ? activeSpeakers : participants.slice(0, 1)).slice(0, 3);
+            const posCls =
+              overlayPosition === 'top-right'
+                ? 'top-3 right-3'
+                : overlayPosition === 'bottom-left'
+                  ? 'bottom-3 left-3'
+                  : overlayPosition === 'bottom-right'
+                    ? 'right-3 bottom-3'
+                    : 'top-3 left-3';
+            return (
+              <div
+                className={`pointer-events-auto absolute z-30 flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-[#0c0f19]/92 p-2 shadow-2xl backdrop-blur-xl ${posCls}`}
+              >
+                <div className="flex items-center justify-between gap-3 px-1">
+                  <span className="text-[10px] font-semibold text-white/60">
+                    {activeSpeakers.length > 0 ? 'Konuşuyor' : 'Ses Özeti'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setInAppPopupDismissed(true)}
+                    title="Popup'ı Kapat"
+                    className="cursor-pointer rounded-md p-0.5 text-white/50 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+                {shown.map((sp) => (
+                  <div
+                    key={sp.peerId}
+                    className={`flex items-center gap-2 rounded-xl border px-2 py-1 text-[11px] ${
+                      sp.speaking
+                        ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                        : 'border-white/10 bg-white/5 text-white/75'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold ${
+                        sp.speaking ? 'bg-emerald-400 text-black' : 'bg-white/15 text-white'
+                      }`}
+                    >
+                      {(sp.name || '?').slice(0, 1).toLocaleUpperCase('tr-TR')}
+                    </span>
+                    <span className="max-w-[110px] truncate font-medium">{sp.name}</span>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+
         {/* Voice Stage */}
         <section
           className={`flex min-h-0 flex-col overflow-y-auto p-4 sm:p-6 lg:col-span-7 ${
             mobileTab === 'voice' ? 'flex' : 'hidden lg:flex'
           }`}
         >
+          {displayedScreenEntry && (
+            <div
+              className={`mb-4 overflow-hidden rounded-3xl border border-sky-400/35 bg-black/80 shadow-2xl ${
+                screenExpanded ? 'fixed inset-3 z-50 flex flex-col bg-[#07090f]' : ''
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0d1019] px-3.5 py-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-sky-200">
+                  <Monitor className="h-4 w-4 text-sky-400" />
+                  <span>{displayedScreenEntry.name}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {screenEntries.length > 1 &&
+                    screenEntries.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => setFocusedScreenPeer(entry.id)}
+                        className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold ${
+                          displayedScreenEntry.id === entry.id
+                            ? 'bg-sky-400 text-black'
+                            : 'bg-white/10 text-white/70 hover:text-white'
+                        }`}
+                      >
+                        {entry.self ? 'Sen' : entry.name}
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    onClick={() => setScreenExpanded((v) => !v)}
+                    title={screenExpanded ? 'Küçült' : 'Tam Ekran'}
+                    className="cursor-pointer rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/75 hover:text-white"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  </button>
+                  {displayedScreenEntry.self && (
+                    <button
+                      type="button"
+                      onClick={stopScreenShare}
+                      className="cursor-pointer rounded-lg bg-rose-500/85 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-rose-500"
+                    >
+                      Yayını Durdur
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className={`relative bg-black ${screenExpanded ? 'min-h-0 flex-1' : 'aspect-video max-h-[360px] w-full'}`}>
+                <ScreenVideoTile
+                  stream={displayedScreenEntry.stream}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+            </div>
+          )}
           {micPermission !== 'granted' && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3">
               <div className="flex items-center gap-2.5">
@@ -2892,6 +3329,89 @@ export default function VoiceRoomApp({ embedded = false }) {
                 </div>
               )}
 
+              {/* Floating Popup / Overlay Customization */}
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-sky-300">
+                    Yüzen Popup & Görünüm
+                  </span>
+                  <button
+                    type="button"
+                    onClick={togglePipOverlay}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
+                      pipOpen
+                        ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+                        : 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                    }`}
+                  >
+                    <PictureInPicture2 className="h-3 w-3" />
+                    {pipOpen ? 'Popup Kapat' : 'Üstte Tut (PiP)'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-1.5">
+                  <span className="text-[11px] text-white/80">Site İçi Mini Popup</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !inAppPopupEnabled;
+                      setInAppPopupEnabled(next);
+                      if (next) setInAppPopupDismissed(false);
+                    }}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-[10px] font-semibold ${
+                      inAppPopupEnabled && !inAppPopupDismissed
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : 'bg-white/10 text-white/60'
+                    }`}
+                  >
+                    {inAppPopupEnabled && !inAppPopupDismissed ? 'Açık' : 'Kapalı / Aç'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    { id: 'top-left', label: 'Sol Üst' },
+                    { id: 'top-right', label: 'Sağ Üst' },
+                    { id: 'bottom-left', label: 'Sol Alt' },
+                    { id: 'bottom-right', label: 'Sağ Alt' },
+                  ].map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() => setOverlayPosition(pos.id)}
+                      className={`cursor-pointer rounded-lg border py-1 text-[10px] font-medium ${
+                        overlayPosition === pos.id
+                          ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                          : 'border-white/10 bg-white/5 text-white/60'
+                      }`}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1">
+                  {[
+                    { id: 'speaking', label: 'Konuşan' },
+                    { id: 'all', label: 'Herkes' },
+                    { id: 'compact', label: 'Kompakt' },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setOverlayMode(m.id)}
+                      className={`cursor-pointer rounded-lg border py-1 text-[10px] font-medium ${
+                        overlayMode === m.id
+                          ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                          : 'border-white/10 bg-white/5 text-white/60'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {isHost && (
                 <div className="space-y-2 border-t border-white/10 pt-3">
                   <div className="flex items-center justify-between">
@@ -3056,7 +3576,40 @@ export default function VoiceRoomApp({ embedded = false }) {
             <Sparkles className="h-4 w-4" />
             <span className="hidden md:inline">Gürültü</span>
           </button>
+
+          <button
+            type="button"
+            onClick={startScreenShare}
+            title={screenSharing ? 'Ekran Paylaşımını Durdur' : 'Ekran Paylaş'}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
+              screenSharing
+                ? 'border-sky-400/55 bg-sky-500/25 text-sky-100'
+                : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
+            }`}
+          >
+            {screenSharing ? <MonitorOff className="h-4 w-4" /> : <Monitor className="h-4 w-4" />}
+            <span className="hidden md:inline">{screenSharing ? 'Durdur' : 'Ekran'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={togglePipOverlay}
+            title={pipOpen ? 'Yüzen Popup Penceresini Kapat' : 'Yüzen Popup (Üstte Tut) Aç'}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
+              pipOpen
+                ? 'border-amber-400/55 bg-amber-500/25 text-amber-100'
+                : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
+            }`}
+          >
+            <PictureInPicture2 className="h-4 w-4" />
+            <span className="hidden md:inline">{pipOpen ? 'Popup Kapat' : 'Popup'}</span>
+          </button>
         </div>
+
+        {/* Hidden PiP Canvas & Video elements */}
+        <canvas ref={pipCanvasRef} width={480} height={270} className="hidden" />
+        <video ref={pipVideoRef} autoPlay playsInline muted className="sr-only pointer-events-none" />
+        <video ref={pipScreenVideoRef} autoPlay playsInline muted className="sr-only pointer-events-none" />
 
         <div className="hidden text-[11px] text-white/45 sm:block">
           {noiseSuppression ? 'Gürültü Azaltma Açık' : 'Ham Ses'}
