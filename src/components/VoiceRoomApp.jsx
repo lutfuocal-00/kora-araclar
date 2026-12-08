@@ -208,8 +208,29 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
   return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
 }
 
+const AUDIO_PREFS_KEY = 'kora-ses-audio-prefs';
+
+function loadAudioPrefs() {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(AUDIO_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+    const legacyNr = Number(localStorage.getItem('kora-ses-nr-level'));
+    if (Number.isFinite(legacyNr) && legacyNr >= 0 && legacyNr <= 100) {
+      return { noiseReductionLevel: legacyNr };
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
 export default function VoiceRoomApp({ embedded = false }) {
   const [peerId] = useState(() => getStablePeerId());
+  const [initialAudioPrefs] = useState(() => loadAudioPrefs());
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem('kora-ses-name') || '';
@@ -248,7 +269,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [micPermission, setMicPermission] = useState('idle'); // 'idle' | 'pending' | 'granted' | 'denied'
   const [muted, setMuted] = useState(false);
   const [deafened, setDeafened] = useState(false);
-  const [pushToTalk, setPushToTalk] = useState(false);
+  const [pushToTalk, setPushToTalk] = useState(() => Boolean(initialAudioPrefs.pushToTalk));
   const [pttDown, setPttDown] = useState(false);
   const [pttKey, setPttKey] = useState(() => {
     try {
@@ -263,25 +284,44 @@ export default function VoiceRoomApp({ embedded = false }) {
     return { code: 'Space', label: 'Boşluk' };
   });
   const [bindingPttKey, setBindingPttKey] = useState(false);
-  const [noiseSuppression, setNoiseSuppression] = useState(true);
+  const [noiseSuppression, setNoiseSuppression] = useState(() =>
+    typeof initialAudioPrefs.noiseSuppression === 'boolean'
+      ? initialAudioPrefs.noiseSuppression
+      : true
+  );
   const [noiseReductionLevel, setNoiseReductionLevel] = useState(() => {
-    try {
-      const saved = Number(localStorage.getItem('kora-ses-nr-level'));
-      if (Number.isFinite(saved) && saved >= 0 && saved <= 100) return saved;
-    } catch {
-      // ignore
-    }
-    return 65;
+    const saved = Number(initialAudioPrefs.noiseReductionLevel);
+    return Number.isFinite(saved) && saved >= 0 && saved <= 100 ? saved : 65;
   });
-  const [echoCancellation, setEchoCancellation] = useState(true);
-  const [autoGainControl, setAutoGainControl] = useState(true);
-  const [micGainPct, setMicGainPct] = useState(100);
-  const [masterVolPct, setMasterVolPct] = useState(100);
-  const [soundFx, setSoundFx] = useState(true);
+  const [echoCancellation, setEchoCancellation] = useState(() =>
+    typeof initialAudioPrefs.echoCancellation === 'boolean'
+      ? initialAudioPrefs.echoCancellation
+      : true
+  );
+  const [autoGainControl, setAutoGainControl] = useState(() =>
+    typeof initialAudioPrefs.autoGainControl === 'boolean'
+      ? initialAudioPrefs.autoGainControl
+      : true
+  );
+  const [micGainPct, setMicGainPct] = useState(() => {
+    const saved = Number(initialAudioPrefs.micGainPct);
+    return Number.isFinite(saved) && saved >= 0 && saved <= 200 ? saved : 100;
+  });
+  const [masterVolPct, setMasterVolPct] = useState(() => {
+    const saved = Number(initialAudioPrefs.masterVolPct);
+    return Number.isFinite(saved) && saved >= 0 && saved <= 150 ? saved : 100;
+  });
+  const [soundFx, setSoundFx] = useState(() =>
+    typeof initialAudioPrefs.soundFx === 'boolean' ? initialAudioPrefs.soundFx : true
+  );
   const [micLevel, setMicLevel] = useState(0);
   const [selfSpeaking, setSelfSpeaking] = useState(false);
   const [audioDevices, setAudioDevices] = useState([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState('');
+  const [selectedDeviceId, setSelectedDeviceId] = useState(() =>
+    typeof initialAudioPrefs.selectedDeviceId === 'string'
+      ? initialAudioPrefs.selectedDeviceId
+      : ''
+  );
   const [peerVolumes, setPeerVolumes] = useState({});
   const [remoteStreams, setRemoteStreams] = useState({});
   const [remoteSpeaking, setRemoteSpeaking] = useState({});
@@ -370,24 +410,62 @@ export default function VoiceRoomApp({ embedded = false }) {
     };
   }, [inRoom, embedded]);
 
+  // Persist personal audio/mic preferences across sessions
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        AUDIO_PREFS_KEY,
+        JSON.stringify({
+          pushToTalk,
+          noiseSuppression,
+          noiseReductionLevel,
+          echoCancellation,
+          autoGainControl,
+          micGainPct,
+          masterVolPct,
+          soundFx,
+          selectedDeviceId,
+        })
+      );
+      localStorage.setItem('kora-ses-nr-level', String(noiseReductionLevel));
+    } catch {
+      // ignore
+    }
+  }, [
+    pushToTalk,
+    noiseSuppression,
+    noiseReductionLevel,
+    echoCancellation,
+    autoGainControl,
+    micGainPct,
+    masterVolPct,
+    soundFx,
+    selectedDeviceId,
+  ]);
+
   // Apply mic track enabled, DSP noise reduction filters & GainNode live
   useEffect(() => {
     const nrFactor = noiseSuppression ? noiseReductionLevel / 100 : 0;
     if (hpFilterRef.current) {
-      hpFilterRef.current.frequency.value = nrFactor > 0 ? 45 + nrFactor * 165 : 10;
+      hpFilterRef.current.frequency.value = nrFactor > 0 ? 35 + nrFactor * 145 : 10;
     }
     if (lpFilterRef.current) {
-      lpFilterRef.current.frequency.value = nrFactor > 0 ? 15000 - nrFactor * 9000 : 20000;
+      lpFilterRef.current.frequency.value = nrFactor > 0 ? 16000 - nrFactor * 8500 : 20000;
     }
     if (gainNodeRef.current) {
       gainNodeRef.current.gain.value = effectiveMicLive ? micGainPct / 100 : 0;
+    }
+    const ctx = audioCtxRef.current;
+    if (ctx && ctx.state === 'suspended' && effectiveMicLive) {
+      ctx.resume().catch(() => {});
     }
     const rawTrack = rawMicStreamRef.current?.getAudioTracks()?.[0];
     const procTrack = processedStreamRef.current?.getAudioTracks()?.[0];
     if (rawTrack) rawTrack.enabled = effectiveMicLive;
     if (procTrack) procTrack.enabled = effectiveMicLive;
 
-    const useDsp = (noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100;
+    const dspReady = ctx?.state === 'running' && procTrack?.readyState === 'live';
+    const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       Object.values(pcsRef.current).forEach((pc) => {
@@ -396,11 +474,6 @@ export default function VoiceRoomApp({ embedded = false }) {
           sender.replaceTrack(preferredTrack).catch(() => {});
         }
       });
-    }
-    try {
-      localStorage.setItem('kora-ses-nr-level', String(noiseReductionLevel));
-    } catch {
-      // ignore
     }
   }, [effectiveMicLive, micGainPct, noiseSuppression, noiseReductionLevel]);
 
@@ -595,23 +668,27 @@ export default function VoiceRoomApp({ embedded = false }) {
         const nrFactor = opts.noiseSuppression ? noiseReductionLevel / 100 : 0;
         const hpFilter = ctx.createBiquadFilter();
         hpFilter.type = 'highpass';
-        hpFilter.frequency.value = nrFactor > 0 ? 45 + nrFactor * 165 : 10;
+        hpFilter.frequency.value = nrFactor > 0 ? 35 + nrFactor * 145 : 10;
 
         const lpFilter = ctx.createBiquadFilter();
         lpFilter.type = 'lowpass';
-        lpFilter.frequency.value = nrFactor > 0 ? 15000 - nrFactor * 9000 : 20000;
+        lpFilter.frequency.value = nrFactor > 0 ? 16000 - nrFactor * 8500 : 20000;
 
         const gainNode = ctx.createGain();
         gainNode.gain.value = !muted && !deafened ? micGainPct / 100 : 0;
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         const dest = ctx.createMediaStreamDestination();
+        const keepalive = ctx.createGain();
+        keepalive.gain.value = 0;
 
         source.connect(hpFilter);
         hpFilter.connect(lpFilter);
         lpFilter.connect(gainNode);
         source.connect(analyser);
         gainNode.connect(dest);
+        gainNode.connect(keepalive);
+        keepalive.connect(ctx.destination);
 
         rawMicStreamRef.current = raw;
         processedStreamRef.current = dest.stream;
@@ -623,7 +700,8 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         setMicPermission('granted');
         setMuted(false);
-        const useDsp = (opts.noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100;
+        const dspReady = ctx.state === 'running';
+        const useDsp = ((opts.noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
         attachLocalTrackToPeers(useDsp ? dest.stream : raw);
 
         try {
@@ -658,15 +736,13 @@ export default function VoiceRoomApp({ embedded = false }) {
     ]
   );
 
-  // Live VU meter + self voice-activity detection + soft noise gate
+  // Live VU meter + self voice-activity detection
   useEffect(() => {
     if (micPermission !== 'granted') return undefined;
     let raf = 0;
     const buf = new Uint8Array(128);
     const loop = () => {
       const an = analyserRef.current;
-      const gn = gainNodeRef.current;
-      const ctx = audioCtxRef.current;
       if (an && stateRef.current && !stateRef.current.muted) {
         an.getByteFrequencyData(buf);
         let sum = 0;
@@ -675,12 +751,6 @@ export default function VoiceRoomApp({ embedded = false }) {
         const pct = Math.min(100, Math.round((avg / 64) * 100));
         setMicLevel(pct);
         setSelfSpeaking(pct > 14);
-        if (gn && ctx) {
-          const baseGain = micGainPct / 100;
-          const gateThreshold = noiseSuppression ? Math.round((noiseReductionLevel / 100) * 18) : 0;
-          const targetGain = gateThreshold > 0 && pct < gateThreshold ? baseGain * 0.12 : baseGain;
-          gn.gain.setTargetAtTime(targetGain, ctx.currentTime, gateThreshold > 0 && pct < gateThreshold ? 0.12 : 0.025);
-        }
       } else {
         setMicLevel(0);
         setSelfSpeaking(false);
@@ -689,7 +759,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [micPermission, micGainPct, noiseSuppression, noiseReductionLevel]);
+  }, [micPermission]);
 
   const sendSignal = useCallback(async (toPeerId, signalType, payload) => {
     const st = stateRef.current;
@@ -786,10 +856,11 @@ export default function VoiceRoomApp({ embedded = false }) {
       pc._koraSettingUp = true;
       pcsRef.current[rpId] = pc;
 
-      const localStream =
-        micGainPct === 100
-          ? rawMicStreamRef.current || processedStreamRef.current
-          : processedStreamRef.current || rawMicStreamRef.current;
+      const dspReady = audioCtxRef.current?.state === 'running';
+      const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
+      const localStream = useDsp
+        ? processedStreamRef.current || rawMicStreamRef.current
+        : rawMicStreamRef.current || processedStreamRef.current;
       const localTrack = localStream?.getAudioTracks()?.[0];
       if (localTrack) {
         pc.addTrack(localTrack, localStream);
@@ -849,7 +920,7 @@ export default function VoiceRoomApp({ embedded = false }) {
 
       return pc;
     },
-    [sendSignal, wireDataChannel, micGainPct]
+    [sendSignal, wireDataChannel, micGainPct, noiseSuppression, noiseReductionLevel]
   );
 
   const cleanupRoom = useCallback(
