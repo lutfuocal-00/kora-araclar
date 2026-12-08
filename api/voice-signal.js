@@ -1,0 +1,315 @@
+import crypto from 'node:crypto';
+import {
+  checkRateLimit,
+  getClientIp,
+  getRedisClient,
+  hashIp,
+  readJsonBody,
+  resolveBanForRequest,
+} from './_lib/store.js';
+
+const ROOM_PREFIX = 'kora:voice:room:';
+const LOCK_PREFIX = 'kora:voice:lock:';
+const INBOX_PREFIX = 'kora:voice:inbox:';
+const PEER_TTL_MS = 22_000;
+const ROOM_MAX_PEERS = 8;
+
+function getMemVoice() {
+  if (!globalThis.__koraVoiceMem) {
+    globalThis.__koraVoiceMem = {
+      rooms: new Map(),
+      locks: new Map(),
+      inboxes: new Map(),
+    };
+  }
+  return globalThis.__koraVoiceMem;
+}
+
+function hashPasscode(raw) {
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  if (!clean) return '';
+  return crypto.createHash('sha256').update(`kora-voice:${clean}`).digest('hex');
+}
+
+async function readRoom(redis, roomCode, mem) {
+  const key = `${ROOM_PREFIX}${roomCode}`;
+  const raw = redis ? await redis.get(key) : mem.rooms.get(key);
+  const now = Date.now();
+  return Array.isArray(raw) ? raw.filter((p) => p && now - Number(p.seenAt || 0) < PEER_TTL_MS) : [];
+}
+
+async function writeRoom(redis, roomCode, mem, list) {
+  const key = `${ROOM_PREFIX}${roomCode}`;
+  if (redis) {
+    if (list.length === 0) await redis.del(key);
+    else await redis.set(key, list, { ex: 120 });
+  } else if (list.length === 0) {
+    mem.rooms.delete(key);
+  } else {
+    mem.rooms.set(key, list);
+  }
+}
+
+async function readLock(redis, roomCode, mem) {
+  const key = `${LOCK_PREFIX}${roomCode}`;
+  const raw = redis ? await redis.get(key) : mem.locks.get(key);
+  return raw && typeof raw === 'object' ? raw : null;
+}
+
+async function writeLock(redis, roomCode, mem, lockObj) {
+  const key = `${LOCK_PREFIX}${roomCode}`;
+  if (redis) {
+    if (!lockObj) await redis.del(key);
+    else await redis.set(key, lockObj, { ex: 3600 });
+  } else if (!lockObj) {
+    mem.locks.delete(key);
+  } else {
+    mem.locks.set(key, lockObj);
+  }
+}
+
+async function pushInbox(redis, targetPeerId, mem, msg) {
+  const inboxKey = `${INBOX_PREFIX}${targetPeerId}`;
+  if (redis) {
+    const existing = await redis.get(inboxKey);
+    const list = Array.isArray(existing) ? existing : [];
+    await redis.set(inboxKey, [...list, msg].slice(-40), { ex: 45 });
+  } else {
+    const list = mem.inboxes.get(inboxKey) || [];
+    mem.inboxes.set(inboxKey, [...list, msg].slice(-40));
+  }
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const ipHash = hashIp(getClientIp(req));
+  const activeBan = await resolveBanForRequest(req, res, ipHash);
+  if (activeBan) {
+    return res.status(403).json({ ok: false, banned: true, error: 'Erişim kısıtlandı.' });
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+
+  const rl = await checkRateLimit(`voice-sig:${ipHash}`, 180, 60);
+  if (!rl.allowed) {
+    return res.status(429).json({ ok: false, error: 'Çok fazla sinyal isteği.' });
+  }
+
+  try {
+    const body = await readJsonBody(req);
+    const action = typeof body.action === 'string' ? body.action : '';
+    const peerId = typeof body.peerId === 'string' ? body.peerId.trim().slice(0, 40) : '';
+    if (!peerId || !/^[a-zA-Z0-9_-]{6,40}$/.test(peerId)) {
+      return res.status(400).json({ ok: false, error: 'Geçersiz oturum kimliği.' });
+    }
+
+    const rawRoom = typeof body.roomCode === 'string' ? body.roomCode.trim().toUpperCase() : '';
+    const roomCode = /^[A-Z0-9]{4,12}$/.test(rawRoom) ? rawRoom : '';
+
+    const redis = getRedisClient();
+    const mem = getMemVoice();
+
+    if (action === 'join' || action === 'poll') {
+      if (!roomCode) {
+        return res.status(400).json({ ok: false, error: 'Geçerli bir oda kodu girin.' });
+      }
+
+      if (action === 'join') {
+        const probeKey = `voice-probe:${ipHash}:${roomCode}`;
+        const probeSeen = await checkRateLimit(probeKey, 1, 120);
+        if (probeSeen.allowed) {
+          const budget = await checkRateLimit(`voice-budget:${ipHash}`, 10, 120);
+          if (!budget.allowed) {
+            return res.status(429).json({
+              ok: false,
+              error: 'Çok fazla farklı oda denendi. Lütfen biraz bekleyin.',
+            });
+          }
+        }
+      }
+
+      const now = Date.now();
+      const name = typeof body.name === 'string' ? body.name.trim().slice(0, 24) || 'Misafir' : 'Misafir';
+      const selfEntry = {
+        peerId,
+        name,
+        muted: Boolean(body.muted),
+        deafened: Boolean(body.deafened),
+        hasMic: Boolean(body.hasMic),
+        speaking: Boolean(body.speaking),
+        seenAt: now,
+      };
+
+      const rList = await readRoom(redis, roomCode, mem);
+      let lockState = await readLock(redis, roomCode, mem);
+      const alreadyInRoom = rList.some((p) => p.peerId === peerId);
+
+      if (Array.isArray(lockState?.kicked) && lockState.kicked.includes(peerId)) {
+        return res.status(403).json({
+          ok: false,
+          kicked: true,
+          error: 'Oda kurucusu tarafından odadan çıkarıldın.',
+        });
+      }
+
+      if (!alreadyInRoom && rList.length >= ROOM_MAX_PEERS) {
+        return res.status(429).json({
+          ok: false,
+          error: `Oda dolu (en fazla ${ROOM_MAX_PEERS} kişi).`,
+        });
+      }
+
+      if (lockState?.locked && !alreadyInRoom && lockState.hostPeerId !== peerId) {
+        return res.status(403).json({
+          ok: false,
+          roomLocked: true,
+          error: 'Oda kurucu tarafından kilitli.',
+        });
+      }
+
+      if (lockState?.passcodeHash && !alreadyInRoom && lockState.hostPeerId !== peerId) {
+        const providedHash = hashPasscode(body.passcode);
+        if (!providedHash || providedHash !== lockState.passcodeHash) {
+          return res.status(401).json({
+            ok: false,
+            passcodeRequired: true,
+            error: body.passcode ? 'Oda şifresi hatalı.' : 'Bu oda şifre korumalı.',
+          });
+        }
+      }
+
+      if (!lockState && rList.length === 0) {
+        const initialPassHash = hashPasscode(body.passcode);
+        lockState = {
+          locked: false,
+          passcodeHash: initialPassHash,
+          hostPeerId: peerId,
+          kicked: [],
+          updatedAt: now,
+        };
+        await writeLock(redis, roomCode, mem, lockState);
+      } else if (lockState && !lockState.hostPeerId && rList.length === 0) {
+        lockState = { ...lockState, hostPeerId: peerId, updatedAt: now };
+        await writeLock(redis, roomCode, mem, lockState);
+      }
+
+      const nextRoom = [selfEntry, ...rList.filter((p) => p.peerId !== peerId)].slice(
+        0,
+        ROOM_MAX_PEERS
+      );
+      await writeRoom(redis, roomCode, mem, nextRoom);
+
+      const inboxKey = `${INBOX_PREFIX}${peerId}`;
+      let signals = [];
+      if (redis) {
+        const rawSig = await redis.get(inboxKey);
+        if (Array.isArray(rawSig) && rawSig.length > 0) {
+          signals = rawSig;
+          await redis.del(inboxKey);
+        }
+      } else {
+        signals = mem.inboxes.get(inboxKey) || [];
+        mem.inboxes.delete(inboxKey);
+      }
+
+      return res.status(200).json({
+        ok: true,
+        peers: nextRoom.filter((p) => p.peerId !== peerId),
+        roomLocked: Boolean(lockState?.locked),
+        hasPasscode: Boolean(lockState?.passcodeHash),
+        isHost: lockState ? lockState.hostPeerId === peerId : rList.length === 0,
+        hostPeerId: lockState?.hostPeerId || peerId,
+        signals,
+      });
+    }
+
+    if (action === 'lock_room') {
+      if (!roomCode) return res.status(400).json({ ok: false, error: 'Geçersiz oda kodu.' });
+      const lockState = await readLock(redis, roomCode, mem);
+      if (lockState?.hostPeerId && lockState.hostPeerId !== peerId) {
+        return res.status(403).json({ ok: false, error: 'Sadece oda kurucusu değiştirebilir.' });
+      }
+      const nextLocked =
+        body.locked !== undefined ? Boolean(body.locked) : Boolean(lockState?.locked);
+      const nextPassHash =
+        body.passcode !== undefined
+          ? hashPasscode(body.passcode)
+          : lockState?.passcodeHash || '';
+      const updated = {
+        locked: nextLocked,
+        passcodeHash: nextPassHash,
+        hostPeerId: lockState?.hostPeerId || peerId,
+        kicked: Array.isArray(lockState?.kicked) ? lockState.kicked : [],
+        updatedAt: Date.now(),
+      };
+      await writeLock(redis, roomCode, mem, updated);
+      return res.status(200).json({
+        ok: true,
+        roomLocked: updated.locked,
+        hasPasscode: Boolean(updated.passcodeHash),
+      });
+    }
+
+    if (action === 'kick') {
+      if (!roomCode) return res.status(400).json({ ok: false, error: 'Geçersiz oda kodu.' });
+      const targetPeerId =
+        typeof body.targetPeerId === 'string' ? body.targetPeerId.trim().slice(0, 40) : '';
+      if (!targetPeerId || targetPeerId === peerId) {
+        return res.status(400).json({ ok: false, error: 'Geçersiz hedef.' });
+      }
+      const lockState = await readLock(redis, roomCode, mem);
+      if (!lockState || lockState.hostPeerId !== peerId) {
+        return res.status(403).json({ ok: false, error: 'Sadece oda kurucusu çıkarabilir.' });
+      }
+      const kicked = Array.from(new Set([...(lockState.kicked || []), targetPeerId])).slice(-24);
+      await writeLock(redis, roomCode, mem, { ...lockState, kicked, updatedAt: Date.now() });
+      const rList = await readRoom(redis, roomCode, mem);
+      await writeRoom(
+        redis,
+        roomCode,
+        mem,
+        rList.filter((p) => p.peerId !== targetPeerId)
+      );
+      await pushInbox(redis, targetPeerId, mem, {
+        fromPeerId: peerId,
+        signalType: 'kicked',
+        payload: null,
+        at: Date.now(),
+      });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'leave') {
+      if (roomCode) {
+        const rList = await readRoom(redis, roomCode, mem);
+        const nextRoom = rList.filter((p) => p.peerId !== peerId);
+        await writeRoom(redis, roomCode, mem, nextRoom);
+        if (nextRoom.length === 0) {
+          await writeLock(redis, roomCode, mem, null);
+        }
+      }
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'signal') {
+      const toPeerId = typeof body.toPeerId === 'string' ? body.toPeerId.trim().slice(0, 40) : '';
+      if (!toPeerId || !/^[a-zA-Z0-9_-]{6,40}$/.test(toPeerId)) {
+        return res.status(400).json({ ok: false, error: 'Geçersiz hedef cihaz.' });
+      }
+      await pushInbox(redis, toPeerId, mem, {
+        fromPeerId: peerId,
+        fromName: typeof body.fromName === 'string' ? body.fromName.trim().slice(0, 24) : 'Misafir',
+        signalType: typeof body.signalType === 'string' ? body.signalType.slice(0, 20) : '',
+        payload: body.payload ?? null,
+        at: Date.now(),
+      });
+      return res.status(200).json({ ok: true });
+    }
+
+    return res.status(400).json({ ok: false, error: 'Geçersiz işlem.' });
+  } catch {
+    return res.status(400).json({ ok: false, error: 'Sinyal işlenemedi.' });
+  }
+}
