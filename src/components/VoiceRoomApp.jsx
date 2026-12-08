@@ -767,6 +767,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   const musicFileInputRef = useRef(null);
   const musicTabStreamRef = useRef(null);
   const musicLocalFilesRef = useRef({});
+  const musicAnchorRef = useRef({ position: 0, updatedAt: 0 });
+  const ytReadyRef = useRef(false);
   const musicSyncRef = useRef({ track: null, queue: [], playing: false, position: 0, updatedAt: 0, ownerPeerId: '', ownerName: '' });
 
   // UI & Chat
@@ -1469,12 +1471,15 @@ export default function VoiceRoomApp({ embedded = false }) {
               }
             }
           } else if (parsed?.type === 'music_sync') {
+            const syncPos = Number(parsed.position) || 0;
+            const syncTs = Number(parsed.updatedAt) || Date.now();
+            musicAnchorRef.current = { position: syncPos, updatedAt: syncTs };
             setMusicTrack(parsed.track || null);
             setMusicQueue(Array.isArray(parsed.queue) ? parsed.queue : []);
             setMusicPlaying(Boolean(parsed.playing));
-            setMusicPosition(Number(parsed.position) || 0);
+            setMusicPosition(syncPos);
             setMusicDuration(Number(parsed.track?.durationSec) || 0);
-            setMusicUpdatedAt(Number(parsed.updatedAt) || Date.now());
+            setMusicUpdatedAt(syncTs);
             setMusicOwnerPeerId(parsed.ownerPeerId || remotePeerId);
             setMusicOwnerName(parsed.ownerName || remoteName || 'Misafir');
             setMusicError('');
@@ -2451,6 +2456,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       const now = Date.now();
       const ownerName = stateRef.current.name || 'Misafir';
       const ownerPeer = stateRef.current.peerId || peerId;
+      musicAnchorRef.current = { position: nextPos, updatedAt: now };
       musicSyncRef.current = {
         track: nextTrack,
         queue: nextQueue,
@@ -2768,7 +2774,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   }, [musicVolumePct]);
 
-  // Apply volume & playback sync to <audio> element
+  // Apply volume & playback sync to <audio> element (never depend on musicPosition to avoid 250ms seek loops)
   useEffect(() => {
     const audio = musicAudioRef.current;
     if (!audio || !musicTrack || musicTrack.source === 'youtube') return;
@@ -2781,7 +2787,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
     if (!desiredSrc) return;
 
-    if (audio.dataset.trackId !== musicTrack.id || audio.src !== desiredSrc) {
+    const trackChanged = audio.dataset.trackId !== musicTrack.id || audio.src !== desiredSrc;
+    if (trackChanged) {
       audio.dataset.trackId = musicTrack.id;
       audio.src = desiredSrc;
       audio.load();
@@ -2789,9 +2796,10 @@ export default function VoiceRoomApp({ embedded = false }) {
 
     audio.volume = deafened || musicMuted ? 0 : Math.max(0, Math.min(1, musicVolumePct / 100));
 
-    const elapsed = musicPlaying && musicUpdatedAt ? Math.max(0, (Date.now() - musicUpdatedAt) / 1000) : 0;
-    const expectedPos = Math.max(0, (musicPosition || 0) + elapsed);
-    if (Number.isFinite(audio.currentTime) && Math.abs(audio.currentTime - expectedPos) > 1.5) {
+    const anchor = musicAnchorRef.current;
+    const elapsed = musicPlaying && anchor.updatedAt ? Math.max(0, (Date.now() - anchor.updatedAt) / 1000) : 0;
+    const expectedPos = Math.max(0, (anchor.position || 0) + elapsed);
+    if (Number.isFinite(audio.currentTime) && Math.abs(audio.currentTime - expectedPos) > 1.8) {
       try {
         audio.currentTime = expectedPos;
       } catch {
@@ -2804,29 +2812,66 @@ export default function VoiceRoomApp({ embedded = false }) {
     } else {
       audio.pause();
     }
-  }, [musicTrack, musicPlaying, musicUpdatedAt, musicPosition, musicVolumePct, musicMuted, deafened]);
+  }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened]);
+
+  // Reset ytReady when videoId changes
+  useEffect(() => {
+    ytReadyRef.current = false;
+  }, [musicTrack?.videoId]);
+
+  // Helper to send commands safely to YouTube IFrame
+  const syncYouTubeIframe = useCallback(() => {
+    const win = ytIframeRef.current?.contentWindow;
+    const cur = musicSyncRef.current;
+    if (!win || !ytReadyRef.current || !cur.track || cur.track.source !== 'youtube') return;
+    const vol = stateRef.current.deafened || musicMuted ? 0 : musicVolumePct;
+    win.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [vol] }), '*');
+    const anchor = musicAnchorRef.current;
+    const elapsed = cur.playing && anchor.updatedAt ? Math.max(0, (Date.now() - anchor.updatedAt) / 1000) : 0;
+    const targetSec = Math.max(0, (anchor.position || 0) + elapsed);
+    win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [targetSec, true] }), '*');
+    win.postMessage(
+      JSON.stringify({ event: 'command', func: cur.playing ? 'playVideo' : 'pauseVideo', args: [] }),
+      '*'
+    );
+  }, [musicMuted, musicVolumePct]);
 
   // Sync YouTube IFrame commands & tick position
   useEffect(() => {
     if (!musicTrack || musicTrack.source !== 'youtube') return undefined;
-    const win = ytIframeRef.current?.contentWindow;
-    if (win) {
-      const vol = deafened || musicMuted ? 0 : musicVolumePct;
-      win.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [vol] }), '*');
-      const elapsed = musicPlaying && musicUpdatedAt ? Math.max(0, (Date.now() - musicUpdatedAt) / 1000) : 0;
-      const targetSec = Math.max(0, (musicPosition || 0) + elapsed);
-      win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [targetSec, true] }), '*');
-      win.postMessage(
-        JSON.stringify({ event: 'command', func: musicPlaying ? 'playVideo' : 'pauseVideo', args: [] }),
-        '*'
-      );
-    }
+    syncYouTubeIframe();
     if (!musicPlaying) return undefined;
     const id = window.setInterval(() => {
       setMusicPosition((p) => p + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened]);
+  }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened, syncYouTubeIframe]);
+
+  // Listen to YouTube IFrame infoDelivery events for accurate time/duration/ended state
+  useEffect(() => {
+    if (!musicTrack || musicTrack.source !== 'youtube') return undefined;
+    const onMsg = (ev) => {
+      if (!String(ev.origin || '').includes('youtube')) return;
+      try {
+        const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+        if (data?.event === 'infoDelivery' && data.info) {
+          if (typeof data.info.duration === 'number' && data.info.duration > 0) {
+            setMusicDuration(data.info.duration);
+          }
+          if (typeof data.info.currentTime === 'number' && Number.isFinite(data.info.currentTime)) {
+            setMusicPosition(data.info.currentTime);
+          }
+          if (data.info.playerState === 0 && musicSyncRef.current.ownerPeerId === peerId) {
+            playNextInQueue();
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [musicTrack, peerId, playNextInQueue]);
 
   const handleCreatePoll = (e) => {
     e?.preventDefault();
@@ -5276,7 +5321,6 @@ export default function VoiceRoomApp({ embedded = false }) {
         {musicTrack && musicTrack.source !== 'youtube' && (
           <audio
             ref={musicAudioRef}
-            crossOrigin={musicTrack.source === 'audius' ? 'anonymous' : undefined}
             onLoadedMetadata={(e) => {
               const d = Number(e.currentTarget.duration);
               if (Number.isFinite(d) && d > 0) setMusicDuration(d);
@@ -5295,9 +5339,48 @@ export default function VoiceRoomApp({ embedded = false }) {
           />
         )}
 
-        {/* BitChord-style Room Music Drawer */}
-        {showMusicPlayer && (
-          <div className="fixed right-3 bottom-16 z-40 flex max-h-[78vh] w-[calc(100%-1.5rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0e1018]/95 shadow-2xl backdrop-blur-2xl sm:right-6">
+        {/* Mini-Player Bar when drawer is closed and a track is active */}
+        {!showMusicPlayer && musicTrack && (
+          <div className="fixed right-3 bottom-16 z-30 flex w-[calc(100%-1.5rem)] max-w-xs items-center gap-2.5 rounded-2xl border border-emerald-400/30 bg-[#0e1018]/95 px-3 py-2 shadow-2xl backdrop-blur-2xl sm:right-6">
+            <button
+              type="button"
+              onClick={() => setShowMusicPlayer(true)}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+            >
+              <Disc3 className={`h-4 w-4 shrink-0 text-emerald-300 ${musicPlaying ? 'animate-spin' : ''}`} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-white">{musicTrack.title}</p>
+                <p className="truncate text-[10px] text-white/50">{musicTrack.artist}</p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={toggleMusicPlayPause}
+              title={musicPlaying ? 'Duraklat' : 'Oynat'}
+              className="cursor-pointer rounded-xl border border-emerald-400/35 bg-emerald-500/20 p-1.5 text-emerald-100 hover:bg-emerald-500/30"
+            >
+              {musicPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={playNextInQueue}
+              title="Sonraki / Durdur"
+              className="cursor-pointer rounded-xl border border-white/12 bg-white/5 p-1.5 text-white/75 hover:bg-white/10"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* BitChord-style Room Music Drawer (kept mounted off-screen when closed so YouTube IFrame never stops on X) */}
+        {(showMusicPlayer || musicTrack) && (
+          <div
+            className={
+              showMusicPlayer
+                ? 'fixed right-3 bottom-16 z-40 flex max-h-[78vh] w-[calc(100%-1.5rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0e1018]/95 shadow-2xl backdrop-blur-2xl sm:right-6'
+                : 'pointer-events-none fixed -left-[9999px] h-px w-px overflow-hidden opacity-0'
+            }
+          >
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
               <span className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-200">
                 <Disc3 className={`h-4 w-4 ${musicPlaying ? 'animate-spin' : ''}`} />
@@ -5422,8 +5505,16 @@ export default function VoiceRoomApp({ embedded = false }) {
                       <iframe
                         ref={ytIframeRef}
                         title={musicTrack.title}
-                        src={`https://www.youtube-nocookie.com/embed/${musicTrack.videoId}?enablejsapi=1&autoplay=1&playsinline=1&rel=0`}
+                        src={`https://www.youtube-nocookie.com/embed/${musicTrack.videoId}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}`}
                         allow="autoplay; encrypted-media"
+                        onLoad={() => {
+                          ytReadyRef.current = true;
+                          const win = ytIframeRef.current?.contentWindow;
+                          if (win) {
+                            win.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+                          }
+                          window.setTimeout(() => syncYouTubeIframe(), 250);
+                        }}
                         className="h-32 w-full border-0"
                       />
                     </div>
