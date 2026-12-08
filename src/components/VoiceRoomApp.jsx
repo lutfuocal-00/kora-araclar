@@ -321,6 +321,9 @@ function playTone(type = 'join') {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
@@ -334,8 +337,8 @@ function playTone(type = 'join') {
     } else {
       osc.frequency.setValueAtTime(680, now);
     }
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
@@ -682,6 +685,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   );
   const [peerVolumes, setPeerVolumes] = useState({});
   const [remoteStreams, setRemoteStreams] = useState({});
+  const [remoteExtraAudioStreams, setRemoteExtraAudioStreams] = useState({});
   const [remoteSpeaking, setRemoteSpeaking] = useState({});
   const [peerConnStates, setPeerConnStates] = useState({});
   const [screenSharing, setScreenSharing] = useState(false);
@@ -784,6 +788,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const musicLocalFilesRef = useRef({});
   const musicHistoryRef = useRef([]);
   const musicAnchorRef = useRef({ position: 0, updatedAt: 0 });
+  const musicWakeSyncRef = useRef(null);
   const ytReadyRef = useRef(false);
   const musicSyncRef = useRef({ track: null, queue: [], playing: false, position: 0, updatedAt: 0, ownerPeerId: '', ownerName: '' });
 
@@ -1074,6 +1079,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           });
         }
         pollNowRef.current?.();
+        musicWakeSyncRef.current?.();
       }
     };
     document.addEventListener('visibilitychange', onVis);
@@ -1486,6 +1492,27 @@ export default function VoiceRoomApp({ embedded = false }) {
                 );
               }
             }
+          } else if (parsed?.type === 'music_sync_request') {
+            const cur = musicSyncRef.current;
+            if (cur?.track && dc.readyState === 'open') {
+              const elapsed = cur.playing && cur.updatedAt ? (Date.now() - cur.updatedAt) / 1000 : 0;
+              try {
+                dc.send(
+                  JSON.stringify({
+                    type: 'music_sync',
+                    track: cur.track,
+                    queue: cur.queue || [],
+                    playing: cur.playing,
+                    position: (cur.position || 0) + elapsed,
+                    updatedAt: Date.now(),
+                    ownerPeerId: cur.ownerPeerId,
+                    ownerName: cur.ownerName,
+                  })
+                );
+              } catch {
+                // ignore
+              }
+            }
           } else if (parsed?.type === 'music_sync') {
             const syncPos = Number(parsed.position) || 0;
             const syncTs = Number(parsed.updatedAt) || Date.now();
@@ -1661,7 +1688,23 @@ export default function VoiceRoomApp({ embedded = false }) {
             });
           };
         } else {
-          setRemoteStreams((prev) => ({ ...prev, [rpId]: stream }));
+          // Never overwrite peer's primary voice stream when tab/screen audio track arrives
+          setRemoteStreams((prev) => {
+            const existing = prev[rpId];
+            if (!existing || existing.id === stream.id || existing.getAudioTracks().every((t) => t.readyState === 'ended')) {
+              return { ...prev, [rpId]: stream };
+            }
+            const extraKey = `${rpId}:${ev.track.id}`;
+            setRemoteExtraAudioStreams((exPrev) => ({ ...exPrev, [extraKey]: stream }));
+            ev.track.onended = () => {
+              setRemoteExtraAudioStreams((exPrev) => {
+                const copy = { ...exPrev };
+                delete copy[extraKey];
+                return copy;
+              });
+            };
+            return prev;
+          });
         }
       };
 
@@ -1728,6 +1771,13 @@ export default function VoiceRoomApp({ embedded = false }) {
           setRemoteStreams((prev) => {
             const next = { ...prev };
             delete next[rpId];
+            return next;
+          });
+          setRemoteExtraAudioStreams((prev) => {
+            const next = { ...prev };
+            Object.keys(next).forEach((k) => {
+              if (k.startsWith(`${rpId}:`)) delete next[k];
+            });
             return next;
           });
         }
@@ -1824,6 +1874,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       setPipOpen(false);
       stopMicrophone();
       setRemoteStreams({});
+      setRemoteExtraAudioStreams({});
       setRemoteSpeaking({});
       setPeerConnStates({});
       setPeers([]);
@@ -1941,6 +1992,13 @@ export default function VoiceRoomApp({ embedded = false }) {
             setRemoteStreams((prev) => {
               const copy = { ...prev };
               delete copy[id];
+              return copy;
+            });
+            setRemoteExtraAudioStreams((prev) => {
+              const copy = { ...prev };
+              Object.keys(copy).forEach((k) => {
+                if (k.startsWith(`${id}:`)) delete copy[k];
+              });
               return copy;
             });
             setRemoteScreenStreams((prev) => {
@@ -2944,6 +3002,40 @@ export default function VoiceRoomApp({ embedded = false }) {
     }, 1000);
     return () => window.clearInterval(id);
   }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened, syncYouTubeIframe]);
+
+  // Retry background-throttled music playback & request latest track state when tab returns to foreground
+  useEffect(() => {
+    musicWakeSyncRef.current = () => {
+      broadcastRoomEvent({ type: 'music_sync_request' });
+      const cur = musicSyncRef.current;
+      if (!cur?.track) return;
+      const anchor = musicAnchorRef.current;
+      const elapsed = cur.playing && anchor.updatedAt ? Math.max(0, (Date.now() - anchor.updatedAt) / 1000) : 0;
+      const expectedPos = Math.max(0, (anchor.position || 0) + elapsed);
+      if (cur.track.source === 'youtube') {
+        const win = ytIframeRef.current?.contentWindow;
+        if (win && ytReadyRef.current) {
+          win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [expectedPos, true] }), '*');
+          win.postMessage(
+            JSON.stringify({ event: 'command', func: cur.playing ? 'playVideo' : 'pauseVideo', args: [] }),
+            '*'
+          );
+        }
+      } else if (musicAudioRef.current) {
+        const audio = musicAudioRef.current;
+        if (Math.abs((audio.currentTime || 0) - expectedPos) > 1.8) {
+          try {
+            audio.currentTime = expectedPos;
+          } catch {
+            // ignore
+          }
+        }
+        if (cur.playing) {
+          audio.play().catch(() => {});
+        }
+      }
+    };
+  }, [broadcastRoomEvent]);
 
   // Listen to YouTube IFrame infoDelivery events for accurate time/duration/ended state
   useEffect(() => {
@@ -4001,6 +4093,14 @@ export default function VoiceRoomApp({ embedded = false }) {
           stream={stream}
           deafened={deafened}
           volume={((peerVolumes[id] ?? 100) / 100) * (masterVolPct / 100)}
+        />
+      ))}
+      {Object.entries(remoteExtraAudioStreams).map(([key, stream]) => (
+        <RemoteAudioSink
+          key={key}
+          stream={stream}
+          deafened={deafened || musicMuted}
+          volume={musicVolumePct / 100}
         />
       ))}
 
@@ -5422,6 +5522,21 @@ export default function VoiceRoomApp({ embedded = false }) {
             onLoadedMetadata={(e) => {
               const d = Number(e.currentTarget.duration);
               if (Number.isFinite(d) && d > 0) setMusicDuration(d);
+            }}
+            onCanPlay={(e) => {
+              const cur = musicSyncRef.current;
+              if (!cur?.track || !cur.playing) return;
+              const anchor = musicAnchorRef.current;
+              const elapsed = anchor.updatedAt ? Math.max(0, (Date.now() - anchor.updatedAt) / 1000) : 0;
+              const expectedPos = Math.max(0, (anchor.position || 0) + elapsed);
+              if (Math.abs((e.currentTarget.currentTime || 0) - expectedPos) > 1.8) {
+                try {
+                  e.currentTarget.currentTime = expectedPos;
+                } catch {
+                  // ignore
+                }
+              }
+              e.currentTarget.play().catch(() => {});
             }}
             onTimeUpdate={(e) => {
               setMusicPosition(Number(e.currentTarget.currentTime) || 0);
