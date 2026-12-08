@@ -2355,42 +2355,53 @@ export default function VoiceRoomApp({ embedded = false }) {
                   )}
 
                   {!p.self && (
-                    <div className="mt-3 flex w-full items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPeerVolumes((prev) => {
-                            const cur = prev[p.peerId] ?? 100;
-                            const next = cur < 100 ? 100 : cur === 100 ? 180 : cur < 250 ? 250 : 100;
-                            return { ...prev, [p.peerId]: next };
-                          })
-                        }
-                        title={
-                          vol > 100
-                            ? `Ses yükseltme aktif (${vol}%) — sıfırlamak/arttırmak için tıkla`
-                            : 'Sesi %100 üstüne çıkar'
-                        }
-                        className={`inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-lg border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
-                          vol > 100
-                            ? 'border-amber-400/45 bg-amber-500/20 text-amber-200'
-                            : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
-                        }`}
-                      >
-                        <Volume2 className="h-3 w-3" />
-                        <span>{vol > 100 ? `${vol}%` : '+'}</span>
-                      </button>
+                    <div className="mt-3 flex w-full flex-col gap-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPeerVolumes((prev) => {
+                              const cur = prev[p.peerId] ?? 100;
+                              const next = cur < 100 ? 100 : cur === 100 ? 180 : cur < 250 ? 250 : 100;
+                              return { ...prev, [p.peerId]: next };
+                            })
+                          }
+                          title={
+                            vol > 100
+                              ? `Ses yükseltme aktif (${vol}%) — sıfırlamak/arttırmak için tıkla`
+                              : 'Sesi %100 üstüne çıkar'
+                          }
+                          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                            vol > 100
+                              ? 'border-amber-400/45 bg-amber-500/20 text-amber-200'
+                              : 'border-white/10 bg-white/5 text-white/70 hover:text-white'
+                          }`}
+                        >
+                          <Volume2 className="h-3 w-3" />
+                          <span>{vol > 100 ? 'Yükseltildi' : 'Ses'}</span>
+                        </button>
+                        <span
+                          className={`font-mono text-[10px] font-semibold ${
+                            vol > 100 ? 'text-amber-300' : 'text-white/60'
+                          }`}
+                        >
+                          {vol}%
+                        </span>
+                      </div>
                       <input
                         type="range"
                         min={0}
                         max={250}
                         value={vol}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
                         onChange={(e) =>
                           setPeerVolumes((prev) => ({
                             ...prev,
                             [p.peerId]: Number(e.target.value),
                           }))
                         }
-                        className={`h-1 w-full cursor-pointer ${
+                        className={`h-6 w-full touch-none cursor-pointer ${
                           vol > 100 ? 'accent-amber-400' : 'accent-emerald-400'
                         }`}
                       />
@@ -2653,7 +2664,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                   max={200}
                   value={micGainPct}
                   onChange={(e) => setMicGainPct(Number(e.target.value))}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-400"
+                  className="mt-1 h-5 w-full touch-none cursor-pointer accent-emerald-400"
                 />
               </div>
 
@@ -2675,7 +2686,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                     setNoiseReductionLevel(val);
                     if (val > 0 && !noiseSuppression) toggleNoiseSuppression();
                   }}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-400"
+                  className="mt-1 h-5 w-full touch-none cursor-pointer accent-emerald-400"
                 />
                 <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                   {[
@@ -2714,7 +2725,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                   max={100}
                   value={masterVolPct}
                   onChange={(e) => setMasterVolPct(Number(e.target.value))}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-sky-400"
+                  className="mt-1 h-5 w-full touch-none cursor-pointer accent-sky-400"
                 />
               </div>
 
