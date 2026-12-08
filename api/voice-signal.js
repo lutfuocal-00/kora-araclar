@@ -193,10 +193,12 @@ export default async function handler(req, res) {
       }
 
       if (!lockState && rList.length === 0) {
-        const initialPassHash = hashPasscode(body.passcode);
+        const cleanPass = typeof body.passcode === 'string' ? body.passcode.trim().slice(0, 32) : '';
+        const initialPassHash = hashPasscode(cleanPass);
         lockState = {
           locked: false,
           passcodeHash: initialPassHash,
+          passcodePlain: initialPassHash ? cleanPass : '',
           hostPeerId: peerId,
           kicked: [],
           banned: [],
@@ -259,6 +261,7 @@ export default async function handler(req, res) {
         peers: nextRoom.filter((p) => p.peerId !== peerId),
         roomLocked: Boolean(lockState?.locked),
         hasPasscode: Boolean(lockState?.passcodeHash),
+        hostPasscode: isHost ? lockState?.passcodePlain || '' : '',
         isHost,
         hostPeerId: lockState?.hostPeerId || peerId,
         joinRequests: isHost && Array.isArray(lockState?.joinRequests) ? lockState.joinRequests : [],
@@ -354,14 +357,19 @@ export default async function handler(req, res) {
       }
       const nextLocked =
         body.locked !== undefined ? Boolean(body.locked) : Boolean(lockState?.locked);
-      const nextPassHash =
-        body.passcode !== undefined
-          ? hashPasscode(body.passcode)
-          : lockState?.passcodeHash || '';
+      const hasPassArg = body.passcode !== undefined;
+      const cleanPass = hasPassArg && typeof body.passcode === 'string' ? body.passcode.trim().slice(0, 32) : '';
+      const nextPassHash = hasPassArg ? hashPasscode(cleanPass) : lockState?.passcodeHash || '';
+      const nextPassPlain = hasPassArg
+        ? nextPassHash
+          ? cleanPass
+          : ''
+        : lockState?.passcodePlain || '';
       const updated = {
         ...lockState,
         locked: nextLocked,
         passcodeHash: nextPassHash,
+        passcodePlain: nextPassPlain,
         hostPeerId: lockState?.hostPeerId || peerId,
         kicked: Array.isArray(lockState?.kicked) ? lockState.kicked : [],
         banned: Array.isArray(lockState?.banned) ? lockState.banned : [],
@@ -373,6 +381,7 @@ export default async function handler(req, res) {
         ok: true,
         roomLocked: updated.locked,
         hasPasscode: Boolean(updated.passcodeHash),
+        hostPasscode: updated.passcodePlain || '',
       });
     }
 

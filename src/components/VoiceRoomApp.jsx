@@ -281,6 +281,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [hostPeerId, setHostPeerId] = useState('');
   const [roomLocked, setRoomLocked] = useState(false);
   const [hasPasscode, setHasPasscode] = useState(false);
+  const [roomPasscode, setRoomPasscode] = useState('');
+  const [copiedPass, setCopiedPass] = useState(false);
   const [joinRequests, setJoinRequests] = useState([]);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -1098,6 +1100,8 @@ export default function VoiceRoomApp({ embedded = false }) {
       setMessages([]);
       setInRoom(false);
       setRoomCode('');
+      setRoomPasscode('');
+      setCopiedPass(false);
       if (notifyServer) {
         setPeerId(createFreshPeerId());
       }
@@ -1158,6 +1162,11 @@ export default function VoiceRoomApp({ embedded = false }) {
         setHostPeerId(data.hostPeerId || '');
         setRoomLocked(Boolean(data.roomLocked));
         setHasPasscode(Boolean(data.hasPasscode));
+        if (data.isHost) {
+          setRoomPasscode(data.hostPasscode || '');
+        } else {
+          setRoomPasscode('');
+        }
         setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
 
         const spMap = {};
@@ -1404,6 +1413,11 @@ export default function VoiceRoomApp({ embedded = false }) {
         setHostPeerId(data.hostPeerId || '');
         setRoomLocked(Boolean(data.roomLocked));
         setHasPasscode(Boolean(data.hasPasscode));
+        if (data.isHost) {
+          setRoomPasscode(data.hostPasscode || '');
+        } else {
+          setRoomPasscode('');
+        }
         setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
         setInRoom(true);
         if (soundFx) playTone('join');
@@ -1739,8 +1753,9 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   };
 
-  const handleSavePasscode = async () => {
+  const handleSavePasscode = async (overridePass = null) => {
     if (!isHost) return;
+    const nextPass = typeof overridePass === 'string' ? overridePass.trim() : newPasscode.trim();
     try {
       const res = await fetch('/api/voice-signal', {
         method: 'POST',
@@ -1749,18 +1764,26 @@ export default function VoiceRoomApp({ embedded = false }) {
           action: 'lock_room',
           peerId,
           roomCode,
-          passcode: newPasscode.trim(),
+          passcode: nextPass,
         }),
       });
       const data = await res.json();
       if (data.ok) {
         setHasPasscode(Boolean(data.hasPasscode));
-        setPasscodeInput(newPasscode.trim());
+        setRoomPasscode(data.hostPasscode || '');
+        setPasscodeInput(data.hostPasscode || '');
         setNewPasscode('');
       }
     } catch {
       // ignore
     }
+  };
+
+  const handleCopyPasscode = () => {
+    if (!roomPasscode) return;
+    navigator.clipboard?.writeText(roomPasscode).catch(() => {});
+    setCopiedPass(true);
+    setTimeout(() => setCopiedPass(false), 1600);
   };
 
   const handleKick = async (targetPeerId) => {
@@ -2713,18 +2736,53 @@ export default function VoiceRoomApp({ embedded = false }) {
                       {roomLocked ? 'Kilidi Aç' : 'Odayı Kilitle'}
                     </button>
                   </div>
+                  {hasPasscode && (
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-1.5">
+                      <div className="min-w-0 flex items-center gap-1.5 text-[11px]">
+                        <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        <span className="text-white/70">Şifre:</span>
+                        <span className="truncate font-mono font-semibold text-amber-200">
+                          {roomPasscode || '••••'}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {roomPasscode && (
+                          <button
+                            type="button"
+                            onClick={handleCopyPasscode}
+                            title="Şifreyi kopyala"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-black/30 px-2 py-1 text-[10px] text-white/80 hover:text-white"
+                          >
+                            {copiedPass ? (
+                              <Check className="h-3 w-3 text-emerald-300" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSavePasscode('')}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-400/35 bg-rose-500/15 px-2 py-1 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/25"
+                        >
+                          <X className="h-3 w-3" />
+                          Şifreyi Kaldır
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex gap-1.5">
                     <input
-                      type="password"
+                      type="text"
                       maxLength={32}
                       value={newPasscode}
                       onChange={(e) => setNewPasscode(e.target.value)}
-                      placeholder={hasPasscode ? 'Yeni şifre (boş=kaldır)' : 'Oda şifresi koy'}
+                      placeholder={hasPasscode ? 'Yeni şifre belirle' : 'Oda şifresi koy'}
                       className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/40 px-3 py-1.5 text-[11px] text-white"
                     />
                     <button
                       type="button"
-                      onClick={handleSavePasscode}
+                      onClick={() => handleSavePasscode()}
                       className="cursor-pointer rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-semibold text-black"
                     >
                       Kaydet
