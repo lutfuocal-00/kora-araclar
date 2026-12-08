@@ -534,9 +534,6 @@ export default function VoiceRoomApp({ embedded = false }) {
   const pipVideoRef = useRef(null);
   const pipScreenVideoRef = useRef(null);
   const screenStageRef = useRef(null);
-  const lastVoiceAtRef = useRef(0);
-  const gateOpenRef = useRef(true);
-  const noiseFloorRef = useRef(18);
   const docPipWinRef = useRef(null);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
@@ -683,7 +680,8 @@ export default function VoiceRoomApp({ embedded = false }) {
 
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
     const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
+    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+    const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       Object.values(pcsRef.current).forEach((pc) => {
@@ -701,7 +699,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     const ctx = audioCtxRef.current;
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
     const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
+    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+    const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       Object.values(pcsRef.current).forEach((pc) => {
@@ -944,18 +943,18 @@ export default function VoiceRoomApp({ embedded = false }) {
         const nrFactor = opts.noiseSuppression ? noiseReductionLevel / 100 : 0;
         const hpFilter = ctx.createBiquadFilter();
         hpFilter.type = 'highpass';
-        hpFilter.frequency.value = nrFactor > 0 ? 75 + nrFactor * 165 : 10;
+        hpFilter.frequency.value = nrFactor > 0 ? 45 + nrFactor * 145 : 10;
 
         const lpFilter = ctx.createBiquadFilter();
         lpFilter.type = 'lowpass';
-        lpFilter.frequency.value = nrFactor > 0 ? 12500 - nrFactor * 6500 : 20000;
+        lpFilter.frequency.value = nrFactor > 0 ? 15000 - nrFactor * 7500 : 20000;
 
         const gainNode = ctx.createGain();
         gainNode.gain.value = !muted && !deafened ? micGainPct / 100 : 0;
         const micCompressor = ctx.createDynamicsCompressor();
-        micCompressor.threshold.value = -18;
+        micCompressor.threshold.value = -12;
         micCompressor.knee.value = 18;
-        micCompressor.ratio.value = 6;
+        micCompressor.ratio.value = 4;
         micCompressor.attack.value = 0.005;
         micCompressor.release.value = 0.15;
         const analyser = ctx.createAnalyser();
@@ -965,7 +964,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         source.connect(hpFilter);
         hpFilter.connect(lpFilter);
         lpFilter.connect(gainNode);
-        lpFilter.connect(analyser);
+        source.connect(analyser);
         gainNode.connect(micCompressor);
         micCompressor.connect(dest);
 
@@ -983,7 +982,8 @@ export default function VoiceRoomApp({ embedded = false }) {
         setMicPermission('granted');
         setMuted(false);
         const dspReady = ctx.state === 'running';
-        const useDsp = ((opts.noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
+        const customFilterWanted = opts.noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+        const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
         attachLocalTrackToPeers(useDsp ? dest.stream : raw);
         document.querySelectorAll('audio').forEach((el) => {
           if (el.paused && el.srcObject) el.play?.().catch(() => {});
@@ -1023,50 +1023,21 @@ export default function VoiceRoomApp({ embedded = false }) {
 
   micRecoveryRef.current = () => enableMicrophone(selectedDeviceId);
 
-  // Live VU meter + self voice-activity detection + 400ms-hold idle noise gate (prevents idle static/hiss)
+  // Live VU meter + self voice-activity detection (never gates or mutes gainNode)
   useEffect(() => {
     if (micPermission !== 'granted') return undefined;
     let raf = 0;
     const buf = new Uint8Array(128);
     const loop = () => {
       const an = analyserRef.current;
-      const gn = gainNodeRef.current;
-      const ctx = audioCtxRef.current;
       if (an && stateRef.current && !stateRef.current.muted) {
         an.getByteFrequencyData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i += 1) sum += buf[i];
         const avg = sum / buf.length;
-
-        let voiceSum = 0;
-        const voiceBins = 26; // ~300Hz-4500Hz human speech band
-        for (let i = 2; i < 2 + voiceBins; i += 1) voiceSum += buf[i];
-        const voicePct = Math.min(100, Math.round((voiceSum / voiceBins / 80) * 100));
         const pct = Math.min(100, Math.round((avg / 64) * 100));
-
-        const now = performance.now();
-        const nrActive = noiseSuppression && noiseReductionLevel > 0;
-        if (voicePct < noiseFloorRef.current) {
-          noiseFloorRef.current = Math.max(4, noiseFloorRef.current * 0.85 + voicePct * 0.15);
-        } else if (voicePct < 42) {
-          noiseFloorRef.current = Math.min(35, noiseFloorRef.current * 0.98 + voicePct * 0.02);
-        }
-        const baseThresh = nrActive ? Math.round((noiseReductionLevel / 100) * 16) + 6 : 0;
-        const gateThresh = nrActive ? Math.max(baseThresh, Math.round(noiseFloorRef.current + 8)) : 0;
-        if (!nrActive || voicePct >= gateThresh) {
-          lastVoiceAtRef.current = now;
-        }
-        const shouldOpen = !nrActive || now - lastVoiceAtRef.current <= 360;
-
-        if (gn && ctx && gateOpenRef.current !== shouldOpen) {
-          gateOpenRef.current = shouldOpen;
-          const baseGain = micGainPct / 100;
-          gn.gain.setTargetAtTime(shouldOpen ? baseGain : 0, ctx.currentTime, shouldOpen ? 0.012 : 0.09);
-        }
-
-        const displayPct = shouldOpen ? pct : 0;
-        setMicLevel(displayPct);
-        setSelfSpeaking(shouldOpen && voicePct > Math.max(14, gateThresh));
+        setMicLevel(pct);
+        setSelfSpeaking(pct > 14);
       } else {
         setMicLevel(0);
         setSelfSpeaking(false);
@@ -1075,7 +1046,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [micPermission, micGainPct, noiseSuppression, noiseReductionLevel]);
+  }, [micPermission]);
 
   const sendSignal = useCallback((toPeerId, signalType, payload) => {
     const run = async () => {
@@ -1195,7 +1166,8 @@ export default function VoiceRoomApp({ embedded = false }) {
       setPeerConnStates((prev) => ({ ...prev, [rpId]: 'connecting' }));
 
       const dspReady = audioCtxRef.current?.state === 'running';
-      const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
+      const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+      const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
       const localStream = useDsp
         ? processedStreamRef.current || rawMicStreamRef.current
         : rawMicStreamRef.current || processedStreamRef.current;
