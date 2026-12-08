@@ -26,7 +26,6 @@ import {
   PictureInPicture2,
   Plus,
   Radio,
-  RotateCw,
   Send,
   Settings2,
   Shield,
@@ -488,6 +487,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [focusedScreenPeer, setFocusedScreenPeer] = useState(null);
   const [screenExpanded, setScreenExpanded] = useState(false);
   const [forceLandscape, setForceLandscape] = useState(false);
+  const [screenControlsVisible, setScreenControlsVisible] = useState(true);
 
   // Floating Overlay / Popup customization
   const [overlayPosition, setOverlayPosition] = useState(() =>
@@ -565,6 +565,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     speaking: selfSpeaking && effectiveMicLive,
     soundFx,
     mobileTab,
+    screenExpanded,
   };
 
   useEffect(() => {
@@ -591,6 +592,20 @@ export default function VoiceRoomApp({ embedded = false }) {
     if (!embedded) {
       window.history.pushState({ koraSesGuard: true }, '');
       onStandalonePop = () => {
+        if (stateRef.current.screenExpanded) {
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          }
+          try {
+            window.screen?.orientation?.unlock?.();
+          } catch {
+            // ignore
+          }
+          setScreenExpanded(false);
+          setForceLandscape(false);
+          setScreenControlsVisible(true);
+          return;
+        }
         window.history.pushState({ koraSesGuard: true }, '');
         setConfirmExitOpen(true);
       };
@@ -2203,29 +2218,40 @@ export default function VoiceRoomApp({ embedded = false }) {
       }
       setScreenExpanded(false);
       setForceLandscape(false);
+      setScreenControlsVisible(true);
       return;
     }
+
+    if (typeof window !== 'undefined' && !embedded) {
+      window.history.pushState({ koraSesFs: true }, '');
+    }
+
     if (el?.requestFullscreen) {
       try {
         await el.requestFullscreen();
-        setScreenExpanded(true);
-        try {
-          await window.screen?.orientation?.lock?.('landscape');
-        } catch {
-          // ignore on desktop or iOS Safari
-        }
-        return;
       } catch {
         // fallback to viewport overlay
       }
     }
+
     setScreenExpanded(true);
+    setScreenControlsVisible(false);
+
+    let lockedNative = false;
     try {
-      await window.screen?.orientation?.lock?.('landscape');
+      if (window.screen?.orientation?.lock) {
+        await window.screen.orientation.lock('landscape');
+        lockedNative = true;
+      }
     } catch {
-      // ignore
+      lockedNative = false;
     }
-  }, [screenExpanded]);
+
+    // On mobile portrait (e.g. iOS Safari where orientation.lock is unsupported), auto-rotate to landscape CSS
+    if (!lockedNative && typeof window !== 'undefined' && window.innerHeight > window.innerWidth && window.innerWidth < 1024) {
+      setForceLandscape(true);
+    }
+  }, [screenExpanded, embedded]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
@@ -2233,6 +2259,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       if (!document.fullscreenElement) {
         setScreenExpanded(false);
         setForceLandscape(false);
+        setScreenControlsVisible(true);
         try {
           window.screen?.orientation?.unlock?.();
         } catch {
@@ -2245,6 +2272,26 @@ export default function VoiceRoomApp({ embedded = false }) {
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
+
+  useEffect(() => {
+    if (!screenExpanded || !embedded || typeof window === 'undefined') return undefined;
+    window.history.pushState({ koraSesFs: true }, '');
+    const onEmbeddedBack = () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      try {
+        window.screen?.orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
+      setScreenExpanded(false);
+      setForceLandscape(false);
+      setScreenControlsVisible(true);
+    };
+    window.addEventListener('popstate', onEmbeddedBack, { once: true });
+    return () => window.removeEventListener('popstate', onEmbeddedBack);
+  }, [screenExpanded, embedded]);
 
   const togglePipOverlay = useCallback(async () => {
     if (typeof document === 'undefined') return;
@@ -2807,7 +2854,15 @@ export default function VoiceRoomApp({ embedded = false }) {
                   : ''
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0d1019] px-3.5 py-2">
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0d1019]/90 px-3.5 py-2 backdrop-blur-md transition-opacity duration-200 ${
+                  screenExpanded
+                    ? `absolute inset-x-0 top-0 z-30 ${
+                        screenControlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+                      }`
+                    : ''
+                }`}
+              >
                 <div className="flex items-center gap-2 text-xs font-semibold text-sky-200">
                   <Monitor className="h-4 w-4 text-sky-400" />
                   <span>{displayedScreenEntry.name}</span>
@@ -2828,21 +2883,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                         {entry.self ? 'Sen' : entry.name}
                       </button>
                     ))}
-                  {screenExpanded && (
-                    <button
-                      type="button"
-                      onClick={() => setForceLandscape((v) => !v)}
-                      title="Yatay / Dikey Döndür (Mobil Film Modu)"
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-medium ${
-                        forceLandscape
-                          ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
-                          : 'border-white/15 bg-white/5 text-white/85 hover:text-white'
-                      }`}
-                    >
-                      <RotateCw className="h-3.5 w-3.5" />
-                      <span>{forceLandscape ? 'Dikey' : 'Yatay'}</span>
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={toggleScreenFullscreen}
@@ -2868,6 +2908,9 @@ export default function VoiceRoomApp({ embedded = false }) {
                 </div>
               </div>
               <div
+                onClick={() => {
+                  if (screenExpanded) setScreenControlsVisible((v) => !v);
+                }}
                 className={`relative bg-black ${
                   screenExpanded ? 'min-h-0 flex-1' : 'aspect-video max-h-[380px] w-full'
                 }`}
