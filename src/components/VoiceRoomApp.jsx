@@ -790,6 +790,13 @@ export default function VoiceRoomApp({ embedded = false }) {
           audioCtxRef.current.close().catch(() => {});
         }
 
+        if (typeof navigator !== 'undefined' && navigator.audioSession) {
+          try {
+            navigator.audioSession.type = 'play-and-record';
+          } catch {
+            // ignore
+          }
+        }
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
         if (ctx.state === 'suspended') {
@@ -810,16 +817,12 @@ export default function VoiceRoomApp({ embedded = false }) {
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         const dest = ctx.createMediaStreamDestination();
-        const keepalive = ctx.createGain();
-        keepalive.gain.value = 0;
 
         source.connect(hpFilter);
         hpFilter.connect(lpFilter);
         lpFilter.connect(gainNode);
         source.connect(analyser);
         gainNode.connect(dest);
-        gainNode.connect(keepalive);
-        keepalive.connect(ctx.destination);
 
         rawMicStreamRef.current = raw;
         processedStreamRef.current = dest.stream;
