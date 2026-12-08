@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioWaveform,
   Ban,
+  BarChart3,
   Check,
   Copy,
   Crown,
   Download,
   FileDown,
+  Film,
   HeadphoneOff,
   Headphones,
   Image as ImageIcon,
@@ -21,9 +23,12 @@ import {
   Minimize2,
   Monitor,
   MonitorOff,
+  Music2,
   Paperclip,
+  Pause,
   PhoneOff,
   PictureInPicture2,
+  Play,
   Plus,
   Radio,
   Send,
@@ -31,12 +36,14 @@ import {
   Shield,
   Sliders,
   Sparkles,
+  Trash2,
   Unlock,
   UserCheck,
   UserX,
   Users,
   Volume2,
   VolumeX,
+  Wifi,
   X,
 } from 'lucide-react';
 
@@ -108,6 +115,142 @@ const AVATAR_TONES = [
   'from-violet-500/35 to-fuchsia-500/20 border-violet-400/40 text-violet-200',
   'from-rose-500/35 to-pink-500/20 border-rose-400/40 text-rose-200',
 ];
+
+const AVATAR_EMOJIS = ['', '🎧', '🎮', '🔥', '⚡', '🦊', '👾', '🎵', '🚀'];
+const SOUNDBOARD_PRESETS = [
+  { id: 'airhorn', label: 'Korna', emoji: '📣' },
+  { id: 'clap', label: 'Alkış', emoji: '👏' },
+  { id: 'bell', label: 'Zil', emoji: '🔔' },
+  { id: 'drum', label: 'Davul', emoji: '🥁' },
+  { id: 'tada', label: 'Tada!', emoji: '🎉' },
+  { id: 'oof', label: 'Bip', emoji: '🔊' },
+];
+
+function extractYouTubeId(raw = '') {
+  const m = String(raw).match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+  );
+  return m ? m[1] : '';
+}
+
+function formatElapsed(sec = 0) {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function playSoundboardEffect(id, customDataUrl = '', volume = 0.8) {
+  const vol = Math.max(0.05, Math.min(1, volume));
+  if (customDataUrl) {
+    try {
+      const audio = new Audio(customDataUrl);
+      audio.volume = vol;
+      audio.play().catch(() => {});
+      return;
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol * 0.35;
+    master.connect(ctx.destination);
+
+    if (id === 'airhorn') {
+      [440, 446, 554].forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.35, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(now);
+        osc.stop(now + 0.56);
+      });
+    } else if (id === 'bell') {
+      [880, 1320].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.08);
+        g.gain.setValueAtTime(0.45, now + i * 0.08);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.6 + i * 0.08);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(now + i * 0.08);
+        osc.stop(now + 0.65 + i * 0.08);
+      });
+    } else if (id === 'drum') {
+      [0, 0.14, 0.28].forEach((offset, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(idx === 2 ? 220 : 150, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(48, now + offset + 0.12);
+        g.gain.setValueAtTime(0.7, now + offset);
+        g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.14);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.15);
+      });
+    } else if (id === 'tada') {
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + i * 0.07);
+        g.gain.setValueAtTime(0.35, now + i * 0.07);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.45);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(now + i * 0.07);
+        osc.stop(now + i * 0.07 + 0.46);
+      });
+    } else if (id === 'clap') {
+      [0, 0.09, 0.18, 0.27].forEach((offset) => {
+        const bufferSize = ctx.sampleRate * 0.07;
+        const buf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufferSize; i += 1) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.3));
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 1400;
+        src.connect(filter);
+        filter.connect(master);
+        src.start(now + offset);
+      });
+    } else {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.setValueAtTime(420, now + 0.09);
+      g.gain.setValueAtTime(0.28, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    }
+    setTimeout(() => ctx.close().catch(() => {}), 900);
+  } catch {
+    // ignore
+  }
+}
 
 function toneForId(id = '') {
   let sum = 0;
@@ -508,6 +651,53 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [inAppPopupDismissed, setInAppPopupDismissed] = useState(false);
   const [pipOpen, setPipOpen] = useState(false);
 
+  // Avatar personalization (persisted)
+  const [avatarEmoji, setAvatarEmoji] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('kora-ses-profile') || '{}');
+      return typeof raw.emoji === 'string' ? raw.emoji : '';
+    } catch {
+      return '';
+    }
+  });
+  const [avatarTone, setAvatarTone] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('kora-ses-profile') || '{}');
+      return Number.isInteger(raw.tone) && raw.tone >= 0 && raw.tone <= 4 ? raw.tone : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Soundboard, Watch Together, Polls, Whisper (DM), Click-only Room Stats
+  const [showSoundboard, setShowSoundboard] = useState(false);
+  const [customSounds, setCustomSounds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kora-ses-sounds') || '[]');
+      return Array.isArray(saved) ? saved.slice(0, 6) : [];
+    } catch {
+      return [];
+    }
+  });
+  const soundFileInputRef = useRef(null);
+
+  const [showWatchModal, setShowWatchModal] = useState(false);
+  const [watchInput, setWatchInput] = useState('');
+  const [watchState, setWatchState] = useState(null); // { url, ytId, playing, time, by }
+  const watchVideoRef = useRef(null);
+  const watchSuppressRef = useRef(false);
+
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState(['', '']);
+  const [dmTargetId, setDmTargetId] = useState('');
+
+  const [showRoomInfo, setShowRoomInfo] = useState(false);
+  const [roomJoinedAt, setRoomJoinedAt] = useState(0);
+  const [roomElapsedSec, setRoomElapsedSec] = useState(0);
+  const [signalPingMs, setSignalPingMs] = useState(null);
+  const [peerPings, setPeerPings] = useState({});
+
   // UI & Chat
   const [mobileTab, setMobileTab] = useState('voice'); // 'voice' | 'chat'
   const [showAudioPanel, setShowAudioPanel] = useState(false);
@@ -561,12 +751,15 @@ export default function VoiceRoomApp({ embedded = false }) {
     roomCode,
     peerId,
     name: name.trim() || 'Misafir',
+    avatarEmoji,
+    avatarTone,
     passcodeInput,
     muted: !effectiveMicLive,
     deafened,
     hasMic: micPermission === 'granted',
     speaking: selfSpeaking && effectiveMicLive,
     soundFx,
+    masterVolPct,
     mobileTab,
     screenExpanded,
   };
@@ -1131,6 +1324,67 @@ export default function VoiceRoomApp({ embedded = false }) {
               ts: parsed.ts || Date.now(),
               self: false,
             });
+          } else if (parsed?.type === 'soundboard' && parsed.id) {
+            if (!stateRef.current.deafened) {
+              playSoundboardEffect(
+                parsed.id,
+                parsed.dataUrl || '',
+                (stateRef.current.masterVolPct ?? 100) / 100
+              );
+            }
+          } else if (parsed?.type === 'watch_sync') {
+            if (!parsed.url) {
+              setWatchState(null);
+            } else {
+              watchSuppressRef.current = true;
+              setWatchState({
+                url: parsed.url,
+                ytId: parsed.ytId || extractYouTubeId(parsed.url),
+                playing: Boolean(parsed.playing),
+                time: Number(parsed.time) || 0,
+                by: parsed.by || remoteName || 'Misafir',
+              });
+              const v = watchVideoRef.current;
+              if (v && !parsed.ytId) {
+                if (Math.abs((v.currentTime || 0) - (Number(parsed.time) || 0)) > 1.5) {
+                  v.currentTime = Number(parsed.time) || 0;
+                }
+                if (parsed.playing) v.play?.().catch(() => {});
+                else v.pause?.();
+              }
+              setTimeout(() => {
+                watchSuppressRef.current = false;
+              }, 350);
+            }
+          } else if (parsed?.type === 'poll' && parsed.poll) {
+            appendChat({
+              id: parsed.id || `poll-${Date.now()}`,
+              fromPeerId: remotePeerId,
+              author: parsed.author || remoteName || 'Misafir',
+              text: '',
+              poll: parsed.poll,
+              ts: parsed.ts || Date.now(),
+              self: false,
+            });
+          } else if (parsed?.type === 'poll_vote' && parsed.pollId) {
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.poll?.id !== parsed.pollId) return m;
+                const nextVotes = { ...(m.poll.votes || {}), [remotePeerId]: parsed.optionIdx };
+                return { ...m, poll: { ...m.poll, votes: nextVotes } };
+              })
+            );
+          } else if (parsed?.type === 'dm' && parsed.text) {
+            appendChat({
+              id: parsed.id || `${Date.now()}-${remotePeerId}`,
+              fromPeerId: remotePeerId,
+              author: parsed.author || remoteName || 'Misafir',
+              text: String(parsed.text).slice(0, 500),
+              dmFromName: parsed.author || remoteName || 'Misafir',
+              isDm: true,
+              ts: parsed.ts || Date.now(),
+              self: false,
+            });
           } else if (parsed?.type === 'file_chunk' && parsed.id) {
             const buf = chunkBufferRef.current[parsed.id] || {
               chunks: new Array(parsed.total),
@@ -1379,6 +1633,16 @@ export default function VoiceRoomApp({ embedded = false }) {
       setRoomCode('');
       setRoomPasscode('');
       setCopiedPass(false);
+      setWatchState(null);
+      setShowSoundboard(false);
+      setShowWatchModal(false);
+      setShowPollModal(false);
+      setShowRoomInfo(false);
+      setDmTargetId('');
+      setRoomJoinedAt(0);
+      setRoomElapsedSec(0);
+      setSignalPingMs(null);
+      setPeerPings({});
       if (notifyServer) {
         setPeerId(createFreshPeerId());
       }
@@ -1395,6 +1659,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       if (cancelled) return;
       const st = stateRef.current;
       try {
+        const t0 = performance.now();
         const res = await fetch('/api/voice-signal', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1402,6 +1667,8 @@ export default function VoiceRoomApp({ embedded = false }) {
             action: 'poll',
             peerId: st.peerId,
             name: st.name,
+            avatarEmoji: st.avatarEmoji,
+            avatarTone: st.avatarTone,
             roomCode: st.roomCode,
             passcode: st.passcodeInput,
             muted: st.muted,
@@ -1411,6 +1678,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           }),
         });
         const data = await res.json();
+        setSignalPingMs(Math.round(performance.now() - t0));
         if (cancelled) return;
         if (!res.ok || !data.ok) {
           if (data?.banned) {
@@ -1526,6 +1794,60 @@ export default function VoiceRoomApp({ embedded = false }) {
               ts: sig.payload.ts || sig.at || Date.now(),
               self: false,
             });
+            continue;
+          }
+          if (sig.signalType === 'room_event' && sig.payload) {
+            const p = sig.payload;
+            if (p.type === 'soundboard' && p.id) {
+              if (!st.deafened) {
+                playSoundboardEffect(p.id, p.dataUrl || '', (st.masterVolPct ?? 100) / 100);
+              }
+            } else if (p.type === 'watch_sync') {
+              if (!p.url) {
+                setWatchState(null);
+              } else {
+                watchSuppressRef.current = true;
+                setWatchState({
+                  url: p.url,
+                  ytId: p.ytId || extractYouTubeId(p.url),
+                  playing: Boolean(p.playing),
+                  time: Number(p.time) || 0,
+                  by: p.by || sig.fromName || 'Misafir',
+                });
+                setTimeout(() => {
+                  watchSuppressRef.current = false;
+                }, 350);
+              }
+            } else if (p.type === 'poll' && p.poll) {
+              appendChat({
+                id: p.id || `poll-${sig.at}`,
+                fromPeerId: sig.fromPeerId,
+                author: p.author || sig.fromName || 'Misafir',
+                text: '',
+                poll: p.poll,
+                ts: p.ts || sig.at || Date.now(),
+                self: false,
+              });
+            } else if (p.type === 'poll_vote' && p.pollId) {
+              setMessages((prev) =>
+                prev.map((m) => {
+                  if (m.poll?.id !== p.pollId) return m;
+                  const nextVotes = { ...(m.poll.votes || {}), [sig.fromPeerId]: p.optionIdx };
+                  return { ...m, poll: { ...m.poll, votes: nextVotes } };
+                })
+              );
+            } else if (p.type === 'dm' && p.text) {
+              appendChat({
+                id: p.id || `${sig.at}-${sig.fromPeerId}`,
+                fromPeerId: sig.fromPeerId,
+                author: p.author || sig.fromName || 'Misafir',
+                text: String(p.text).slice(0, 500),
+                dmFromName: p.author || sig.fromName || 'Misafir',
+                isDm: true,
+                ts: p.ts || sig.at || Date.now(),
+                self: false,
+              });
+            }
             continue;
           }
           const fromId = sig.fromPeerId;
@@ -1675,6 +1997,8 @@ export default function VoiceRoomApp({ embedded = false }) {
             action: 'join',
             peerId,
             name: cleanName,
+            avatarEmoji,
+            avatarTone,
             roomCode: code,
             passcode: passcodeInput,
             muted: true,
@@ -1711,6 +2035,8 @@ export default function VoiceRoomApp({ embedded = false }) {
           setRoomPasscode('');
         }
         setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
+        setRoomJoinedAt(Date.now());
+        setRoomElapsedSec(0);
         setInRoom(true);
         if (soundFx) playTone('join');
       } catch (err) {
@@ -1719,8 +2045,43 @@ export default function VoiceRoomApp({ embedded = false }) {
         setJoining(false);
       }
     },
-    [name, roomInput, peerId, passcodeInput, soundFx]
+    [name, avatarEmoji, avatarTone, roomInput, peerId, passcodeInput, soundFx]
   );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('kora-ses-profile', JSON.stringify({ emoji: avatarEmoji, tone: avatarTone }));
+    } catch {
+      // ignore
+    }
+  }, [avatarEmoji, avatarTone]);
+
+  // Update room duration & WebRTC P2P ping stats ONLY while user has the Room Info popover open
+  useEffect(() => {
+    if (!inRoom || !showRoomInfo || !roomJoinedAt) return undefined;
+    const updateStats = async () => {
+      setRoomElapsedSec(Math.floor((Date.now() - roomJoinedAt) / 1000));
+      const nextPings = {};
+      await Promise.all(
+        Object.entries(pcsRef.current).map(async ([rpId, pc]) => {
+          try {
+            const stats = await pc.getStats();
+            stats.forEach((rep) => {
+              if (rep.type === 'candidate-pair' && rep.state === 'succeeded' && typeof rep.currentRoundTripTime === 'number') {
+                nextPings[rpId] = Math.round(rep.currentRoundTripTime * 1000);
+              }
+            });
+          } catch {
+            // ignore
+          }
+        })
+      );
+      setPeerPings(nextPings);
+    };
+    updateStats();
+    const id = setInterval(updateStats, 1000);
+    return () => clearInterval(id);
+  }, [inRoom, showRoomInfo, roomJoinedAt]);
 
   // Poll rejoin status when kicked user is waiting for Host decision
   useEffect(() => {
@@ -1809,6 +2170,162 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   };
 
+  const broadcastRoomEvent = useCallback(
+    (payload, targetPeerId = '') => {
+      const pkt = JSON.stringify(payload);
+      if (targetPeerId) {
+        const dc = dcsRef.current[targetPeerId];
+        if (dc?.readyState === 'open') {
+          try {
+            dc.send(pkt);
+            return;
+          } catch {
+            // fallback to signaling
+          }
+        }
+        sendSignal(targetPeerId, 'room_event', payload);
+        return;
+      }
+      peers.forEach((p) => {
+        const dc = dcsRef.current[p.peerId];
+        if (dc?.readyState === 'open') {
+          try {
+            dc.send(pkt);
+            return;
+          } catch {
+            // fallback
+          }
+        }
+        sendSignal(p.peerId, 'room_event', payload);
+      });
+    },
+    [peers, sendSignal]
+  );
+
+  const triggerSoundboard = useCallback(
+    (id, customDataUrl = '') => {
+      if (!deafened) {
+        playSoundboardEffect(id, customDataUrl, masterVolPct / 100);
+      }
+      broadcastRoomEvent({ type: 'soundboard', id, dataUrl: customDataUrl });
+    },
+    [deafened, masterVolPct, broadcastRoomEvent]
+  );
+
+  const handleCustomSoundUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 350 * 1024) {
+      setError('Özel ses efekti en fazla 350 KB olabilir.');
+      return;
+    }
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const item = {
+        id: `custom-${Date.now()}`,
+        label: file.name.replace(/\.[^.]+$/, '').slice(0, 14) || 'Ses',
+        dataUrl,
+      };
+      setCustomSounds((prev) => {
+        const next = [item, ...prev].slice(0, 6);
+        try {
+          localStorage.setItem('kora-ses-sounds', JSON.stringify(next));
+        } catch {
+          // ignore quota
+        }
+        return next;
+      });
+    } catch {
+      setError('Ses dosyası yüklenemedi.');
+    }
+  };
+
+  const handleRemoveCustomSound = (id) => {
+    setCustomSounds((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      try {
+        localStorage.setItem('kora-ses-sounds', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const syncWatchEvent = useCallback(
+    (nextState) => {
+      if (!nextState) {
+        setWatchState(null);
+        broadcastRoomEvent({ type: 'watch_sync', url: '' });
+        return;
+      }
+      setWatchState(nextState);
+      broadcastRoomEvent({ type: 'watch_sync', ...nextState });
+    },
+    [broadcastRoomEvent]
+  );
+
+  const handleStartWatch = (e) => {
+    e?.preventDefault();
+    const raw = watchInput.trim();
+    if (!/^https?:\/\//i.test(raw)) {
+      setError('Geçerli bir http/https video veya YouTube linki gir.');
+      return;
+    }
+    const ytId = extractYouTubeId(raw);
+    const next = {
+      url: raw,
+      ytId,
+      playing: true,
+      time: 0,
+      by: name.trim() || 'Misafir',
+    };
+    syncWatchEvent(next);
+    setWatchInput('');
+    setShowWatchModal(false);
+  };
+
+  const handleCreatePoll = (e) => {
+    e?.preventDefault();
+    const q = pollQuestion.trim();
+    const opts = pollOptions.map((o) => o.trim()).filter(Boolean).slice(0, 4);
+    if (!q || opts.length < 2) {
+      setError('Anket için soru ve en az 2 seçenek gir.');
+      return;
+    }
+    const poll = {
+      id: `poll-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      question: q,
+      options: opts,
+      votes: {},
+    };
+    const msgId = poll.id;
+    const author = name.trim() || 'Misafir';
+    const ts = Date.now();
+    appendChat({ id: msgId, fromPeerId: peerId, author, text: '', poll, ts, self: true });
+    broadcastRoomEvent({ type: 'poll', id: msgId, author, poll, ts });
+    setPollQuestion('');
+    setPollOptions(['', '']);
+    setShowPollModal(false);
+  };
+
+  const handleVotePoll = (pollId, optionIdx) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.poll?.id !== pollId) return m;
+        const nextVotes = { ...(m.poll.votes || {}), [peerId]: optionIdx };
+        return { ...m, poll: { ...m.poll, votes: nextVotes } };
+      })
+    );
+    broadcastRoomEvent({ type: 'poll_vote', pollId, optionIdx });
+  };
+
   const handleSendChat = async (e) => {
     e?.preventDefault();
     const text = chatText.trim();
@@ -1816,6 +2333,26 @@ export default function VoiceRoomApp({ embedded = false }) {
     const msgId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const author = name.trim() || 'Misafir';
     const ts = Date.now();
+    if (dmTargetId) {
+      const targetPeer = peers.find((p) => p.peerId === dmTargetId);
+      if (!targetPeer) {
+        setDmTargetId('');
+        return;
+      }
+      appendChat({
+        id: msgId,
+        fromPeerId: peerId,
+        author,
+        text,
+        isDm: true,
+        dmToName: targetPeer.name,
+        ts,
+        self: true,
+      });
+      broadcastRoomEvent({ id: msgId, type: 'dm', author, text, ts }, dmTargetId);
+      setChatText('');
+      return;
+    }
     const packet = JSON.stringify({ id: msgId, type: 'chat', author, text, ts });
     Object.values(dcsRef.current).forEach((dc) => {
       if (dc.readyState === 'open') {
@@ -2106,6 +2643,8 @@ export default function VoiceRoomApp({ embedded = false }) {
       {
         peerId,
         name: name.trim() || 'Misafir',
+        avatarEmoji,
+        avatarTone,
         self: true,
         muted: !effectiveMicLive,
         deafened,
@@ -2118,7 +2657,18 @@ export default function VoiceRoomApp({ embedded = false }) {
         speaking: Boolean(remoteSpeaking[p.peerId]),
       })),
     ],
-    [peerId, name, effectiveMicLive, deafened, micPermission, selfSpeaking, peers, remoteSpeaking]
+    [
+      peerId,
+      name,
+      avatarEmoji,
+      avatarTone,
+      effectiveMicLive,
+      deafened,
+      micPermission,
+      selfSpeaking,
+      peers,
+      remoteSpeaking,
+    ]
   );
 
   const stopScreenShare = useCallback(async () => {
@@ -2648,6 +3198,39 @@ export default function VoiceRoomApp({ embedded = false }) {
                 placeholder="Adın"
                 className="w-full rounded-2xl border border-white/12 bg-black/40 px-4 py-3 text-sm text-white placeholder-white/35 focus:border-emerald-400/60 focus:outline-none"
               />
+              {/* Avatar Emoji & Color Picker */}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/30 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  {AVATAR_EMOJIS.map((em) => (
+                    <button
+                      key={em || 'initial'}
+                      type="button"
+                      onClick={() => setAvatarEmoji(em)}
+                      title={em ? `İkon: ${em}` : 'Baş harf'}
+                      className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border text-xs font-bold transition-transform ${
+                        avatarEmoji === em
+                          ? 'scale-105 border-emerald-400 bg-emerald-500/25 text-white'
+                          : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
+                      }`}
+                    >
+                      {em || (name.trim() || 'A').slice(0, 1).toLocaleUpperCase('tr-TR')}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {AVATAR_TONES.map((toneCls, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setAvatarTone(idx)}
+                      aria-label={`Renk ${idx + 1}`}
+                      className={`h-5 w-5 cursor-pointer rounded-full border bg-gradient-to-br transition-transform ${toneCls} ${
+                        avatarTone === idx ? 'scale-110 ring-2 ring-white/80' : 'opacity-70 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="flex gap-2">
@@ -2784,11 +3367,60 @@ export default function VoiceRoomApp({ embedded = false }) {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-[11px] font-medium text-white/80 sm:gap-1.5 sm:px-2.5 sm:text-xs">
+        <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setShowRoomInfo((v) => !v)}
+            title="Oda süresi ve bağlantı kalitesi (ms)"
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-2.5 sm:text-xs ${
+              showRoomInfo
+                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                : 'border-white/10 bg-white/5 text-white/80 hover:bg-white/10'
+            }`}
+          >
             <Users className="h-3.5 w-3.5 text-emerald-400" />
             <span>{participants.length}/8</span>
-          </span>
+          </button>
+
+          {showRoomInfo && (
+            <div className="absolute top-full right-0 z-50 mt-2 w-60 rounded-2xl border border-white/15 bg-[#0e1018]/95 p-3 text-xs shadow-2xl backdrop-blur-2xl">
+              <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                  <Wifi className="h-3.5 w-3.5 text-emerald-400" />
+                  Oda &amp; Bağlantı
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowRoomInfo(false)}
+                  className="cursor-pointer rounded-md p-0.5 text-white/50 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between text-white/75">
+                  <span>Oda Süresi</span>
+                  <span className="font-mono font-semibold text-white">
+                    {formatElapsed(roomElapsedSec)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-white/75">
+                  <span>Sinyal Gecikmesi</span>
+                  <span className="font-mono font-semibold text-emerald-300">
+                    {signalPingMs !== null ? `${signalPingMs} ms` : '—'}
+                  </span>
+                </div>
+                {peers.map((p) => (
+                  <div key={p.peerId} className="flex items-center justify-between text-white/70">
+                    <span className="max-w-[120px] truncate">{p.name} (P2P)</span>
+                    <span className="font-mono text-sky-300">
+                      {peerPings[p.peerId] !== undefined ? `${peerPings[p.peerId]} ms` : '—'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setShowAudioPanel((v) => !v)}
@@ -3058,11 +3690,99 @@ export default function VoiceRoomApp({ embedded = false }) {
             </div>
           )}
 
+          {watchState && (
+            <div className="mb-4 overflow-hidden rounded-3xl border border-violet-400/35 bg-black/90 shadow-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0d1019] px-3.5 py-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-violet-200">
+                  <Film className="h-4 w-4 text-violet-400" />
+                  <span>Birlikte İzle · {watchState.by}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {!watchState.ytId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        syncWatchEvent({
+                          ...watchState,
+                          playing: !watchState.playing,
+                          time: watchVideoRef.current?.currentTime || watchState.time || 0,
+                          by: name.trim() || 'Misafir',
+                        })
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-semibold text-white/85 hover:bg-white/10"
+                    >
+                      {watchState.playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                      <span>{watchState.playing ? 'Duraklat' : 'Oynat'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => syncWatchEvent(null)}
+                    className="cursor-pointer rounded-lg bg-rose-500/80 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-rose-500"
+                  >
+                    Kapat
+                  </button>
+                </div>
+              </div>
+              <div className="aspect-video max-h-[340px] w-full bg-black">
+                {watchState.ytId ? (
+                  <iframe
+                    src={`https://www.youtube.com/embed/${watchState.ytId}?autoplay=${watchState.playing ? 1 : 0}&rel=0`}
+                    title="Birlikte İzle"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="h-full w-full border-0"
+                  />
+                ) : (
+                  <video
+                    ref={watchVideoRef}
+                    src={watchState.url}
+                    controls
+                    playsInline
+                    onPlay={(e) => {
+                      if (!watchSuppressRef.current) {
+                        syncWatchEvent({
+                          ...watchState,
+                          playing: true,
+                          time: e.currentTarget.currentTime || 0,
+                          by: name.trim() || 'Misafir',
+                        });
+                      }
+                    }}
+                    onPause={(e) => {
+                      if (!watchSuppressRef.current) {
+                        syncWatchEvent({
+                          ...watchState,
+                          playing: false,
+                          time: e.currentTarget.currentTime || 0,
+                          by: name.trim() || 'Misafir',
+                        });
+                      }
+                    }}
+                    onSeeked={(e) => {
+                      if (!watchSuppressRef.current) {
+                        syncWatchEvent({
+                          ...watchState,
+                          time: e.currentTarget.currentTime || 0,
+                          by: name.trim() || 'Misafir',
+                        });
+                      }
+                    }}
+                    className="h-full w-full object-contain"
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Participants Grid */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
             {participants.map((p) => {
               const isCardHost = p.peerId === hostPeerId;
-              const tone = toneForId(p.peerId);
+              const tone =
+                Number.isInteger(p.avatarTone) && AVATAR_TONES[p.avatarTone]
+                  ? AVATAR_TONES[p.avatarTone]
+                  : toneForId(p.peerId);
               const vol = peerVolumes[p.peerId] ?? 100;
               return (
                 <div
@@ -3073,6 +3793,23 @@ export default function VoiceRoomApp({ embedded = false }) {
                       : 'border-white/10'
                   }`}
                 >
+                  {!p.self && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDmTargetId((cur) => (cur === p.peerId ? '' : p.peerId));
+                        setMobileTab('chat');
+                      }}
+                      title={`${p.name} kişisine özel fısıltı gönder`}
+                      className={`absolute top-2.5 left-2.5 cursor-pointer rounded-full border p-1 transition-colors ${
+                        dmTargetId === p.peerId
+                          ? 'border-violet-400 bg-violet-500/30 text-violet-100'
+                          : 'border-white/12 bg-white/5 text-white/55 hover:text-white'
+                      }`}
+                    >
+                      <MessageSquare className="h-3 w-3" />
+                    </button>
+                  )}
                   {isHost && !p.self && (
                     <button
                       type="button"
@@ -3089,7 +3826,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                       p.speaking ? 'scale-105 ring-2 ring-emerald-400/70 ring-offset-2 ring-offset-[#0e1018]' : ''
                     }`}
                   >
-                    {(p.name || '?').slice(0, 1).toLocaleUpperCase('tr-TR')}
+                    {p.avatarEmoji || (p.name || '?').slice(0, 1).toLocaleUpperCase('tr-TR')}
                     {isCardHost && (
                       <span
                         title="Oda Kurucusu"
@@ -3228,22 +3965,75 @@ export default function VoiceRoomApp({ embedded = false }) {
                   key={m.id}
                   className={`flex flex-col ${m.self ? 'items-end' : 'items-start'}`}
                 >
-                  <span className="mb-0.5 px-1 text-[10px] text-white/45">
-                    {m.author} ·{' '}
-                    {new Date(m.ts).toLocaleTimeString('tr-TR', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                  <span className="mb-0.5 flex items-center gap-1.5 px-1 text-[10px] text-white/45">
+                    {m.isDm && (
+                      <span className="rounded-full border border-violet-400/40 bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-violet-200">
+                        {m.self ? `Fısıltı → ${m.dmToName || 'Kişi'}` : 'Özel Fısıltı'}
+                      </span>
+                    )}
+                    <span>
+                      {m.author} ·{' '}
+                      {new Date(m.ts).toLocaleTimeString('tr-TR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
                   </span>
                   <div
                     className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-xs ${
                       m.isReaction
                         ? 'bg-transparent px-1 py-0 text-2xl'
-                        : m.self
-                          ? 'bg-emerald-500/20 text-emerald-100'
-                          : 'border border-white/10 bg-white/5 text-white/90'
+                        : m.isDm
+                          ? 'border border-violet-400/40 bg-violet-500/20 text-violet-100'
+                          : m.self
+                            ? 'bg-emerald-500/20 text-emerald-100'
+                            : 'border border-white/10 bg-white/5 text-white/90'
                     }`}
                   >
+                    {m.poll && (() => {
+                      const votes = m.poll.votes || {};
+                      const totalVotes = Object.keys(votes).length;
+                      const myVote = votes[peerId];
+                      return (
+                        <div className="min-w-[200px] space-y-2 py-0.5">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                            <BarChart3 className="h-3.5 w-3.5 text-amber-300" />
+                            <span>{m.poll.question}</span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {m.poll.options.map((opt, idx) => {
+                              const count = Object.values(votes).filter((v) => v === idx).length;
+                              const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+                              const chosen = myVote === idx;
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => handleVotePoll(m.poll.id, idx)}
+                                  className={`relative w-full cursor-pointer overflow-hidden rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                                    chosen
+                                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
+                                      : 'border-white/12 bg-black/35 text-white/85 hover:bg-white/10'
+                                  }`}
+                                >
+                                  <span
+                                    style={{ width: `${pct}%` }}
+                                    className="pointer-events-none absolute inset-y-0 left-0 bg-emerald-400/20 transition-all"
+                                  />
+                                  <span className="relative flex items-center justify-between gap-2">
+                                    <span className="font-medium">{opt}</span>
+                                    <span className="font-mono text-[10px] text-white/65">
+                                      {count} ({pct}%)
+                                    </span>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="text-[10px] text-white/45">{totalVotes} oy</div>
+                        </div>
+                      );
+                    })()}
                     {m.file && (
                       <div className="mb-1">
                         {m.file.mime?.startsWith('image/') ? (
@@ -3307,18 +4097,117 @@ export default function VoiceRoomApp({ embedded = false }) {
             <div ref={chatEndRef} />
           </div>
 
-          <div className="border-t border-white/10 p-3">
-            <div className="mb-2 flex items-center gap-1.5">
-              {['👍', '🔥', '😂', '👏', '❤️'].map((em) => (
+          <div className="relative border-t border-white/10 p-3">
+            {showPollModal && (
+              <form
+                onSubmit={handleCreatePoll}
+                className="mb-2.5 space-y-2 rounded-2xl border border-amber-400/30 bg-[#10131e] p-3"
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold text-amber-200">
+                  <span className="inline-flex items-center gap-1.5">
+                    <BarChart3 className="h-3.5 w-3.5" />
+                    Hızlı Anket Oluştur
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowPollModal(false)}
+                    className="cursor-pointer text-white/50 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={pollQuestion}
+                  onChange={(e) => setPollQuestion(e.target.value)}
+                  placeholder="Soru (ör. Hangi oyun?)"
+                  className="w-full rounded-xl border border-white/12 bg-black/40 px-3 py-1.5 text-xs text-white placeholder-white/35"
+                />
+                <div className="space-y-1.5">
+                  {pollOptions.map((opt, idx) => (
+                    <input
+                      key={idx}
+                      type="text"
+                      maxLength={40}
+                      value={opt}
+                      onChange={(e) =>
+                        setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                      }
+                      placeholder={`Seçenek ${idx + 1}`}
+                      className="w-full rounded-xl border border-white/12 bg-black/40 px-3 py-1.5 text-[11px] text-white placeholder-white/35"
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  {pollOptions.length < 4 ? (
+                    <button
+                      type="button"
+                      onClick={() => setPollOptions((prev) => [...prev, ''])}
+                      className="cursor-pointer rounded-lg border border-white/12 bg-white/5 px-2.5 py-1 text-[10px] text-white/75 hover:text-white"
+                    >
+                      + Seçenek Ekle
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <button
+                    type="submit"
+                    className="cursor-pointer rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-semibold text-black"
+                  >
+                    Anketi Başlat
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1">
+                {['👍', '🔥', '😂', '👏', '❤️'].map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => sendReaction(em)}
+                    className="cursor-pointer rounded-xl border border-white/10 bg-white/5 px-2 py-1 text-sm transition-transform hover:scale-110 hover:bg-white/10"
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {peers.length > 0 && (
+                  <select
+                    value={dmTargetId}
+                    onChange={(e) => setDmTargetId(e.target.value)}
+                    title="Kime gönderilsin"
+                    className={`max-w-[125px] cursor-pointer truncate rounded-xl border px-2 py-1 text-[10px] font-semibold ${
+                      dmTargetId
+                        ? 'border-violet-400/50 bg-violet-500/20 text-violet-200'
+                        : 'border-white/12 bg-white/5 text-white/75'
+                    }`}
+                  >
+                    <option value="">Herkese</option>
+                    {peers.map((p) => (
+                      <option key={p.peerId} value={p.peerId}>
+                        Fısıltı: {p.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <button
-                  key={em}
                   type="button"
-                  onClick={() => sendReaction(em)}
-                  className="cursor-pointer rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-sm transition-transform hover:scale-110 hover:bg-white/10"
+                  onClick={() => setShowPollModal((v) => !v)}
+                  title="Hızlı Anket Oluştur"
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1 text-[10px] font-semibold ${
+                    showPollModal
+                      ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                      : 'border-white/12 bg-white/5 text-white/75 hover:text-white'
+                  }`}
                 >
-                  {em}
+                  <BarChart3 className="h-3 w-3" />
+                  <span>Anket</span>
                 </button>
-              ))}
+              </div>
             </div>
             <form onSubmit={handleSendChat} className="relative flex gap-2">
               <input
@@ -3387,7 +4276,11 @@ export default function VoiceRoomApp({ embedded = false }) {
                 maxLength={500}
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
-                placeholder="Mesaj veya link yaz..."
+                placeholder={
+                  dmTargetId
+                    ? `Özel fısıltı (${peers.find((p) => p.peerId === dmTargetId)?.name || 'Kişi'})...`
+                    : 'Mesaj veya link yaz...'
+                }
                 className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/40 px-3.5 py-2 text-xs text-white placeholder-white/35 focus:border-emerald-400/60 focus:outline-none"
               />
               <button
@@ -3874,6 +4767,40 @@ export default function VoiceRoomApp({ embedded = false }) {
 
           <button
             type="button"
+            onClick={() => {
+              setShowSoundboard((v) => !v);
+              setShowWatchModal(false);
+            }}
+            title="Ses Tahtası (Soundboard)"
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-all ${
+              showSoundboard
+                ? 'border-amber-400/55 bg-amber-500/25 text-amber-100'
+                : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
+            }`}
+          >
+            <Music2 className="h-4 w-4" />
+            <span className="hidden md:inline">Efekt</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowWatchModal((v) => !v);
+              setShowSoundboard(false);
+            }}
+            title="Birlikte Video İzle (Watch Together)"
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-all ${
+              watchState || showWatchModal
+                ? 'border-violet-400/55 bg-violet-500/25 text-violet-100'
+                : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
+            }`}
+          >
+            <Film className="h-4 w-4" />
+            <span className="hidden md:inline">İzle</span>
+          </button>
+
+          <button
+            type="button"
             onClick={togglePipOverlay}
             title={pipOpen ? 'Yüzen Popup Penceresini Kapat' : 'Yüzen Popup (Üstte Tut) Aç'}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
@@ -3891,6 +4818,113 @@ export default function VoiceRoomApp({ embedded = false }) {
         <canvas ref={pipCanvasRef} width={480} height={270} className="hidden" />
         <video ref={pipVideoRef} autoPlay playsInline muted className="sr-only pointer-events-none" />
         <video ref={pipScreenVideoRef} autoPlay playsInline muted className="sr-only pointer-events-none" />
+
+        {/* Soundboard Popover */}
+        {showSoundboard && (
+          <div className="fixed right-3 bottom-16 z-40 w-[calc(100%-1.5rem)] max-w-xs rounded-3xl border border-white/15 bg-[#0e1018]/95 p-4 shadow-2xl backdrop-blur-2xl sm:right-6">
+            <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                <Music2 className="h-4 w-4" />
+                Ses Tahtası
+              </span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={soundFileInputRef}
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleCustomSoundUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => soundFileInputRef.current?.click()}
+                  className="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-semibold text-white/80 hover:bg-white/10"
+                >
+                  + Ses Ekle
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSoundboard(false)}
+                  className="cursor-pointer rounded-full p-1 text-white/50 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {SOUNDBOARD_PRESETS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => triggerSoundboard(s.id)}
+                  className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-white/10 bg-white/5 py-2.5 text-[11px] font-medium text-white/85 transition-colors hover:border-amber-400/45 hover:bg-amber-500/15"
+                >
+                  <span className="text-base">{s.emoji}</span>
+                  <span>{s.label}</span>
+                </button>
+              ))}
+            </div>
+            {customSounds.length > 0 && (
+              <div className="mt-2.5 space-y-1 border-t border-white/10 pt-2">
+                {customSounds.map((cs) => (
+                  <div key={cs.id} className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => triggerSoundboard(cs.id, cs.dataUrl)}
+                      className="flex-1 cursor-pointer truncate rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-left text-[11px] font-medium text-white/85 hover:border-emerald-400/45 hover:bg-emerald-500/15"
+                    >
+                      🎵 {cs.label}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCustomSound(cs.id)}
+                      className="cursor-pointer rounded-lg border border-white/10 bg-white/5 p-1.5 text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Watch Together Modal */}
+        {showWatchModal && (
+          <div className="fixed right-3 bottom-16 z-40 w-[calc(100%-1.5rem)] max-w-sm rounded-3xl border border-white/15 bg-[#0e1018]/95 p-4 shadow-2xl backdrop-blur-2xl sm:right-6">
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-200">
+                <Film className="h-4 w-4" />
+                Ortak Video İzle
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowWatchModal(false)}
+                className="cursor-pointer rounded-full p-1 text-white/50 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <p className="mb-2.5 text-[11px] text-white/60">
+              YouTube veya doğrudan video (.mp4/.webm) linki yapıştır; odadaki herkesle senkronize açılsın.
+            </p>
+            <form onSubmit={handleStartWatch} className="flex gap-1.5">
+              <input
+                type="url"
+                value={watchInput}
+                onChange={(e) => setWatchInput(e.target.value)}
+                placeholder="https://youtube.com/watch?v=..."
+                className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/40 px-3 py-2 text-xs text-white placeholder-white/35"
+              />
+              <button
+                type="submit"
+                className="cursor-pointer rounded-xl bg-violet-400 px-3.5 py-2 text-xs font-semibold text-black"
+              >
+                Aç
+              </button>
+            </form>
+          </div>
+        )}
 
         <div className="hidden text-[11px] text-white/45 sm:block">
           {noiseSuppression ? 'Gürültü Azaltma Açık' : 'Ham Ses'}

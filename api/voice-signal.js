@@ -134,9 +134,17 @@ export default async function handler(req, res) {
 
       const now = Date.now();
       const name = typeof body.name === 'string' ? body.name.trim().slice(0, 24) || 'Misafir' : 'Misafir';
+      const avatarEmoji =
+        typeof body.avatarEmoji === 'string' ? body.avatarEmoji.trim().slice(0, 8) : '';
+      const avatarTone =
+        Number.isInteger(body.avatarTone) && body.avatarTone >= 0 && body.avatarTone <= 4
+          ? body.avatarTone
+          : null;
       const selfEntry = {
         peerId,
         name,
+        avatarEmoji,
+        avatarTone,
         muted: Boolean(body.muted),
         deafened: Boolean(body.deafened),
         hasMic: Boolean(body.hasMic),
