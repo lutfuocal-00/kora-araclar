@@ -40,7 +40,18 @@ const ICE_CONFIG = {
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun.cloudflare.com:3478' },
+    {
+      urls: [
+        'turn:a.relay.metered.ca:80',
+        'turn:a.relay.metered.ca:80?transport=tcp',
+        'turn:a.relay.metered.ca:443',
+        'turns:a.relay.metered.ca:443?transport=tcp',
+      ],
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
   ],
+  iceCandidatePoolSize: 4,
 };
 
 function getStablePeerId() {
@@ -196,16 +207,24 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
   const audioRef = useRef(null);
   useEffect(() => {
     const el = audioRef.current;
-    if (!el || !stream) return;
+    if (!el || !stream) return undefined;
     if (el.srcObject !== stream) {
       el.srcObject = stream;
     }
     el.muted = Boolean(deafened);
     el.volume = Math.max(0, Math.min(1, volume));
-    el.play?.().catch(() => {});
+    const tryPlay = () => {
+      el.play?.().catch(() => {});
+    };
+    tryPlay();
+    const tracks = stream.getAudioTracks();
+    tracks.forEach((t) => t.addEventListener('unmute', tryPlay));
+    return () => {
+      tracks.forEach((t) => t.removeEventListener('unmute', tryPlay));
+    };
   }, [stream, volume, deafened]);
 
-  return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
+  return <audio ref={audioRef} autoPlay playsInline className="sr-only pointer-events-none" />;
 }
 
 const AUDIO_PREFS_KEY = 'kora-ses-audio-prefs';
@@ -325,6 +344,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [peerVolumes, setPeerVolumes] = useState({});
   const [remoteStreams, setRemoteStreams] = useState({});
   const [remoteSpeaking, setRemoteSpeaking] = useState({});
+  const [peerConnStates, setPeerConnStates] = useState({});
 
   // UI & Chat
   const [mobileTab, setMobileTab] = useState('voice'); // 'voice' | 'chat'
@@ -341,6 +361,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   // Refs for WebRTC & Web Audio
   const pcsRef = useRef({});
   const dcsRef = useRef({});
+  const pendingIceRef = useRef({});
+  const iceRestartTimersRef = useRef({});
   const fileInputRef = useRef(null);
   const mediaInputRef = useRef(null);
   const chunkBufferRef = useRef({});
@@ -465,7 +487,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     if (procTrack) procTrack.enabled = effectiveMicLive;
 
     const dspReady = ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
+    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+    const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       Object.values(pcsRef.current).forEach((pc) => {
@@ -701,8 +724,12 @@ export default function VoiceRoomApp({ embedded = false }) {
         setMicPermission('granted');
         setMuted(false);
         const dspReady = ctx.state === 'running';
-        const useDsp = ((opts.noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
+        const customFilterWanted = opts.noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+        const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
         attachLocalTrackToPeers(useDsp ? dest.stream : raw);
+        document.querySelectorAll('audio').forEach((el) => {
+          if (el.paused && el.srcObject) el.play?.().catch(() => {});
+        });
 
         try {
           const devs = await navigator.mediaDevices.enumerateDevices();
@@ -847,6 +874,19 @@ export default function VoiceRoomApp({ embedded = false }) {
     [appendChat]
   );
 
+  const flushPendingIce = useCallback(async (rpId, pc) => {
+    const queued = pendingIceRef.current[rpId];
+    if (!queued?.length || !pc?.remoteDescription) return;
+    delete pendingIceRef.current[rpId];
+    for (const cand of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // ignore stale candidate
+      }
+    }
+  }, []);
+
   const ensurePeerConnection = useCallback(
     async (remotePeer, shouldInitiate) => {
       const rpId = remotePeer.peerId;
@@ -855,9 +895,11 @@ export default function VoiceRoomApp({ embedded = false }) {
       const pc = new RTCPeerConnection(ICE_CONFIG);
       pc._koraSettingUp = true;
       pcsRef.current[rpId] = pc;
+      setPeerConnStates((prev) => ({ ...prev, [rpId]: 'connecting' }));
 
       const dspReady = audioCtxRef.current?.state === 'running';
-      const useDsp = ((noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100) && dspReady;
+      const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+      const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
       const localStream = useDsp
         ? processedStreamRef.current || rawMicStreamRef.current
         : rawMicStreamRef.current || processedStreamRef.current;
@@ -891,7 +933,48 @@ export default function VoiceRoomApp({ embedded = false }) {
         }
       };
 
+      const updateIceUi = () => {
+        const st = pc.iceConnectionState;
+        const mapped =
+          st === 'connected' || st === 'completed'
+            ? 'connected'
+            : st === 'failed'
+              ? 'failed'
+              : st === 'disconnected'
+                ? 'reconnecting'
+                : 'connecting';
+        setPeerConnStates((prev) => (prev[rpId] === mapped ? prev : { ...prev, [rpId]: mapped }));
+
+        if (st === 'connected' || st === 'completed') {
+          if (iceRestartTimersRef.current[rpId]) {
+            clearTimeout(iceRestartTimersRef.current[rpId]);
+            delete iceRestartTimersRef.current[rpId];
+          }
+        } else if (st === 'failed' || st === 'disconnected') {
+          if (!iceRestartTimersRef.current[rpId]) {
+            iceRestartTimersRef.current[rpId] = setTimeout(async () => {
+              delete iceRestartTimersRef.current[rpId];
+              const cur = pcsRef.current[rpId];
+              if (!cur || cur !== pc) return;
+              if (cur.iceConnectionState === 'connected' || cur.iceConnectionState === 'completed') return;
+              try {
+                if (stateRef.current.peerId < rpId && cur.signalingState === 'stable') {
+                  cur.restartIce?.();
+                  const offer = await cur.createOffer({ iceRestart: true });
+                  await cur.setLocalDescription(offer);
+                  sendSignal(rpId, 'offer', cur.localDescription);
+                }
+              } catch {
+                // ignore
+              }
+            }, st === 'failed' ? 600 : 3200);
+          }
+        }
+      };
+
+      pc.oniceconnectionstatechange = updateIceUi;
       pc.onconnectionstatechange = () => {
+        updateIceUi();
         if (['failed', 'closed'].includes(pc.connectionState)) {
           setRemoteStreams((prev) => {
             const next = { ...prev };
@@ -952,10 +1035,14 @@ export default function VoiceRoomApp({ embedded = false }) {
           // ignore
         }
       });
+      Object.values(iceRestartTimersRef.current).forEach((t) => clearTimeout(t));
+      iceRestartTimersRef.current = {};
+      pendingIceRef.current = {};
       pcsRef.current = {};
       stopMicrophone();
       setRemoteStreams({});
       setRemoteSpeaking({});
+      setPeerConnStates({});
       setPeers([]);
       setJoinRequests([]);
       prevPeersRef.current = [];
@@ -1036,6 +1123,16 @@ export default function VoiceRoomApp({ embedded = false }) {
             }
             delete pcsRef.current[id];
             delete dcsRef.current[id];
+            delete pendingIceRef.current[id];
+            if (iceRestartTimersRef.current[id]) {
+              clearTimeout(iceRestartTimersRef.current[id]);
+              delete iceRestartTimersRef.current[id];
+            }
+            setPeerConnStates((prev) => {
+              const copy = { ...prev };
+              delete copy[id];
+              return copy;
+            });
             setRemoteStreams((prev) => {
               const copy = { ...prev };
               delete copy[id];
@@ -1074,6 +1171,16 @@ export default function VoiceRoomApp({ embedded = false }) {
           }
           const fromId = sig.fromPeerId;
           if (!fromId) continue;
+          if (sig.signalType === 'ice' && sig.payload) {
+            const existingPc = pcsRef.current[fromId];
+            if (existingPc && existingPc.remoteDescription) {
+              existingPc.addIceCandidate(new RTCIceCandidate(sig.payload)).catch(() => {});
+            } else {
+              if (!pendingIceRef.current[fromId]) pendingIceRef.current[fromId] = [];
+              pendingIceRef.current[fromId].push(sig.payload);
+            }
+            continue;
+          }
           let pc = pcsRef.current[fromId];
           if (!pc && sig.signalType === 'offer') {
             pc = await ensurePeerConnection({ peerId: fromId, name: sig.fromName || 'Misafir' }, false);
@@ -1086,15 +1193,15 @@ export default function VoiceRoomApp({ embedded = false }) {
               await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
             }
             await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+            await flushPendingIce(fromId, pc);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             sendSignal(fromId, 'answer', pc.localDescription);
           } else if (sig.signalType === 'answer' && sig.payload) {
             if (pc.signalingState === 'have-local-offer') {
               await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+              await flushPendingIce(fromId, pc);
             }
-          } else if (sig.signalType === 'ice' && sig.payload) {
-            pc.addIceCandidate(new RTCIceCandidate(sig.payload)).catch(() => {});
           }
         }
       } catch {
@@ -1141,7 +1248,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       if (fallbackId) clearInterval(fallbackId);
       window.removeEventListener('beforeunload', onUnload);
     };
-  }, [inRoom, roomCode, ensurePeerConnection, sendSignal, cleanupRoom, appendChat]);
+  }, [inRoom, roomCode, ensurePeerConnection, flushPendingIce, sendSignal, cleanupRoom, appendChat]);
 
   // Auto-leave room & release mic when navigating away (e.g. ← Vitrin)
   useEffect(() => {
@@ -2057,6 +2164,16 @@ export default function VoiceRoomApp({ embedded = false }) {
                       </span>
                     )}
                   </div>
+
+                  {!p.self && peerConnStates[p.peerId] && peerConnStates[p.peerId] !== 'connected' && (
+                    <span className="mt-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200">
+                      {peerConnStates[p.peerId] === 'failed'
+                        ? 'Ses yeniden deneniyor...'
+                        : peerConnStates[p.peerId] === 'reconnecting'
+                          ? 'Bağlantı yenileniyor...'
+                          : 'Ses bağlanıyor...'}
+                    </span>
+                  )}
 
                   {!p.self && (
                     <div className="mt-3 flex w-full items-center gap-1.5">
