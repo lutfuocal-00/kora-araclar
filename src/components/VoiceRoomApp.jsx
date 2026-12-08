@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Crown,
+  FileDown,
   HeadphoneOff,
   Headphones,
   KeyRound,
@@ -14,6 +15,7 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  Paperclip,
   PhoneOff,
   Plus,
   Radio,
@@ -121,6 +123,73 @@ function playTone(type = 'join') {
   }
 }
 
+function renderMessageWithLinks(text) {
+  if (!text) return null;
+  const regex = /(https?:\/\/[^\s<>"']+)/gi;
+  const parts = String(text).split(regex);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\//i.test(part)) {
+      return (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline decoration-emerald-300/75 underline-offset-2 hover:text-emerald-200"
+        >
+          {part}
+        </a>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function formatBytes(bytes = 0) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function fileToPayload(file) {
+  const isImage = file.type?.startsWith('image/');
+  if (isImage) {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = 1280;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close?.();
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      if (dataUrl.length <= 620_000) {
+        return { name: file.name, mime: 'image/jpeg', size: file.size, dataUrl };
+      }
+      const smallerUrl = canvas.toDataURL('image/jpeg', 0.55);
+      return { name: file.name, mime: 'image/jpeg', size: file.size, dataUrl: smallerUrl };
+    } catch {
+      // fallback to raw reader
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve({
+        name: file.name,
+        mime: file.type || 'application/octet-stream',
+        size: file.size,
+        dataUrl: String(reader.result || ''),
+      });
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
   const audioRef = useRef(null);
   useEffect(() => {
@@ -213,10 +282,14 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [messages, setMessages] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [newPasscode, setNewPasscode] = useState('');
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const [sendingFile, setSendingFile] = useState(false);
 
   // Refs for WebRTC & Web Audio
   const pcsRef = useRef({});
   const dcsRef = useRef({});
+  const fileInputRef = useRef(null);
+  const chunkBufferRef = useRef({});
   const rawMicStreamRef = useRef(null);
   const processedStreamRef = useRef(null);
   const audioCtxRef = useRef(null);
@@ -251,6 +324,35 @@ export default function VoiceRoomApp({ embedded = false }) {
   useEffect(() => {
     if (mobileTab === 'chat') setUnreadCount(0);
   }, [mobileTab]);
+
+  // Sync global room flag & browser leave/back confirmation
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    window.__koraSesInRoom = inRoom;
+    if (!inRoom) return undefined;
+
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+
+    let onStandalonePop = null;
+    if (!embedded) {
+      window.history.pushState({ koraSesGuard: true }, '');
+      onStandalonePop = () => {
+        window.history.pushState({ koraSesGuard: true }, '');
+        setConfirmExitOpen(true);
+      };
+      window.addEventListener('popstate', onStandalonePop);
+    }
+
+    return () => {
+      window.__koraSesInRoom = false;
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      if (onStandalonePop) window.removeEventListener('popstate', onStandalonePop);
+    };
+  }, [inRoom, embedded]);
 
   // Apply mic track enabled & GainNode live, and swap raw vs gain track cleanly
   useEffect(() => {
@@ -592,16 +694,46 @@ export default function VoiceRoomApp({ embedded = false }) {
       dc.onmessage = (ev) => {
         try {
           const parsed = JSON.parse(ev.data);
-          if ((parsed?.type === 'chat' || parsed?.type === 'react') && parsed.text) {
+          if ((parsed?.type === 'chat' || parsed?.type === 'react' || parsed?.type === 'file') && (parsed.text || parsed.file)) {
             appendChat({
               id: parsed.id || `${Date.now()}-${remotePeerId}`,
               fromPeerId: remotePeerId,
               author: parsed.author || remoteName || 'Misafir',
-              text: String(parsed.text).slice(0, 500),
+              text: parsed.text ? String(parsed.text).slice(0, 500) : '',
+              file: parsed.file || null,
               isReaction: parsed.type === 'react',
               ts: parsed.ts || Date.now(),
               self: false,
             });
+          } else if (parsed?.type === 'file_chunk' && parsed.id) {
+            const buf = chunkBufferRef.current[parsed.id] || {
+              chunks: new Array(parsed.total),
+              count: 0,
+              meta: parsed,
+            };
+            if (!buf.chunks[parsed.idx]) {
+              buf.chunks[parsed.idx] = parsed.data;
+              buf.count += 1;
+            }
+            chunkBufferRef.current[parsed.id] = buf;
+            if (buf.count === parsed.total) {
+              const dataUrl = buf.chunks.join('');
+              delete chunkBufferRef.current[parsed.id];
+              appendChat({
+                id: parsed.id,
+                fromPeerId: remotePeerId,
+                author: parsed.author || remoteName || 'Misafir',
+                text: '',
+                file: {
+                  name: parsed.name,
+                  mime: parsed.mime,
+                  size: parsed.size,
+                  dataUrl,
+                },
+                ts: parsed.ts || Date.now(),
+                self: false,
+              });
+            }
           }
         } catch {
           // ignore
@@ -822,12 +954,13 @@ export default function VoiceRoomApp({ embedded = false }) {
             setKickedState({ roomCode: kickedRoom, status: 'idle' });
             return;
           }
-          if (sig.signalType === 'chat_msg' && sig.payload?.text) {
+          if (sig.signalType === 'chat_msg' && (sig.payload?.text || sig.payload?.file)) {
             appendChat({
               id: sig.payload.id || `${sig.at}-${sig.fromPeerId}`,
               fromPeerId: sig.fromPeerId,
               author: sig.fromName || 'Misafir',
-              text: sig.payload.text,
+              text: sig.payload.text || '',
+              file: sig.payload.file || null,
               isReaction: Boolean(sig.payload.isReaction),
               ts: sig.payload.ts || sig.at || Date.now(),
               self: false,
@@ -1134,6 +1267,83 @@ export default function VoiceRoomApp({ embedded = false }) {
         isReaction: true,
       }),
     }).catch(() => {});
+  };
+
+  const handleFileAttach = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setError('Dosya boyutu en fazla 8 MB olabilir.');
+      return;
+    }
+    setSendingFile(true);
+    setError('');
+    try {
+      const payload = await fileToPayload(file);
+      const msgId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const author = name.trim() || 'Misafir';
+      const ts = Date.now();
+
+      appendChat({ id: msgId, fromPeerId: peerId, author, text: '', file: payload, ts, self: true });
+
+      const openDcs = Object.values(dcsRef.current).filter((dc) => dc.readyState === 'open');
+      if (payload.dataUrl.length <= 620_000) {
+        const packet = JSON.stringify({ id: msgId, type: 'file', author, file: payload, ts });
+        openDcs.forEach((dc) => {
+          try {
+            dc.send(packet);
+          } catch {
+            // ignore
+          }
+        });
+        await fetch('/api/voice-signal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'chat',
+            peerId,
+            fromName: author,
+            roomCode,
+            msgId,
+            text: '',
+            file: payload,
+            isReaction: false,
+          }),
+        }).catch(() => {});
+      } else if (openDcs.length > 0) {
+        const CHUNK = 28_000;
+        const total = Math.ceil(payload.dataUrl.length / CHUNK);
+        for (let idx = 0; idx < total; idx += 1) {
+          const data = payload.dataUrl.slice(idx * CHUNK, (idx + 1) * CHUNK);
+          const chunkPkt = JSON.stringify({
+            type: 'file_chunk',
+            id: msgId,
+            idx,
+            total,
+            author,
+            name: payload.name,
+            mime: payload.mime,
+            size: payload.size,
+            ts,
+            data,
+          });
+          openDcs.forEach((dc) => {
+            try {
+              dc.send(chunkPkt);
+            } catch {
+              // ignore
+            }
+          });
+        }
+      } else {
+        setError('600 KB üzeri dosyalar için P2P veri kanalı henüz hazır değil; fotoğraflar her zaman gönderilir.');
+      }
+    } catch {
+      setError('Dosya gönderilemedi.');
+    } finally {
+      setSendingFile(false);
+    }
   };
 
   const toggleNoiseSuppression = async () => {
@@ -1552,7 +1762,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           </button>
           <button
             type="button"
-            onClick={() => cleanupRoom(true)}
+            onClick={() => setConfirmExitOpen(true)}
             aria-label="Odadan Ayrıl"
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/35 sm:px-3"
           >
@@ -1811,7 +2021,38 @@ export default function VoiceRoomApp({ embedded = false }) {
                           : 'border border-white/10 bg-white/5 text-white/90'
                     }`}
                   >
-                    {m.text}
+                    {m.file && (
+                      <div className="mb-1">
+                        {m.file.mime?.startsWith('image/') ? (
+                          <a
+                            href={m.file.dataUrl}
+                            download={m.file.name || 'gorsel.jpg'}
+                            className="block overflow-hidden rounded-xl border border-white/15"
+                          >
+                            <img
+                              src={m.file.dataUrl}
+                              alt={m.file.name || 'Fotoğraf'}
+                              className="max-h-52 w-auto rounded-xl object-contain"
+                            />
+                          </a>
+                        ) : (
+                          <a
+                            href={m.file.dataUrl}
+                            download={m.file.name || 'dosya'}
+                            className="flex items-center gap-2 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white hover:bg-black/50"
+                          >
+                            <FileDown className="h-4 w-4 shrink-0 text-emerald-300" />
+                            <div className="min-w-0">
+                              <div className="truncate font-medium">{m.file.name}</div>
+                              <div className="text-[10px] text-white/50">
+                                {formatBytes(m.file.size)}
+                              </div>
+                            </div>
+                          </a>
+                        )}
+                      </div>
+                    )}
+                    {m.text ? renderMessageWithLinks(m.text) : null}
                   </div>
                 </div>
               ))
@@ -1834,11 +2075,27 @@ export default function VoiceRoomApp({ embedded = false }) {
             </div>
             <form onSubmit={handleSendChat} className="flex gap-2">
               <input
+                ref={fileInputRef}
+                type="file"
+                onChange={handleFileAttach}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={sendingFile}
+                onClick={() => fileInputRef.current?.click()}
+                title="Fotoğraf veya dosya gönder"
+                aria-label="Dosya veya fotoğraf ekle"
+                className="flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/12 bg-white/5 px-3 text-white/75 hover:bg-white/10 hover:text-white disabled:opacity-45"
+              >
+                <Paperclip className="h-3.5 w-3.5" />
+              </button>
+              <input
                 type="text"
                 maxLength={500}
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
-                placeholder="Mesaj yaz..."
+                placeholder="Mesaj veya link yaz..."
                 className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/40 px-3.5 py-2 text-xs text-white placeholder-white/35 focus:border-emerald-400/60 focus:outline-none"
               />
               <button
@@ -2150,6 +2407,36 @@ export default function VoiceRoomApp({ embedded = false }) {
           {noiseSuppression ? 'Gürültü Azaltma Açık' : 'Ham Ses'}
         </div>
       </footer>
+
+      {confirmExitOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">
+          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#0e1018]/95 p-6 text-center text-white shadow-2xl">
+            <h3 className="text-base font-semibold">Odadan Ayrılmak İstiyor musun?</h3>
+            <p className="mt-1.5 text-xs text-white/65">
+              Çıkarsan ses bağlantın ve oda sohbeti kapatılır.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmExitOpen(false)}
+                className="cursor-pointer rounded-2xl border border-white/15 bg-white/5 py-2.5 text-xs font-medium text-white/85 hover:bg-white/10"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmExitOpen(false);
+                  cleanupRoom(true);
+                }}
+                className="cursor-pointer rounded-2xl bg-rose-500 py-2.5 text-xs font-semibold text-white hover:bg-rose-600"
+              >
+                Odadan Ayrıl
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

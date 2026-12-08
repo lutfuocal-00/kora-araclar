@@ -98,7 +98,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const body = await readJsonBody(req);
+    const body = await readJsonBody(req, 768 * 1024);
     const action = typeof body.action === 'string' ? body.action : '';
     const peerId = typeof body.peerId === 'string' ? body.peerId.trim().slice(0, 40) : '';
     if (!peerId || !/^[a-zA-Z0-9_-]{6,40}$/.test(peerId)) {
@@ -212,6 +212,17 @@ export default async function handler(req, res) {
         ROOM_MAX_PEERS
       );
       await writeRoom(redis, roomCode, mem, nextRoom);
+
+      // If previous host dropped/timed out, transfer host role to a random active peer
+      if (lockState && nextRoom.length > 0 && !nextRoom.some((p) => p.peerId === lockState.hostPeerId)) {
+        const randomPeer = nextRoom[Math.floor(Math.random() * nextRoom.length)];
+        lockState = {
+          ...lockState,
+          hostPeerId: randomPeer.peerId,
+          updatedAt: now,
+        };
+        await writeLock(redis, roomCode, mem, lockState);
+      }
 
       const inboxKey = `${INBOX_PREFIX}${peerId}`;
       let signals = [];
@@ -381,7 +392,20 @@ export default async function handler(req, res) {
     if (action === 'chat') {
       if (!roomCode) return res.status(400).json({ ok: false, error: 'Geçersiz oda kodu.' });
       const text = typeof body.text === 'string' ? body.text.trim().slice(0, 500) : '';
-      if (!text) return res.status(400).json({ ok: false, error: 'Boş mesaj.' });
+      const rawFile = body.file && typeof body.file === 'object' ? body.file : null;
+      const safeFile =
+        rawFile &&
+        typeof rawFile.dataUrl === 'string' &&
+        rawFile.dataUrl.startsWith('data:') &&
+        rawFile.dataUrl.length <= 650_000
+          ? {
+              name: String(rawFile.name || 'dosya').slice(0, 80),
+              mime: String(rawFile.mime || 'application/octet-stream').slice(0, 80),
+              size: Number(rawFile.size) || 0,
+              dataUrl: rawFile.dataUrl,
+            }
+          : null;
+      if (!text && !safeFile) return res.status(400).json({ ok: false, error: 'Boş mesaj.' });
       const msgId = typeof body.msgId === 'string' ? body.msgId.slice(0, 48) : `${Date.now()}-${peerId}`;
       const fromName = typeof body.fromName === 'string' ? body.fromName.trim().slice(0, 24) : 'Misafir';
       const isReaction = Boolean(body.isReaction);
@@ -393,7 +417,7 @@ export default async function handler(req, res) {
             fromPeerId: peerId,
             fromName,
             signalType: 'chat_msg',
-            payload: { id: msgId, text, isReaction, ts: Date.now() },
+            payload: { id: msgId, text, file: safeFile, isReaction, ts: Date.now() },
             at: Date.now(),
           })
         )
@@ -408,6 +432,16 @@ export default async function handler(req, res) {
         await writeRoom(redis, roomCode, mem, nextRoom);
         if (nextRoom.length === 0) {
           await writeLock(redis, roomCode, mem, null);
+        } else {
+          const lockState = await readLock(redis, roomCode, mem);
+          if (lockState?.hostPeerId === peerId) {
+            const randomPeer = nextRoom[Math.floor(Math.random() * nextRoom.length)];
+            await writeLock(redis, roomCode, mem, {
+              ...lockState,
+              hostPeerId: randomPeer.peerId,
+              updatedAt: Date.now(),
+            });
+          }
         }
       }
       return res.status(200).json({ ok: true });

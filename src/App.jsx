@@ -130,6 +130,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pendingLeaveTarget, setPendingLeaveTarget] = useState(null);
   const [ecoMode, setEcoMode] = useState(() => {
     try {
       return localStorage.getItem('kora-eco-mode-v1') === 'true';
@@ -293,7 +294,13 @@ export default function App() {
       }
     };
     const onPopState = () => {
-      setActiveView(resolveViewFromLocation());
+      const next = resolveViewFromLocation();
+      if (window.__koraSesInRoom && next !== 'ses') {
+        history.pushState(null, '', '/ses');
+        setPendingLeaveTarget(next);
+        return;
+      }
+      setActiveView(next);
     };
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -363,6 +370,10 @@ export default function App() {
   };
 
   const openView = (view) => {
+    if (activeView === 'ses' && view !== 'ses' && window.__koraSesInRoom) {
+      setPendingLeaveTarget(view);
+      return;
+    }
     setActiveView(view);
     if (view !== 'admin' && typeof window !== 'undefined') {
       const targetPath = getPathForView(view);
@@ -911,6 +922,40 @@ export default function App() {
             <PrivacyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
           )}
         </Suspense>
+        {pendingLeaveTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">
+            <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#0e1018]/95 p-6 text-center text-white shadow-2xl">
+              <h3 className="text-base font-semibold">Odadan Ayrılmak İstiyor musun?</h3>
+              <p className="mt-1.5 text-xs text-white/65">
+                Ana ekrana dönersen aktif sesli odadan çıkış yapılacak.
+              </p>
+              <div className="mt-5 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPendingLeaveTarget(null)}
+                  className="cursor-pointer rounded-2xl border border-white/15 bg-white/5 py-2.5 text-xs font-medium text-white/85 hover:bg-white/10"
+                >
+                  Odada Kal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = pendingLeaveTarget;
+                    window.__koraSesInRoom = false;
+                    setPendingLeaveTarget(null);
+                    setActiveView(target);
+                    if (target !== 'admin' && typeof window !== 'undefined') {
+                      history.pushState(null, '', getPathForView(target));
+                    }
+                  }}
+                  className="cursor-pointer rounded-2xl bg-rose-500 py-2.5 text-xs font-semibold text-white hover:bg-rose-600"
+                >
+                  Odadan Çık
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         <ToastHost />
       </div>
     </MotionConfig>
