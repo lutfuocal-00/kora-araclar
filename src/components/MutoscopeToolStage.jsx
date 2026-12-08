@@ -21,6 +21,7 @@ import {
   RotateCcw,
   X,
   Wifi,
+  Headphones,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 
@@ -40,6 +41,7 @@ const TOOL_ICONS = {
   color: Palette,
   speedtest: Gauge,
   drop: Wifi,
+  ses: Headphones,
 };
 
 function ToolCardMotif({ toolId, accent }) {

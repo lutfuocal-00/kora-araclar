@@ -21,6 +21,7 @@ import {
   Shield,
   Star,
   Wifi,
+  Headphones,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 import { showToast } from '../utils/toast';
@@ -41,6 +42,7 @@ const TOOL_ICONS = {
   color: Palette,
   speedtest: Gauge,
   drop: Wifi,
+  ses: Headphones,
 };
 
 export default function ToolsHome({

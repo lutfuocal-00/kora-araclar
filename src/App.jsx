@@ -34,6 +34,7 @@ const PasswordBreachTool = lazy(() => import('./tools/PasswordBreachTool'));
 const FileVaultTool = lazy(() => import('./tools/FileVaultTool'));
 const CurrencyGoldTool = lazy(() => import('./tools/CurrencyGoldTool'));
 const KoraDropTool = lazy(() => import('./tools/KoraDropTool'));
+const VoiceRoomApp = lazy(() => import('./components/VoiceRoomApp'));
 const SnowOverlay = lazy(() => import('./components/SnowOverlay'));
 
 const DEFAULT_THEME = THEME_PRESETS[0];
@@ -117,6 +118,7 @@ const TOOL_COMPONENTS = {
   color: ColorTool,
   speedtest: SpeedTestTool,
   drop: KoraDropTool,
+  ses: VoiceRoomApp,
 };
 
 export default function App() {
@@ -832,6 +834,7 @@ export default function App() {
                   }
                 >
                   <ActiveToolComponent
+                    embedded={activeView === 'ses'}
                     themeAccent={effectiveThemeConfig?.horizonColor || activeStageAccent || '#f59e0b'}
                   />
                 </Suspense>

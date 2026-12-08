@@ -111,7 +111,7 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
   return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
 }
 
-export default function VoiceRoomApp() {
+export default function VoiceRoomApp({ embedded = false }) {
   const [peerId] = useState(() => randomPeerId());
   const [name, setName] = useState(() => {
     try {
@@ -955,7 +955,11 @@ export default function VoiceRoomApp() {
   // LOBBY VIEW
   if (!inRoom) {
     return (
-      <div className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-[#07080d] px-4 py-10 text-white">
+      <div
+        className={`relative flex w-full flex-col items-center justify-center overflow-hidden bg-[#07080d] px-4 py-10 text-white ${
+          embedded ? 'min-h-[560px] rounded-2xl border border-white/10' : 'min-h-[100dvh]'
+        }`}
+      >
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-32 left-1/2 h-[420px] w-[780px] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-[120px]"
@@ -1061,7 +1065,11 @@ export default function VoiceRoomApp() {
 
   // ROOM VIEW
   return (
-    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#07080d] text-white">
+    <div
+      className={`relative flex w-full flex-col overflow-hidden bg-[#07080d] text-white ${
+        embedded ? 'h-[680px] rounded-2xl border border-white/10' : 'h-[100dvh]'
+      }`}
+    >
       {/* Remote audio sinks */}
       {Object.entries(remoteStreams).map(([id, stream]) => (
         <RemoteAudioSink

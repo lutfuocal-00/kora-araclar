@@ -152,6 +152,16 @@ export const TOOLS_LIST = [
     accent: '#10B981',
     desc: 'Aynı Wi-Fi veya 4 haneli kodla fotoğraf, 4K video ve dosyaları sunucuya yüklemeden orijinal kalitede cihazdan cihaza gönderin.',
   },
+  {
+    id: 'ses',
+    slug: '/ses',
+    name: 'Kora Ses (Anlık Sesli Oda & Sohbet)',
+    short: 'Kora Ses',
+    category: 'AĞ & BAĞLANTI',
+    tag: 'WebRTC Ses',
+    accent: '#22C55E',
+    desc: 'Üyelik veya giriş olmadan sadece adınızla oda kurun; gürültü azaltmalı sesli sohbet ve şifreli P2P mesajlaşma yapın.',
+  },
 ];
 
 export default function StudioHeader({

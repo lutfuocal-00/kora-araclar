@@ -36,6 +36,7 @@ export const VALID_TOOL_IDS = new Set([
   'color',
   'speedtest',
   'drop',
+  'ses',
 ]);
 
 const DEFAULT_SITE_CONFIG = {
