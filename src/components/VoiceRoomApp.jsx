@@ -2608,13 +2608,16 @@ export default function VoiceRoomApp({ embedded = false }) {
       return;
     }
 
-    if (musicAutoContinue && cur.track && (cur.track.source === 'audius' || cur.track.source === 'youtube')) {
+    if ((musicAutoContinue || musicShuffle) && cur.track && (cur.track.source === 'audius' || cur.track.source === 'youtube')) {
       const srcType = cur.track.source === 'youtube' ? 'youtube' : 'audius';
+      const seedId = srcType === 'youtube' ? cur.track.videoId || '' : cur.track.id || '';
       const querySeed = (cur.track.artist && cur.track.artist !== 'YouTube' && cur.track.artist !== 'Audius')
         ? `${cur.track.artist} ${cur.track.title.split('-')[0] || ''}`.trim()
         : cur.track.title;
       try {
-        const res = await fetch(`/api/music-search?source=${srcType}&q=${encodeURIComponent(querySeed.slice(0, 80))}`);
+        const res = await fetch(
+          `/api/music-search?source=${srcType}&mix=1&seed=${encodeURIComponent(seedId)}&q=${encodeURIComponent(querySeed.slice(0, 80))}`
+        );
         const data = await res.json();
         const pool = Array.isArray(data?.[srcType]) ? data[srcType] : [];
         const playedIds = new Set([
@@ -2627,9 +2630,14 @@ export default function VoiceRoomApp({ embedded = false }) {
           return !playedIds.has(item.id) && (!itemVid || !playedIds.has(itemVid));
         });
         if (candidates.length > 0) {
+          const curArtist = String(cur.track.artist || '').toLowerCase();
+          const diffArtist = candidates.filter(
+            (item) => String(item.artist || '').toLowerCase() !== curArtist
+          );
+          const pickPool = diffArtist.length > 0 ? diffArtist : candidates;
           const pick = musicShuffle
-            ? candidates[Math.floor(Math.random() * Math.min(6, candidates.length))]
-            : candidates[0];
+            ? pickPool[Math.floor(Math.random() * pickPool.length)]
+            : pickPool[0];
           playMusicTrack(pick, []);
           return;
         }

@@ -13,7 +13,7 @@ function parseDurationText(text) {
   return 0;
 }
 
-async function searchAudius(query) {
+async function searchAudius(query, seedAudiusId = '', isMix = false) {
   let host = 'https://discoveryprovider.audius.co';
   try {
     const hostsRes = await fetch('https://api.audius.co', {
@@ -30,6 +30,50 @@ async function searchAudius(query) {
     // fallback to default discoveryprovider
   }
 
+  const mapTracks = (list) =>
+    list.slice(0, 14).map((item) => ({
+      id: `audius:${item.id}`,
+      source: 'audius',
+      title: item.title || 'Bilinmeyen Parça',
+      artist: item.user?.name || item.user?.handle || 'Audius',
+      durationSec: Number(item.duration) || 0,
+      thumbnail:
+        item.artwork?.['480x480'] ||
+        item.artwork?.['150x150'] ||
+        item.user?.profile_picture?.['150x150'] ||
+        '',
+      streamUrl: `${host}/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=KoraSes`,
+    }));
+
+  if (isMix) {
+    const endpoints = [];
+    if (seedAudiusId) {
+      endpoints.push(`${host}/v1/tracks/${encodeURIComponent(seedAudiusId)}/related?limit=12&app_name=KoraSes`);
+    }
+    if (query) {
+      endpoints.push(`${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=KoraSes`);
+    }
+    endpoints.push(`${host}/v1/tracks/trending?limit=12&app_name=KoraSes`);
+    const settled = await Promise.allSettled(
+      endpoints.map((ep) =>
+        fetch(ep, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) }).then((r) =>
+          r.ok ? r.json() : null
+        )
+      )
+    );
+    const merged = [];
+    const seen = new Set();
+    for (const r of settled) {
+      if (r.status !== 'fulfilled' || !Array.isArray(r.value?.data)) continue;
+      for (const item of r.value.data) {
+        if (!item?.id || seen.has(item.id)) continue;
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    return mapTracks(merged);
+  }
+
   const url = `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=KoraSes`;
   const res = await fetch(url, {
     headers: { Accept: 'application/json' },
@@ -38,19 +82,7 @@ async function searchAudius(query) {
   if (!res.ok) return [];
   const json = await res.json();
   const list = Array.isArray(json?.data) ? json.data : [];
-  return list.slice(0, 8).map((item) => ({
-    id: `audius:${item.id}`,
-    source: 'audius',
-    title: item.title || 'Bilinmeyen Parça',
-    artist: item.user?.name || item.user?.handle || 'Audius',
-    durationSec: Number(item.duration) || 0,
-    thumbnail:
-      item.artwork?.['480x480'] ||
-      item.artwork?.['150x150'] ||
-      item.user?.profile_picture?.['150x150'] ||
-      '',
-    streamUrl: `${host}/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=KoraSes`,
-  }));
+  return mapTracks(list.slice(0, 8));
 }
 
 function extractVideoRenderers(obj, out = []) {
@@ -128,6 +160,86 @@ async function searchYouTube(query) {
   return results;
 }
 
+function extractMixRenderers(obj, out = []) {
+  if (!obj || typeof obj !== 'object' || out.length >= 20) return out;
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      extractMixRenderers(item, out);
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+  const cand = obj.playlistPanelVideoRenderer || obj.compactVideoRenderer;
+  if (cand && cand.videoId) {
+    out.push(cand);
+    return out;
+  }
+  for (const key of Object.keys(obj)) {
+    extractMixRenderers(obj[key], out);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+async function getYouTubeMix(seedVideoId, fallbackQuery = '') {
+  if (/^[a-zA-Z0-9_-]{11}$/.test(seedVideoId)) {
+    try {
+      const url = `https://www.youtube.com/watch?v=${seedVideoId}&list=RD${seedVideoId}`;
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8',
+        },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (res.ok) {
+        const html = await res.text();
+        const match = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+        if (match) {
+          const data = JSON.parse(match[1]);
+          const renderers = extractMixRenderers(data);
+          const results = [];
+          const seen = new Set([seedVideoId]);
+          for (const vr of renderers) {
+            const vid = vr.videoId;
+            if (!vid || seen.has(vid)) continue;
+            seen.add(vid);
+            const title =
+              vr.title?.runs?.map((r) => r.text).join('') ||
+              vr.title?.simpleText ||
+              'YouTube Video';
+            const artist =
+              vr.shortBylineText?.runs?.map((r) => r.text).join('') ||
+              vr.longBylineText?.runs?.map((r) => r.text).join('') ||
+              'YouTube Mix';
+            const durationText = vr.lengthText?.simpleText || '';
+            const thumbs = vr.thumbnail?.thumbnails;
+            const thumb =
+              (Array.isArray(thumbs) && thumbs.length > 0 ? thumbs[thumbs.length - 1].url : '') ||
+              `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+            results.push({
+              id: `yt:${vid}`,
+              source: 'youtube',
+              videoId: vid,
+              title,
+              artist,
+              durationSec: parseDurationText(durationText),
+              thumbnail: thumb,
+              watchUrl: `https://www.youtube.com/watch?v=${vid}`,
+            });
+            if (results.length >= 16) break;
+          }
+          if (results.length > 0) return results;
+        }
+      }
+    } catch {
+      // fall through to search fallback
+    }
+  }
+  return fallbackQuery ? searchYouTube(`${fallbackQuery} mix`) : [];
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
@@ -140,17 +252,24 @@ export default async function handler(req, res) {
   }
 
   const q = String(req.query?.q || '').trim();
+  const seed = String(req.query?.seed || '').trim();
+  const isMix = String(req.query?.mix || '') === '1';
   const source = String(req.query?.source || 'all').toLowerCase();
-  if (q.length < 2 || q.length > 120) {
+  if (!seed && (q.length < 2 || q.length > 120)) {
     return res.status(400).json({ ok: false, error: 'Arama sorgusu 2-120 karakter olmalıdır.' });
   }
 
   res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
 
   try {
+    const seedAudiusId = seed.startsWith('audius:') ? seed.slice(7) : '';
     const [audiusRes, ytRes] = await Promise.allSettled([
-      source === 'youtube' ? Promise.resolve([]) : searchAudius(q),
-      source === 'audius' ? Promise.resolve([]) : searchYouTube(q),
+      source === 'youtube' ? Promise.resolve([]) : searchAudius(q, seedAudiusId, isMix),
+      source === 'audius'
+        ? Promise.resolve([])
+        : seed && isMix
+          ? getYouTubeMix(seed, q)
+          : searchYouTube(q),
     ]);
 
     const audius = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
