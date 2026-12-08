@@ -538,6 +538,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const hpFilterRef = useRef(null);
+  const hpFilter2Ref = useRef(null);
+  const humNotchRef = useRef(null);
   const lpFilterRef = useRef(null);
   const analyserRef = useRef(null);
   const prevPeersRef = useRef([]);
@@ -660,11 +662,12 @@ export default function VoiceRoomApp({ embedded = false }) {
   // Apply mic track enabled, DSP noise reduction filters & GainNode live
   useEffect(() => {
     const nrFactor = noiseSuppression ? noiseReductionLevel / 100 : 0;
-    if (hpFilterRef.current) {
-      hpFilterRef.current.frequency.value = nrFactor > 0 ? 35 + nrFactor * 145 : 10;
-    }
+    const hpFreq = nrFactor > 0 ? 110 + nrFactor * 110 : 10;
+    if (hpFilterRef.current) hpFilterRef.current.frequency.value = hpFreq;
+    if (hpFilter2Ref.current) hpFilter2Ref.current.frequency.value = hpFreq;
+    if (humNotchRef.current) humNotchRef.current.gain.value = nrFactor > 0 ? -18 * nrFactor : 0;
     if (lpFilterRef.current) {
-      lpFilterRef.current.frequency.value = nrFactor > 0 ? 16000 - nrFactor * 8500 : 20000;
+      lpFilterRef.current.frequency.value = nrFactor > 0 ? 12000 - nrFactor * 5500 : 20000;
     }
     if (gainNodeRef.current) {
       gainNodeRef.current.gain.value = effectiveMicLive ? micGainPct / 100 : 0;
@@ -679,8 +682,10 @@ export default function VoiceRoomApp({ embedded = false }) {
     if (procTrack) procTrack.enabled = effectiveMicLive;
 
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
     const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+    const customFilterWanted =
+      noiseSuppression && noiseReductionLevel > 0 && (!isMobile || noiseReductionLevel !== 65);
     const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
@@ -698,8 +703,10 @@ export default function VoiceRoomApp({ embedded = false }) {
     const procTrack = processedStreamRef.current?.getAudioTracks()?.[0];
     const ctx = audioCtxRef.current;
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
     const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+    const customFilterWanted =
+      noiseSuppression && noiseReductionLevel > 0 && (!isMobile || noiseReductionLevel !== 65);
     const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
@@ -859,6 +866,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
     gainNodeRef.current = null;
     hpFilterRef.current = null;
+    hpFilter2Ref.current = null;
+    humNotchRef.current = null;
     lpFilterRef.current = null;
     analyserRef.current = null;
     setMicLevel(0);
@@ -941,13 +950,23 @@ export default function VoiceRoomApp({ embedded = false }) {
         }
         const source = ctx.createMediaStreamSource(raw);
         const nrFactor = opts.noiseSuppression ? noiseReductionLevel / 100 : 0;
+        const hpFreq = nrFactor > 0 ? 110 + nrFactor * 110 : 10;
         const hpFilter = ctx.createBiquadFilter();
         hpFilter.type = 'highpass';
-        hpFilter.frequency.value = nrFactor > 0 ? 45 + nrFactor * 145 : 10;
+        hpFilter.frequency.value = hpFreq;
+
+        const hpFilter2 = ctx.createBiquadFilter();
+        hpFilter2.type = 'highpass';
+        hpFilter2.frequency.value = hpFreq;
+
+        const humNotch = ctx.createBiquadFilter();
+        humNotch.type = 'lowshelf';
+        humNotch.frequency.value = 220;
+        humNotch.gain.value = nrFactor > 0 ? -18 * nrFactor : 0;
 
         const lpFilter = ctx.createBiquadFilter();
         lpFilter.type = 'lowpass';
-        lpFilter.frequency.value = nrFactor > 0 ? 15000 - nrFactor * 7500 : 20000;
+        lpFilter.frequency.value = nrFactor > 0 ? 12000 - nrFactor * 5500 : 20000;
 
         const gainNode = ctx.createGain();
         gainNode.gain.value = !muted && !deafened ? micGainPct / 100 : 0;
@@ -962,7 +981,9 @@ export default function VoiceRoomApp({ embedded = false }) {
         const dest = ctx.createMediaStreamDestination();
 
         source.connect(hpFilter);
-        hpFilter.connect(lpFilter);
+        hpFilter.connect(hpFilter2);
+        hpFilter2.connect(humNotch);
+        humNotch.connect(lpFilter);
         lpFilter.connect(gainNode);
         source.connect(analyser);
         gainNode.connect(micCompressor);
@@ -975,14 +996,18 @@ export default function VoiceRoomApp({ embedded = false }) {
           syncMicTrackRef.current?.();
         };
         hpFilterRef.current = hpFilter;
+        hpFilter2Ref.current = hpFilter2;
+        humNotchRef.current = humNotch;
         lpFilterRef.current = lpFilter;
         gainNodeRef.current = gainNode;
         analyserRef.current = analyser;
 
         setMicPermission('granted');
         setMuted(false);
+        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
         const dspReady = ctx.state === 'running';
-        const customFilterWanted = opts.noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+        const customFilterWanted =
+          opts.noiseSuppression && noiseReductionLevel > 0 && (!isMobile || noiseReductionLevel !== 65);
         const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
         attachLocalTrackToPeers(useDsp ? dest.stream : raw);
         document.querySelectorAll('audio').forEach((el) => {
