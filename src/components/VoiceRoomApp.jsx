@@ -35,6 +35,7 @@ const ICE_CONFIG = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ],
 };
 
@@ -251,18 +252,41 @@ export default function VoiceRoomApp({ embedded = false }) {
     if (mobileTab === 'chat') setUnreadCount(0);
   }, [mobileTab]);
 
-  // Apply mic track enabled & GainNode live
+  // Apply mic track enabled & GainNode live, and swap raw vs gain track cleanly
   useEffect(() => {
     if (gainNodeRef.current) {
       gainNodeRef.current.gain.value = effectiveMicLive ? micGainPct / 100 : 0;
     }
-    const stream = processedStreamRef.current;
-    if (stream) {
-      stream.getAudioTracks().forEach((tr) => {
-        tr.enabled = effectiveMicLive;
+    const rawTrack = rawMicStreamRef.current?.getAudioTracks()?.[0];
+    const procTrack = processedStreamRef.current?.getAudioTracks()?.[0];
+    if (rawTrack) rawTrack.enabled = effectiveMicLive;
+    if (procTrack) procTrack.enabled = effectiveMicLive;
+
+    const preferredTrack = micGainPct === 100 ? rawTrack || procTrack : procTrack || rawTrack;
+    if (preferredTrack) {
+      Object.values(pcsRef.current).forEach((pc) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'audio' || !s.track);
+        if (sender && sender.track !== preferredTrack) {
+          sender.replaceTrack(preferredTrack).catch(() => {});
+        }
       });
     }
   }, [effectiveMicLive, micGainPct]);
+
+  // Unlock remote <audio> playback on user interaction (mobile Safari/Chrome policy)
+  useEffect(() => {
+    if (!inRoom) return undefined;
+    const unlock = () => {
+      document.querySelectorAll('audio').forEach((el) => {
+        if (el.paused && el.srcObject) el.play?.().catch(() => {});
+      });
+      if (audioCtxRef.current?.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, [inRoom]);
 
   // Background keepalive: MediaSession + AudioContext resume + WakeLock
   useEffect(() => {
@@ -462,7 +486,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         const dest = ctx.createMediaStreamDestination();
 
         source.connect(gainNode);
-        gainNode.connect(analyser);
+        source.connect(analyser);
         gainNode.connect(dest);
 
         rawMicStreamRef.current = raw;
@@ -473,7 +497,7 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         setMicPermission('granted');
         setMuted(false);
-        attachLocalTrackToPeers(dest.stream);
+        attachLocalTrackToPeers(micGainPct === 100 ? raw : dest.stream);
 
         try {
           const devs = await navigator.mediaDevices.enumerateDevices();
@@ -593,9 +617,13 @@ export default function VoiceRoomApp({ embedded = false }) {
       if (pcsRef.current[rpId]) return pcsRef.current[rpId];
 
       const pc = new RTCPeerConnection(ICE_CONFIG);
+      pc._koraSettingUp = true;
       pcsRef.current[rpId] = pc;
 
-      const localStream = processedStreamRef.current;
+      const localStream =
+        micGainPct === 100
+          ? rawMicStreamRef.current || processedStreamRef.current
+          : processedStreamRef.current || rawMicStreamRef.current;
       const localTrack = localStream?.getAudioTracks()?.[0];
       if (localTrack) {
         pc.addTrack(localTrack, localStream);
@@ -615,6 +643,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       };
 
       pc.onnegotiationneeded = async () => {
+        if (pc._koraSettingUp) return;
         try {
           if (pc.signalingState !== 'stable') return;
           const offer = await pc.createOffer();
@@ -650,10 +679,11 @@ export default function VoiceRoomApp({ embedded = false }) {
           // ignore
         }
       }
+      pc._koraSettingUp = false;
 
       return pc;
     },
-    [sendSignal, wireDataChannel]
+    [sendSignal, wireDataChannel, micGainPct]
   );
 
   const cleanupRoom = useCallback(
@@ -812,6 +842,11 @@ export default function VoiceRoomApp({ embedded = false }) {
           }
           if (!pc) continue;
           if (sig.signalType === 'offer' && sig.payload) {
+            const polite = st.peerId > fromId;
+            if (pc.signalingState !== 'stable') {
+              if (!polite) continue;
+              await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+            }
             await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
@@ -831,11 +866,11 @@ export default function VoiceRoomApp({ embedded = false }) {
 
     tick();
 
-    // Use Web Worker interval when available so background tab stays active
+    // Use Web Worker interval when available so background tab stays active (850ms for snappy chat/signals)
     let worker = null;
     let fallbackId = null;
     try {
-      const blob = new Blob(['setInterval(() => postMessage(1), 1700);'], {
+      const blob = new Blob(['setInterval(() => postMessage(1), 850);'], {
         type: 'application/javascript',
       });
       const url = URL.createObjectURL(blob);
@@ -843,7 +878,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       worker.onmessage = tick;
       worker._blobUrl = url;
     } catch {
-      fallbackId = setInterval(tick, 1700);
+      fallbackId = setInterval(tick, 850);
     }
 
     const onUnload = () => {
@@ -869,6 +904,13 @@ export default function VoiceRoomApp({ embedded = false }) {
       window.removeEventListener('beforeunload', onUnload);
     };
   }, [inRoom, roomCode, ensurePeerConnection, sendSignal, cleanupRoom, appendChat]);
+
+  // Auto-leave room & release mic when navigating away (e.g. ← Vitrin)
+  useEffect(() => {
+    return () => {
+      cleanupRoom(true);
+    };
+  }, [cleanupRoom]);
 
   const handleJoinRoom = useCallback(
     async (targetCode) => {
@@ -1260,8 +1302,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   if (!inRoom && kickedState) {
     return (
       <div
-        className={`relative flex w-full flex-col items-center justify-center overflow-hidden bg-[#07080d] px-4 py-10 text-white ${
-          embedded ? 'min-h-[560px] rounded-2xl border border-white/10' : 'min-h-[100dvh]'
+        className={`relative flex w-full flex-col items-center justify-center overflow-hidden bg-[#07080d] px-4 py-6 text-white ${
+          embedded ? 'h-full' : 'min-h-[100dvh]'
         }`}
       >
         <div className="relative z-10 w-full max-w-md rounded-3xl border border-rose-400/25 bg-[#0e1018]/90 p-6 text-center shadow-2xl backdrop-blur-2xl sm:p-8">
@@ -1318,8 +1360,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   if (!inRoom) {
     return (
       <div
-        className={`relative flex w-full flex-col items-center justify-center overflow-hidden bg-[#07080d] px-4 py-10 text-white ${
-          embedded ? 'min-h-[560px] rounded-2xl border border-white/10' : 'min-h-[100dvh]'
+        className={`relative flex w-full flex-col items-center justify-center overflow-hidden bg-[#07080d] px-4 py-6 text-white ${
+          embedded ? 'h-full' : 'min-h-[100dvh]'
         }`}
       >
         <div
@@ -1429,7 +1471,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   return (
     <div
       className={`relative flex w-full flex-col overflow-hidden bg-[#07080d] text-white ${
-        embedded ? 'h-[680px] rounded-2xl border border-white/10' : 'h-[100dvh]'
+        embedded ? 'h-full' : 'h-[100dvh]'
       }`}
     >
       {/* Remote audio sinks */}
@@ -1443,9 +1485,9 @@ export default function VoiceRoomApp({ embedded = false }) {
       ))}
 
       {/* Top Bar */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0c0e16]/90 px-3.5 py-2.5 backdrop-blur-xl sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300">
+      <header className="flex shrink-0 items-center justify-between gap-1.5 border-b border-white/10 bg-[#0c0e16]/90 px-3 py-2 backdrop-blur-xl sm:gap-2 sm:px-5 sm:py-2.5">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+          <div className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300 sm:flex">
             <Headphones className="h-4 w-4" />
           </div>
           <button
@@ -1455,7 +1497,7 @@ export default function VoiceRoomApp({ embedded = false }) {
               setCopiedCode(true);
               setTimeout(() => setCopiedCode(false), 1600);
             }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/5 px-3 py-1 font-mono text-xs font-semibold tracking-wider text-white hover:bg-white/10"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/5 px-2.5 py-1 font-mono text-[11px] font-semibold tracking-wider text-white hover:bg-white/10 sm:gap-1.5 sm:px-3 sm:text-xs"
             title="Oda kodunu kopyala"
           >
             <span>{roomCode}</span>
@@ -1472,26 +1514,26 @@ export default function VoiceRoomApp({ embedded = false }) {
               setCopiedLink(true);
               setTimeout(() => setCopiedLink(false), 1600);
             }}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/15 px-2 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25 sm:px-2.5"
             title="Davet linkini kopyala"
           >
             {copiedLink ? <Check className="h-3 w-3" /> : <Link2 className="h-3 w-3" />}
             <span className="hidden sm:inline">{copiedLink ? 'Kopyalandı' : 'Davet'}</span>
           </button>
           {roomLocked && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-300">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/15 p-1 text-rose-300">
               <Lock className="h-3 w-3" />
             </span>
           )}
           {hasPasscode && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 p-1 text-amber-300">
               <KeyRound className="h-3 w-3" />
             </span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-white/80">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-[11px] font-medium text-white/80 sm:gap-1.5 sm:px-2.5 sm:text-xs">
             <Users className="h-3.5 w-3.5 text-emerald-400" />
             <span>{participants.length}/8</span>
           </span>
@@ -1499,7 +1541,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={() => setShowAudioPanel((v) => !v)}
             aria-label="Ses Ayarları"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${
               showAudioPanel
                 ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
                 : 'border-white/12 bg-white/5 text-white/80 hover:bg-white/10'
@@ -1512,7 +1554,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={() => cleanupRoom(true)}
             aria-label="Odadan Ayrıl"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/35"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/35 sm:px-3"
           >
             <PhoneOff className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Çık</span>
@@ -2017,7 +2059,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       </div>
 
       {/* Bottom Control Dock */}
-      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#0c0e16]/95 px-3 py-2.5 backdrop-blur-xl sm:px-6">
+      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#0c0e16]/95 px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl sm:px-6 sm:py-2.5">
         <div className="hidden items-center gap-2 sm:flex">
           <span
             className={`h-2.5 w-2.5 rounded-full ${
@@ -2033,7 +2075,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           </span>
         </div>
 
-        <div className="mx-auto flex items-center gap-2 sm:mx-0">
+        <div className="mx-auto flex flex-wrap items-center justify-center gap-1.5 sm:mx-0 sm:gap-2">
           {micPermission !== 'granted' ? (
             <button
               type="button"

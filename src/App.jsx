@@ -810,11 +810,21 @@ export default function App() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-28 sm:px-6 sm:pt-26 lg:pb-14"
+            className={
+              activeView === 'ses' && currentControl.visibility !== 'maintenance'
+                ? 'fixed inset-x-0 bottom-0 top-[74px] z-10 overflow-hidden sm:top-[84px] sm:mx-auto sm:max-w-6xl sm:px-6 sm:pb-5'
+                : 'relative z-10 mx-auto max-w-6xl px-3.5 pt-20 pb-28 sm:px-6 sm:pt-26 lg:pb-14'
+            }
           >
             <h1 className="sr-only">{currentMeta?.name}</h1>
 
-            <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-4 shadow-2xl backdrop-blur-2xl sm:p-8">
+            <div
+              className={
+                activeView === 'ses' && currentControl.visibility !== 'maintenance'
+                  ? 'h-full w-full overflow-hidden sm:rounded-3xl sm:border sm:border-[var(--border-subtle)] sm:bg-[var(--bg-secondary)]/75 sm:shadow-2xl sm:backdrop-blur-2xl'
+                  : 'rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-4 shadow-2xl backdrop-blur-2xl sm:p-8'
+              }
+            >
               {currentControl.visibility === 'maintenance' ? (
                 <div className="py-12 text-center">
                   <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/15 text-amber-300">
@@ -843,7 +853,7 @@ export default function App() {
           </motion.main>
         )}
 
-        {activeView !== 'admin' && (
+        {activeView !== 'admin' && activeView !== 'ses' && (
           <PwaBottomBar
             tools={visibleTools}
             activeView={activeView}
