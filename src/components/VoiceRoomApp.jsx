@@ -453,6 +453,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const pollNowRef = useRef(null);
   const lastHiddenAtRef = useRef(0);
   const micRecoveryRef = useRef(null);
+  const syncMicTrackRef = useRef(null);
   const stateRef = useRef({});
 
   const effectiveMicLive =
@@ -563,7 +564,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     if (rawTrack) rawTrack.enabled = effectiveMicLive;
     if (procTrack) procTrack.enabled = effectiveMicLive;
 
-    const dspReady = ctx?.state === 'running' && procTrack?.readyState === 'live';
+    const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
     const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
     const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
@@ -576,6 +578,25 @@ export default function VoiceRoomApp({ embedded = false }) {
       });
     }
   }, [effectiveMicLive, micGainPct, noiseSuppression, noiseReductionLevel]);
+
+  syncMicTrackRef.current = () => {
+    const rawTrack = rawMicStreamRef.current?.getAudioTracks()?.[0];
+    const procTrack = processedStreamRef.current?.getAudioTracks()?.[0];
+    const ctx = audioCtxRef.current;
+    const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
+    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
+    const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
+    const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
+    if (preferredTrack) {
+      Object.values(pcsRef.current).forEach((pc) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'audio' || !s.track);
+        if (sender && sender.track !== preferredTrack) {
+          sender.replaceTrack(preferredTrack).catch(() => {});
+        }
+      });
+    }
+  };
 
   // Unlock remote <audio> playback on user interaction (mobile Safari/Chrome policy)
   useEffect(() => {
@@ -610,11 +631,13 @@ export default function VoiceRoomApp({ embedded = false }) {
     const onVis = () => {
       if (document.visibilityState === 'hidden') {
         lastHiddenAtRef.current = Date.now();
+        syncMicTrackRef.current?.();
         return;
       }
       if (audioCtxRef.current && (audioCtxRef.current.state === 'suspended' || audioCtxRef.current.state === 'interrupted')) {
-        audioCtxRef.current.resume().catch(() => {});
+        audioCtxRef.current.resume().then(() => syncMicTrackRef.current?.()).catch(() => {});
       }
+      syncMicTrackRef.current?.();
       document.querySelectorAll('audio').forEach((el) => {
         if (el.paused && el.srcObject) el.play?.().catch(() => {});
       });
@@ -827,6 +850,9 @@ export default function VoiceRoomApp({ embedded = false }) {
         rawMicStreamRef.current = raw;
         processedStreamRef.current = dest.stream;
         audioCtxRef.current = ctx;
+        ctx.onstatechange = () => {
+          syncMicTrackRef.current?.();
+        };
         hpFilterRef.current = hpFilter;
         lpFilterRef.current = lpFilter;
         gainNodeRef.current = gainNode;
