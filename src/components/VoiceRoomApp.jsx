@@ -132,9 +132,32 @@ function formatElapsed(sec = 0) {
   return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
-function playSoundboardEffect(id, customDataUrl = '', volume = 0.8) {
+async function playSoundboardEffect(id, customDataUrl = '', volume = 0.8) {
   const vol = Math.max(0.05, Math.min(1, volume));
   if (customDataUrl) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const base64Part = String(customDataUrl).split(',')[1] || '';
+      if (AudioCtx && base64Part) {
+        const bin = atob(base64Part);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+        const audioBuf = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        const src = ctx.createBufferSource();
+        src.buffer = audioBuf;
+        const g = ctx.createGain();
+        g.gain.value = vol;
+        src.connect(g);
+        g.connect(ctx.destination);
+        src.onended = () => ctx.close().catch(() => {});
+        src.start(0);
+        return;
+      }
+    } catch {
+      // fallback to HTMLAudioElement
+    }
     try {
       const audio = new Audio(customDataUrl);
       audio.volume = vol;
@@ -1318,6 +1341,27 @@ export default function VoiceRoomApp({ embedded = false }) {
                 (stateRef.current.masterVolPct ?? 100) / 100
               );
             }
+          } else if (parsed?.type === 'sound_chunk' && parsed.id) {
+            const buf = chunkBufferRef.current[parsed.id] || {
+              chunks: new Array(parsed.total),
+              count: 0,
+            };
+            if (!buf.chunks[parsed.idx]) {
+              buf.chunks[parsed.idx] = parsed.data;
+              buf.count += 1;
+            }
+            chunkBufferRef.current[parsed.id] = buf;
+            if (buf.count === parsed.total) {
+              const dataUrl = buf.chunks.join('');
+              delete chunkBufferRef.current[parsed.id];
+              if (!stateRef.current.deafened) {
+                playSoundboardEffect(
+                  parsed.soundId || parsed.id,
+                  dataUrl,
+                  (stateRef.current.masterVolPct ?? 100) / 100
+                );
+              }
+            }
           } else if (parsed?.type === 'poll' && parsed.poll) {
             appendChat({
               id: parsed.id || `poll-${Date.now()}`,
@@ -2150,6 +2194,32 @@ export default function VoiceRoomApp({ embedded = false }) {
     (id, customDataUrl = '') => {
       if (!deafened) {
         playSoundboardEffect(id, customDataUrl, masterVolPct / 100);
+      }
+      if (customDataUrl && customDataUrl.length > 14000) {
+        const openDcs = Object.values(dcsRef.current).filter((dc) => dc?.readyState === 'open');
+        const CHUNK = 16000;
+        const total = Math.ceil(customDataUrl.length / CHUNK);
+        const transferId = `snd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        if (openDcs.length > 0) {
+          for (let i = 0; i < total; i += 1) {
+            const pkt = JSON.stringify({
+              type: 'sound_chunk',
+              id: transferId,
+              soundId: id,
+              idx: i,
+              total,
+              data: customDataUrl.slice(i * CHUNK, (i + 1) * CHUNK),
+            });
+            openDcs.forEach((dc) => {
+              try {
+                dc.send(pkt);
+              } catch {
+                // ignore
+              }
+            });
+          }
+          return;
+        }
       }
       broadcastRoomEvent({ type: 'soundboard', id, dataUrl: customDataUrl });
     },
