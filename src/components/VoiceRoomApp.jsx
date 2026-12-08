@@ -36,6 +36,7 @@ import {
   Send,
   Settings2,
   Shield,
+  Shuffle,
   SkipBack,
   SkipForward,
   Sliders,
@@ -162,6 +163,18 @@ function parseYouTubeId(input = '') {
     return '';
   }
   return '';
+}
+
+function preferHighQualityOpusSdp(desc) {
+  if (!desc?.sdp) return desc;
+  const sdp = desc.sdp.replace(/a=fmtp:111 ([^\r\n]+)/g, (_full, params) => {
+    let next = params;
+    if (!next.includes('stereo=')) next += ';stereo=1';
+    if (!next.includes('sprop-stereo=')) next += ';sprop-stereo=1';
+    if (!next.includes('maxaveragebitrate=')) next += ';maxaveragebitrate=128000';
+    return `a=fmtp:111 ${next}`;
+  });
+  return { type: desc.type, sdp };
 }
 
 async function playSoundboardEffect(id, customDataUrl = '', volume = 0.8) {
@@ -760,6 +773,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   });
   const [musicMuted, setMusicMuted] = useState(false);
+  const [musicShuffle, setMusicShuffle] = useState(false);
+  const [musicAutoContinue, setMusicAutoContinue] = useState(true);
   const [musicTabBroadcasting, setMusicTabBroadcasting] = useState(false);
   const [musicError, setMusicError] = useState('');
   const musicAudioRef = useRef(null);
@@ -767,6 +782,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const musicFileInputRef = useRef(null);
   const musicTabStreamRef = useRef(null);
   const musicLocalFilesRef = useRef({});
+  const musicHistoryRef = useRef([]);
   const musicAnchorRef = useRef({ position: 0, updatedAt: 0 });
   const ytReadyRef = useRef(false);
   const musicSyncRef = useRef({ track: null, queue: [], playing: false, position: 0, updatedAt: 0, ownerPeerId: '', ownerName: '' });
@@ -1659,7 +1675,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         if (pc._koraSettingUp) return;
         try {
           if (pc.signalingState !== 'stable') return;
-          const offer = await pc.createOffer();
+          const offer = preferHighQualityOpusSdp(await pc.createOffer());
           await pc.setLocalDescription(offer);
           sendSignal(rpId, 'offer', pc.localDescription);
         } catch {
@@ -1725,7 +1741,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         const dc = pc.createDataChannel('kora-chat');
         wireDataChannel(dc, rpId, remotePeer.name);
         try {
-          const offer = await pc.createOffer();
+          const offer = preferHighQualityOpusSdp(await pc.createOffer());
           await pc.setLocalDescription(offer);
           sendSignal(rpId, 'offer', pc.localDescription);
         } catch {
@@ -1785,6 +1801,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         if (entry?.blobUrl) URL.revokeObjectURL(entry.blobUrl);
       });
       musicLocalFilesRef.current = {};
+      musicHistoryRef.current = [];
       setMusicTabBroadcasting(false);
       setMusicTrack(null);
       setMusicQueue([]);
@@ -2066,7 +2083,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             }
             await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
             await flushPendingIce(fromId, pc);
-            const answer = await pc.createAnswer();
+            const answer = preferHighQualityOpusSdp(await pc.createAnswer());
             await pc.setLocalDescription(answer);
             sendSignal(fromId, 'answer', pc.localDescription);
           } else if (sig.signalType === 'answer' && sig.payload) {
@@ -2489,7 +2506,11 @@ export default function VoiceRoomApp({ embedded = false }) {
   );
 
   const playMusicTrack = useCallback(
-    (track, queueOverride = null) => {
+    (track, queueOverride = null, pushHistory = true) => {
+      const prevTrack = musicSyncRef.current.track;
+      if (pushHistory && prevTrack && track && prevTrack.id !== track.id) {
+        musicHistoryRef.current = [...musicHistoryRef.current.filter((t) => t.id !== prevTrack.id), prevTrack].slice(-20);
+      }
       const nextQueue = Array.isArray(queueOverride) ? queueOverride : musicSyncRef.current.queue || [];
       setMusicError('');
       broadcastMusicSync(track, nextQueue, Boolean(track), 0);
@@ -2515,14 +2536,75 @@ export default function VoiceRoomApp({ embedded = false }) {
     [broadcastMusicSync, playMusicTrack]
   );
 
-  const playNextInQueue = useCallback(() => {
-    const q = musicSyncRef.current.queue || [];
-    if (q.length === 0) {
-      broadcastMusicSync(null, [], false, 0);
+  const playNextInQueue = useCallback(async () => {
+    const cur = musicSyncRef.current;
+    const q = cur.queue || [];
+    if (q.length > 0) {
+      const pickIdx = musicShuffle ? Math.floor(Math.random() * q.length) : 0;
+      const next = q[pickIdx];
+      const rest = q.filter((_, idx) => idx !== pickIdx);
+      playMusicTrack(next, rest);
       return;
     }
-    const [next, ...rest] = q;
-    playMusicTrack(next, rest);
+
+    if (musicAutoContinue && cur.track && (cur.track.source === 'audius' || cur.track.source === 'youtube')) {
+      const srcType = cur.track.source === 'youtube' ? 'youtube' : 'audius';
+      const querySeed = (cur.track.artist && cur.track.artist !== 'YouTube' && cur.track.artist !== 'Audius')
+        ? `${cur.track.artist} ${cur.track.title.split('-')[0] || ''}`.trim()
+        : cur.track.title;
+      try {
+        const res = await fetch(`/api/music-search?source=${srcType}&q=${encodeURIComponent(querySeed.slice(0, 80))}`);
+        const data = await res.json();
+        const pool = Array.isArray(data?.[srcType]) ? data[srcType] : [];
+        const playedIds = new Set([
+          cur.track.id,
+          cur.track.videoId ? `yt:${cur.track.videoId}` : '',
+          ...musicHistoryRef.current.flatMap((t) => [t.id, t.videoId ? `yt:${t.videoId}` : '']),
+        ]);
+        const candidates = pool.filter((item) => {
+          const itemVid = item.videoId ? `yt:${item.videoId}` : '';
+          return !playedIds.has(item.id) && (!itemVid || !playedIds.has(itemVid));
+        });
+        if (candidates.length > 0) {
+          const pick = musicShuffle
+            ? candidates[Math.floor(Math.random() * Math.min(6, candidates.length))]
+            : candidates[0];
+          playMusicTrack(pick, []);
+          return;
+        }
+      } catch {
+        // fallback to stop if search fails
+      }
+    }
+
+    broadcastMusicSync(null, [], false, 0);
+  }, [broadcastMusicSync, playMusicTrack, musicShuffle, musicAutoContinue]);
+
+  const playPrevTrack = useCallback(() => {
+    const cur = musicSyncRef.current;
+    if (!cur.track) return;
+    let currentPos = cur.position || 0;
+    if (cur.track.source !== 'youtube' && musicAudioRef.current) {
+      currentPos = Number(musicAudioRef.current.currentTime) || currentPos;
+    } else if (cur.playing && musicAnchorRef.current.updatedAt) {
+      currentPos = (musicAnchorRef.current.position || 0) + (Date.now() - musicAnchorRef.current.updatedAt) / 1000;
+    }
+    if (currentPos > 4 || musicHistoryRef.current.length === 0) {
+      if (cur.track.source !== 'youtube' && musicAudioRef.current) {
+        musicAudioRef.current.currentTime = 0;
+      } else if (cur.track.source === 'youtube' && ytIframeRef.current?.contentWindow) {
+        ytIframeRef.current.contentWindow.postMessage(
+          JSON.stringify({ event: 'command', func: 'seekTo', args: [0, true] }),
+          '*'
+        );
+      }
+      broadcastMusicSync(cur.track, cur.queue || [], cur.playing, 0);
+      return;
+    }
+    const prev = musicHistoryRef.current[musicHistoryRef.current.length - 1];
+    musicHistoryRef.current = musicHistoryRef.current.slice(0, -1);
+    const nextQueue = cur.track ? [cur.track, ...(cur.queue || [])].slice(0, 25) : cur.queue || [];
+    playMusicTrack(prev, nextQueue, false);
   }, [broadcastMusicSync, playMusicTrack]);
 
   const toggleMusicPlayPause = useCallback(() => {
@@ -2729,7 +2811,13 @@ export default function VoiceRoomApp({ embedded = false }) {
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
-        audio: true,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 2,
+          sampleRate: 48000,
+        },
       });
       const audioTracks = stream.getAudioTracks();
       if (audioTracks.length === 0) {
@@ -2743,7 +2831,17 @@ export default function VoiceRoomApp({ embedded = false }) {
         stopTabAudioBroadcast();
       };
       Object.values(pcsRef.current).forEach((pc) => {
-        audioTracks.forEach((tr) => pc.addTrack(tr, stream));
+        audioTracks.forEach((tr) => {
+          const sender = pc.addTrack(tr, stream);
+          try {
+            const params = sender.getParameters();
+            if (!params.encodings) params.encodings = [{}];
+            params.encodings[0].maxBitrate = 128000;
+            sender.setParameters(params).catch(() => {});
+          } catch {
+            // ignore
+          }
+        });
       });
     } catch (err) {
       if (err?.name !== 'AbortError' && err?.name !== 'NotAllowedError') {
@@ -5183,24 +5281,24 @@ export default function VoiceRoomApp({ embedded = false }) {
           </span>
         </div>
 
-        <div className="mx-auto flex flex-nowrap items-center justify-center gap-1 sm:mx-0 sm:gap-2">
+        <div className="mx-auto grid w-full max-w-sm grid-cols-4 gap-1.5 sm:mx-0 sm:flex sm:w-auto sm:max-w-none sm:flex-nowrap sm:items-center sm:justify-center sm:gap-2">
           {micPermission !== 'granted' ? (
             <button
               type="button"
               disabled={micPermission === 'pending'}
               onClick={() => enableMicrophone()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-emerald-400/45 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 transition-all hover:bg-emerald-500/30 sm:gap-2 sm:px-4 sm:py-2.5"
+              className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-2.5 text-xs font-semibold text-emerald-200 transition-all hover:bg-emerald-500/30 sm:gap-2 sm:px-4"
             >
               <Mic className="h-4 w-4" />
               <span className="hidden sm:inline">Mikrofon İzni Ver</span>
-              <span className="sm:hidden">Mikrofon</span>
+              <span className="sr-only sm:hidden">Mikrofon</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setMuted((v) => !v)}
               title={muted ? 'Mikrofonu Aç' : 'Mikrofonu Sustur'}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-semibold transition-all sm:px-4 sm:py-2.5 ${
+              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-4 ${
                 effectiveMicLive
                   ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
                   : 'border-rose-400/45 bg-rose-500/20 text-rose-200'
@@ -5217,7 +5315,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={() => setDeafened((v) => !v)}
             title={deafened ? 'Sesi Aç' : 'Sağırlaştır'}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
               deafened
                 ? 'border-rose-400/45 bg-rose-500/20 text-rose-200'
                 : 'border-white/12 bg-white/5 text-white/80 hover:bg-white/10'
@@ -5230,7 +5328,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={() => setPushToTalk((v) => !v)}
             title={`Bas-Konuş (${pttKey.label})`}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
               pushToTalk
                 ? 'border-amber-400/45 bg-amber-500/20 text-amber-200'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -5244,7 +5342,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={toggleNoiseSuppression}
             title="Gürültü Azaltma"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
               noiseSuppression
                 ? 'border-sky-400/45 bg-sky-500/20 text-sky-200'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -5258,7 +5356,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={startScreenShare}
             title={screenSharing ? 'Ekran Paylaşımını Durdur' : 'Ekran Paylaş'}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
               screenSharing
                 ? 'border-sky-400/55 bg-sky-500/25 text-sky-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -5275,7 +5373,7 @@ export default function VoiceRoomApp({ embedded = false }) {
               setShowMusicPlayer(false);
             }}
             title="Ses Tahtası (Soundboard)"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
               showSoundboard
                 ? 'border-amber-400/55 bg-amber-500/25 text-amber-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -5292,7 +5390,7 @@ export default function VoiceRoomApp({ embedded = false }) {
               setShowSoundboard(false);
             }}
             title="Oda Müzik Çaları"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
               showMusicPlayer || musicPlaying || musicTabBroadcasting
                 ? 'border-emerald-400/55 bg-emerald-500/25 text-emerald-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -5306,7 +5404,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={togglePipOverlay}
             title={pipOpen ? 'Yüzen Popup Penceresini Kapat' : 'Yüzen Popup (Üstte Tut) Aç'}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
               pipOpen
                 ? 'border-amber-400/55 bg-amber-500/25 text-amber-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -5341,7 +5439,7 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         {/* Mini-Player Bar when drawer is closed and a track is active */}
         {!showMusicPlayer && musicTrack && (
-          <div className="fixed right-3 bottom-16 z-30 flex w-[calc(100%-1.5rem)] max-w-xs items-center gap-2.5 rounded-2xl border border-emerald-400/30 bg-[#0e1018]/95 px-3 py-2 shadow-2xl backdrop-blur-2xl sm:right-6">
+          <div className="fixed right-3 bottom-28 z-30 flex w-[calc(100%-1.5rem)] max-w-xs items-center gap-1.5 rounded-2xl border border-emerald-400/30 bg-[#0e1018]/95 px-3 py-2 shadow-2xl backdrop-blur-2xl sm:right-6 sm:bottom-16">
             <button
               type="button"
               onClick={() => setShowMusicPlayer(true)}
@@ -5355,6 +5453,14 @@ export default function VoiceRoomApp({ embedded = false }) {
             </button>
             <button
               type="button"
+              onClick={playPrevTrack}
+              title="Önceki Şarkı"
+              className="cursor-pointer rounded-xl border border-white/12 bg-white/5 p-1.5 text-white/75 hover:bg-white/10"
+            >
+              <SkipBack className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={toggleMusicPlayPause}
               title={musicPlaying ? 'Duraklat' : 'Oynat'}
               className="cursor-pointer rounded-xl border border-emerald-400/35 bg-emerald-500/20 p-1.5 text-emerald-100 hover:bg-emerald-500/30"
@@ -5364,7 +5470,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             <button
               type="button"
               onClick={playNextInQueue}
-              title="Sonraki / Durdur"
+              title="Sonraki Şarkı"
               className="cursor-pointer rounded-xl border border-white/12 bg-white/5 p-1.5 text-white/75 hover:bg-white/10"
             >
               <SkipForward className="h-3.5 w-3.5" />
@@ -5377,7 +5483,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           <div
             className={
               showMusicPlayer
-                ? 'fixed right-3 bottom-16 z-40 flex max-h-[78vh] w-[calc(100%-1.5rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0e1018]/95 shadow-2xl backdrop-blur-2xl sm:right-6'
+                ? 'fixed right-3 bottom-28 z-40 flex max-h-[72vh] w-[calc(100%-1.5rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0e1018]/95 shadow-2xl backdrop-blur-2xl sm:right-6 sm:bottom-16 sm:max-h-[78vh]'
                 : 'pointer-events-none fixed -left-[9999px] h-px w-px overflow-hidden opacity-0'
             }
           >
@@ -5541,11 +5647,11 @@ export default function VoiceRoomApp({ embedded = false }) {
 
                   {/* Playback Controls */}
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => seekMusicTo(Math.max(0, (musicPosition || 0) - 10))}
-                        title="10 sn Geri"
+                        onClick={playPrevTrack}
+                        title="Önceki Şarkı"
                         className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-1.5 text-white/75 hover:bg-white/10"
                       >
                         <SkipBack className="h-3.5 w-3.5" />
@@ -5561,10 +5667,22 @@ export default function VoiceRoomApp({ embedded = false }) {
                       <button
                         type="button"
                         onClick={playNextInQueue}
-                        title="Sonraki Parça"
+                        title="Sonraki Şarkı"
                         className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-1.5 text-white/75 hover:bg-white/10"
                       >
                         <SkipForward className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMusicShuffle((s) => !s)}
+                        title={musicShuffle ? 'Karışık Çalma Açık' : 'Karışık Çalma Kapalı'}
+                        className={`cursor-pointer rounded-xl border p-1.5 transition-all ${
+                          musicShuffle
+                            ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
+                            : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
+                        }`}
+                      >
+                        <Shuffle className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
@@ -5595,9 +5713,25 @@ export default function VoiceRoomApp({ embedded = false }) {
                           setMusicMuted(false);
                           setMusicVolumePct(Number(e.target.value));
                         }}
-                        className="h-1 w-16 cursor-pointer accent-emerald-400"
+                        className="h-1 w-14 cursor-pointer accent-emerald-400"
                       />
                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setMusicAutoContinue((v) => !v)}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 font-semibold transition-all ${
+                        musicAutoContinue
+                          ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+                          : 'border-white/10 bg-white/5 text-white/50'
+                      }`}
+                    >
+                      <Sparkles className="h-2.5 w-2.5" />
+                      Benzer Şarkıyla Devam: {musicAutoContinue ? 'Açık' : 'Kapalı'}
+                    </button>
+                    {musicShuffle && <span className="text-emerald-300/80">Karışık Aktif</span>}
                   </div>
                 </div>
               )}
