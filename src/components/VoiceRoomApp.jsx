@@ -264,6 +264,15 @@ export default function VoiceRoomApp({ embedded = false }) {
   });
   const [bindingPttKey, setBindingPttKey] = useState(false);
   const [noiseSuppression, setNoiseSuppression] = useState(true);
+  const [noiseReductionLevel, setNoiseReductionLevel] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('kora-ses-nr-level'));
+      if (Number.isFinite(saved) && saved >= 0 && saved <= 100) return saved;
+    } catch {
+      // ignore
+    }
+    return 65;
+  });
   const [echoCancellation, setEchoCancellation] = useState(true);
   const [autoGainControl, setAutoGainControl] = useState(true);
   const [micGainPct, setMicGainPct] = useState(100);
@@ -299,6 +308,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   const processedStreamRef = useRef(null);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
+  const hpFilterRef = useRef(null);
+  const lpFilterRef = useRef(null);
   const analyserRef = useRef(null);
   const prevPeersRef = useRef([]);
   const chatEndRef = useRef(null);
@@ -359,8 +370,15 @@ export default function VoiceRoomApp({ embedded = false }) {
     };
   }, [inRoom, embedded]);
 
-  // Apply mic track enabled & GainNode live, and swap raw vs gain track cleanly
+  // Apply mic track enabled, DSP noise reduction filters & GainNode live
   useEffect(() => {
+    const nrFactor = noiseSuppression ? noiseReductionLevel / 100 : 0;
+    if (hpFilterRef.current) {
+      hpFilterRef.current.frequency.value = nrFactor > 0 ? 45 + nrFactor * 165 : 10;
+    }
+    if (lpFilterRef.current) {
+      lpFilterRef.current.frequency.value = nrFactor > 0 ? 15000 - nrFactor * 9000 : 20000;
+    }
     if (gainNodeRef.current) {
       gainNodeRef.current.gain.value = effectiveMicLive ? micGainPct / 100 : 0;
     }
@@ -369,7 +387,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     if (rawTrack) rawTrack.enabled = effectiveMicLive;
     if (procTrack) procTrack.enabled = effectiveMicLive;
 
-    const preferredTrack = micGainPct === 100 ? rawTrack || procTrack : procTrack || rawTrack;
+    const useDsp = (noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100;
+    const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       Object.values(pcsRef.current).forEach((pc) => {
         const sender = pc.getSenders().find((s) => s.track?.kind === 'audio' || !s.track);
@@ -378,7 +397,12 @@ export default function VoiceRoomApp({ embedded = false }) {
         }
       });
     }
-  }, [effectiveMicLive, micGainPct]);
+    try {
+      localStorage.setItem('kora-ses-nr-level', String(noiseReductionLevel));
+    } catch {
+      // ignore
+    }
+  }, [effectiveMicLive, micGainPct, noiseSuppression, noiseReductionLevel]);
 
   // Unlock remote <audio> playback on user interaction (mobile Safari/Chrome policy)
   useEffect(() => {
@@ -493,6 +517,8 @@ export default function VoiceRoomApp({ embedded = false }) {
       audioCtxRef.current = null;
     }
     gainNodeRef.current = null;
+    hpFilterRef.current = null;
+    lpFilterRef.current = null;
     analyserRef.current = null;
     setMicLevel(0);
     setSelfSpeaking(false);
@@ -566,25 +592,39 @@ export default function VoiceRoomApp({ embedded = false }) {
           await ctx.resume().catch(() => {});
         }
         const source = ctx.createMediaStreamSource(raw);
+        const nrFactor = opts.noiseSuppression ? noiseReductionLevel / 100 : 0;
+        const hpFilter = ctx.createBiquadFilter();
+        hpFilter.type = 'highpass';
+        hpFilter.frequency.value = nrFactor > 0 ? 45 + nrFactor * 165 : 10;
+
+        const lpFilter = ctx.createBiquadFilter();
+        lpFilter.type = 'lowpass';
+        lpFilter.frequency.value = nrFactor > 0 ? 15000 - nrFactor * 9000 : 20000;
+
         const gainNode = ctx.createGain();
         gainNode.gain.value = !muted && !deafened ? micGainPct / 100 : 0;
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         const dest = ctx.createMediaStreamDestination();
 
-        source.connect(gainNode);
+        source.connect(hpFilter);
+        hpFilter.connect(lpFilter);
+        lpFilter.connect(gainNode);
         source.connect(analyser);
         gainNode.connect(dest);
 
         rawMicStreamRef.current = raw;
         processedStreamRef.current = dest.stream;
         audioCtxRef.current = ctx;
+        hpFilterRef.current = hpFilter;
+        lpFilterRef.current = lpFilter;
         gainNodeRef.current = gainNode;
         analyserRef.current = analyser;
 
         setMicPermission('granted');
         setMuted(false);
-        attachLocalTrackToPeers(micGainPct === 100 ? raw : dest.stream);
+        const useDsp = (opts.noiseSuppression && noiseReductionLevel > 0) || micGainPct !== 100;
+        attachLocalTrackToPeers(useDsp ? dest.stream : raw);
 
         try {
           const devs = await navigator.mediaDevices.enumerateDevices();
@@ -608,6 +648,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     [
       selectedDeviceId,
       noiseSuppression,
+      noiseReductionLevel,
       echoCancellation,
       autoGainControl,
       muted,
@@ -617,13 +658,15 @@ export default function VoiceRoomApp({ embedded = false }) {
     ]
   );
 
-  // Live VU meter + self voice-activity detection
+  // Live VU meter + self voice-activity detection + soft noise gate
   useEffect(() => {
     if (micPermission !== 'granted') return undefined;
     let raf = 0;
     const buf = new Uint8Array(128);
     const loop = () => {
       const an = analyserRef.current;
+      const gn = gainNodeRef.current;
+      const ctx = audioCtxRef.current;
       if (an && stateRef.current && !stateRef.current.muted) {
         an.getByteFrequencyData(buf);
         let sum = 0;
@@ -632,6 +675,12 @@ export default function VoiceRoomApp({ embedded = false }) {
         const pct = Math.min(100, Math.round((avg / 64) * 100));
         setMicLevel(pct);
         setSelfSpeaking(pct > 14);
+        if (gn && ctx) {
+          const baseGain = micGainPct / 100;
+          const gateThreshold = noiseSuppression ? Math.round((noiseReductionLevel / 100) * 18) : 0;
+          const targetGain = gateThreshold > 0 && pct < gateThreshold ? baseGain * 0.12 : baseGain;
+          gn.gain.setTargetAtTime(targetGain, ctx.currentTime, gateThreshold > 0 && pct < gateThreshold ? 0.12 : 0.025);
+        }
       } else {
         setMicLevel(0);
         setSelfSpeaking(false);
@@ -640,7 +689,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [micPermission]);
+  }, [micPermission, micGainPct, noiseSuppression, noiseReductionLevel]);
 
   const sendSignal = useCallback(async (toPeerId, signalType, payload) => {
     const st = stateRef.current;
@@ -2215,6 +2264,51 @@ export default function VoiceRoomApp({ embedded = false }) {
                   onChange={(e) => setMicGainPct(Number(e.target.value))}
                   className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-400"
                 />
+              </div>
+
+              {/* Noise Reduction Intensity */}
+              <div>
+                <div className="flex items-center justify-between text-[11px] text-white/70">
+                  <span>Gürültü Azaltma Yoğunluğu</span>
+                  <span className="font-mono">
+                    {!noiseSuppression || noiseReductionLevel === 0 ? 'Kapalı' : `${noiseReductionLevel}%`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={noiseSuppression ? noiseReductionLevel : 0}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setNoiseReductionLevel(val);
+                    if (val > 0 && !noiseSuppression) toggleNoiseSuppression();
+                  }}
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-400"
+                />
+                <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                  {[
+                    { label: 'Hafif', val: 35 },
+                    { label: 'Dengeli', val: 65 },
+                    { label: 'Güçlü', val: 95 },
+                  ].map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setNoiseReductionLevel(p.val);
+                        if (!noiseSuppression) toggleNoiseSuppression();
+                      }}
+                      className={`cursor-pointer rounded-lg border py-1 text-[10px] font-semibold transition-colors ${
+                        noiseSuppression && noiseReductionLevel === p.val
+                          ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                          : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
+                      }`}
+                    >
+                      {p.label} ({p.val}%)
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Master Output Volume */}
