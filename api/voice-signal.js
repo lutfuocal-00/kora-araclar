@@ -11,7 +11,7 @@ import {
 const ROOM_PREFIX = 'kora:voice:room:';
 const LOCK_PREFIX = 'kora:voice:lock:';
 const INBOX_PREFIX = 'kora:voice:inbox:';
-const PEER_TTL_MS = 22_000;
+const PEER_TTL_MS = 45_000;
 const ROOM_MAX_PEERS = 8;
 
 function getMemVoice() {

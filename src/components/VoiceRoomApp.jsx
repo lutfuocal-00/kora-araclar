@@ -54,13 +54,7 @@ const ICE_CONFIG = {
   iceCandidatePoolSize: 4,
 };
 
-function getStablePeerId() {
-  try {
-    const saved = sessionStorage.getItem('kora-ses-peer-id');
-    if (saved && /^[a-zA-Z0-9_-]{6,40}$/.test(saved)) return saved;
-  } catch {
-    // ignore
-  }
+function createFreshPeerId() {
   const fresh =
     typeof crypto !== 'undefined' && crypto.randomUUID
       ? `v-${crypto.randomUUID().slice(0, 12)}`
@@ -71,6 +65,16 @@ function getStablePeerId() {
     // ignore
   }
   return fresh;
+}
+
+function getStablePeerId() {
+  try {
+    const saved = sessionStorage.getItem('kora-ses-peer-id');
+    if (saved && /^[a-zA-Z0-9_-]{6,40}$/.test(saved)) return saved;
+  } catch {
+    // ignore
+  }
+  return createFreshPeerId();
 }
 
 function randomRoomCode() {
@@ -248,7 +252,7 @@ function loadAudioPrefs() {
 }
 
 export default function VoiceRoomApp({ embedded = false }) {
-  const [peerId] = useState(() => getStablePeerId());
+  const [peerId, setPeerId] = useState(() => getStablePeerId());
   const [initialAudioPrefs] = useState(() => loadAudioPrefs());
   const [name, setName] = useState(() => {
     try {
@@ -376,6 +380,9 @@ export default function VoiceRoomApp({ embedded = false }) {
   const prevPeersRef = useRef([]);
   const chatEndRef = useRef(null);
   const wakeLockRef = useRef(null);
+  const pollNowRef = useRef(null);
+  const lastHiddenAtRef = useRef(0);
+  const micRecoveryRef = useRef(null);
   const stateRef = useRef({});
 
   const effectiveMicLive =
@@ -531,11 +538,42 @@ export default function VoiceRoomApp({ embedded = false }) {
     requestWake();
 
     const onVis = () => {
-      if (audioCtxRef.current?.state === 'suspended') {
+      if (document.visibilityState === 'hidden') {
+        lastHiddenAtRef.current = Date.now();
+        return;
+      }
+      if (audioCtxRef.current && (audioCtxRef.current.state === 'suspended' || audioCtxRef.current.state === 'interrupted')) {
         audioCtxRef.current.resume().catch(() => {});
       }
+      document.querySelectorAll('audio').forEach((el) => {
+        if (el.paused && el.srcObject) el.play?.().catch(() => {});
+      });
       if (document.visibilityState === 'visible') {
         requestWake();
+        const rawTr = rawMicStreamRef.current?.getAudioTracks()?.[0];
+        if (stateRef.current?.hasMic && (!rawTr || rawTr.readyState === 'ended')) {
+          micRecoveryRef.current?.();
+        }
+        const wasHiddenLong = lastHiddenAtRef.current > 0 && Date.now() - lastHiddenAtRef.current > 6000;
+        lastHiddenAtRef.current = 0;
+        if (wasHiddenLong) {
+          Object.entries(pcsRef.current).forEach(([id, pc]) => {
+            if (
+              pc.signalingState === 'closed' ||
+              (pc.iceConnectionState !== 'connected' && pc.iceConnectionState !== 'completed')
+            ) {
+              try {
+                pc.close();
+              } catch {
+                // ignore
+              }
+              delete pcsRef.current[id];
+              delete dcsRef.current[id];
+              delete pendingIceRef.current[id];
+            }
+          });
+        }
+        pollNowRef.current?.();
       }
     };
     document.addEventListener('visibilitychange', onVis);
@@ -762,6 +800,8 @@ export default function VoiceRoomApp({ embedded = false }) {
       attachLocalTrackToPeers,
     ]
   );
+
+  micRecoveryRef.current = () => enableMicrophone(selectedDeviceId);
 
   // Live VU meter + self voice-activity detection
   useEffect(() => {
@@ -1049,6 +1089,9 @@ export default function VoiceRoomApp({ embedded = false }) {
       setMessages([]);
       setInRoom(false);
       setRoomCode('');
+      if (notifyServer) {
+        setPeerId(createFreshPeerId());
+      }
     },
     [stopMicrophone]
   );
@@ -1142,6 +1185,22 @@ export default function VoiceRoomApp({ embedded = false }) {
         });
 
         for (const p of nextPeers) {
+          const existingPc = pcsRef.current[p.peerId];
+          const isDead =
+            existingPc &&
+            (existingPc.signalingState === 'closed' ||
+              ['failed', 'closed'].includes(existingPc.connectionState) ||
+              ['failed', 'closed'].includes(existingPc.iceConnectionState));
+          if (isDead) {
+            try {
+              existingPc.close();
+            } catch {
+              // ignore
+            }
+            delete pcsRef.current[p.peerId];
+            delete dcsRef.current[p.peerId];
+            delete pendingIceRef.current[p.peerId];
+          }
           if (!pcsRef.current[p.peerId]) {
             const shouldInit = st.peerId < p.peerId;
             await ensurePeerConnection(p, shouldInit);
@@ -1182,6 +1241,21 @@ export default function VoiceRoomApp({ embedded = false }) {
             continue;
           }
           let pc = pcsRef.current[fromId];
+          if (
+            pc &&
+            sig.signalType === 'offer' &&
+            (pc.signalingState === 'closed' ||
+              ['failed', 'closed', 'disconnected'].includes(pc.iceConnectionState))
+          ) {
+            try {
+              pc.close();
+            } catch {
+              // ignore
+            }
+            delete pcsRef.current[fromId];
+            delete dcsRef.current[fromId];
+            pc = null;
+          }
           if (!pc && sig.signalType === 'offer') {
             pc = await ensurePeerConnection({ peerId: fromId, name: sig.fromName || 'Misafir' }, false);
           }
@@ -1209,6 +1283,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       }
     };
 
+    pollNowRef.current = tick;
     tick();
 
     // Use Web Worker interval when available so background tab stays active (850ms for snappy chat/signals)
@@ -1241,6 +1316,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     window.addEventListener('beforeunload', onUnload);
     return () => {
       cancelled = true;
+      pollNowRef.current = null;
       if (worker) {
         worker.terminate();
         if (worker._blobUrl) URL.revokeObjectURL(worker._blobUrl);
@@ -1362,6 +1438,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     const id = setInterval(check, 2000);
     return () => {
       cancelled = true;
+      pollNowRef.current = null;
       clearInterval(id);
     };
   }, [kickedState, peerId, handleJoinRoom]);
