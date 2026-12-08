@@ -267,8 +267,9 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
       wantedWebAudioRef.current = false;
       el.muted = true;
       el.volume = 0;
-      if (boostRef.current.gain) {
-        boostRef.current.gain.gain.value = 0;
+      if (boostRef.current.ctx) {
+        boostRef.current.ctx.close().catch(() => {});
+        boostRef.current = { ctx: null, gain: null, stream: null };
       }
       return;
     }
@@ -279,8 +280,9 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
     if (!useWebAudio) {
       el.muted = false;
       el.volume = Math.max(0, Math.min(1, volume));
-      if (boostRef.current.gain) {
-        boostRef.current.gain.gain.value = 0;
+      if (boostRef.current.ctx) {
+        boostRef.current.ctx.close().catch(() => {});
+        boostRef.current = { ctx: null, gain: null, stream: null };
       }
       return;
     }
