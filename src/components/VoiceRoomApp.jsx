@@ -8,7 +8,6 @@ import {
   Crown,
   Download,
   FileDown,
-  Film,
   HeadphoneOff,
   Headphones,
   Image as ImageIcon,
@@ -25,10 +24,8 @@ import {
   MonitorOff,
   Music2,
   Paperclip,
-  Pause,
   PhoneOff,
   PictureInPicture2,
-  Play,
   Plus,
   Radio,
   Send,
@@ -125,13 +122,6 @@ const SOUNDBOARD_PRESETS = [
   { id: 'tada', label: 'Tada!', emoji: '🎉' },
   { id: 'oof', label: 'Bip', emoji: '🔊' },
 ];
-
-function extractYouTubeId(raw = '') {
-  const m = String(raw).match(
-    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
-  );
-  return m ? m[1] : '';
-}
 
 function formatElapsed(sec = 0) {
   const s = Math.max(0, Math.floor(sec));
@@ -681,12 +671,6 @@ export default function VoiceRoomApp({ embedded = false }) {
   });
   const soundFileInputRef = useRef(null);
 
-  const [showWatchModal, setShowWatchModal] = useState(false);
-  const [watchInput, setWatchInput] = useState('');
-  const [watchState, setWatchState] = useState(null); // { url, ytId, playing, time, by }
-  const watchVideoRef = useRef(null);
-  const watchSuppressRef = useRef(false);
-
   const [showPollModal, setShowPollModal] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState(['', '']);
@@ -741,6 +725,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const lastHiddenAtRef = useRef(0);
   const micRecoveryRef = useRef(null);
   const syncMicTrackRef = useRef(null);
+  const autoPipRef = useRef(null);
   const stateRef = useRef({});
 
   const effectiveMicLive =
@@ -948,6 +933,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       if (document.visibilityState === 'hidden') {
         lastHiddenAtRef.current = Date.now();
         syncMicTrackRef.current?.();
+        autoPipRef.current?.();
         return;
       }
       if (audioCtxRef.current && (audioCtxRef.current.state === 'suspended' || audioCtxRef.current.state === 'interrupted')) {
@@ -1332,30 +1318,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                 (stateRef.current.masterVolPct ?? 100) / 100
               );
             }
-          } else if (parsed?.type === 'watch_sync') {
-            if (!parsed.url) {
-              setWatchState(null);
-            } else {
-              watchSuppressRef.current = true;
-              setWatchState({
-                url: parsed.url,
-                ytId: parsed.ytId || extractYouTubeId(parsed.url),
-                playing: Boolean(parsed.playing),
-                time: Number(parsed.time) || 0,
-                by: parsed.by || remoteName || 'Misafir',
-              });
-              const v = watchVideoRef.current;
-              if (v && !parsed.ytId) {
-                if (Math.abs((v.currentTime || 0) - (Number(parsed.time) || 0)) > 1.5) {
-                  v.currentTime = Number(parsed.time) || 0;
-                }
-                if (parsed.playing) v.play?.().catch(() => {});
-                else v.pause?.();
-              }
-              setTimeout(() => {
-                watchSuppressRef.current = false;
-              }, 350);
-            }
           } else if (parsed?.type === 'poll' && parsed.poll) {
             appendChat({
               id: parsed.id || `poll-${Date.now()}`,
@@ -1633,9 +1595,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       setRoomCode('');
       setRoomPasscode('');
       setCopiedPass(false);
-      setWatchState(null);
       setShowSoundboard(false);
-      setShowWatchModal(false);
       setShowPollModal(false);
       setShowRoomInfo(false);
       setDmTargetId('');
@@ -1801,22 +1761,6 @@ export default function VoiceRoomApp({ embedded = false }) {
             if (p.type === 'soundboard' && p.id) {
               if (!st.deafened) {
                 playSoundboardEffect(p.id, p.dataUrl || '', (st.masterVolPct ?? 100) / 100);
-              }
-            } else if (p.type === 'watch_sync') {
-              if (!p.url) {
-                setWatchState(null);
-              } else {
-                watchSuppressRef.current = true;
-                setWatchState({
-                  url: p.url,
-                  ytId: p.ytId || extractYouTubeId(p.url),
-                  playing: Boolean(p.playing),
-                  time: Number(p.time) || 0,
-                  by: p.by || sig.fromName || 'Misafir',
-                });
-                setTimeout(() => {
-                  watchSuppressRef.current = false;
-                }, 350);
               }
             } else if (p.type === 'poll' && p.poll) {
               appendChat({
@@ -2256,39 +2200,6 @@ export default function VoiceRoomApp({ embedded = false }) {
       }
       return next;
     });
-  };
-
-  const syncWatchEvent = useCallback(
-    (nextState) => {
-      if (!nextState) {
-        setWatchState(null);
-        broadcastRoomEvent({ type: 'watch_sync', url: '' });
-        return;
-      }
-      setWatchState(nextState);
-      broadcastRoomEvent({ type: 'watch_sync', ...nextState });
-    },
-    [broadcastRoomEvent]
-  );
-
-  const handleStartWatch = (e) => {
-    e?.preventDefault();
-    const raw = watchInput.trim();
-    if (!/^https?:\/\//i.test(raw)) {
-      setError('Geçerli bir http/https video veya YouTube linki gir.');
-      return;
-    }
-    const ytId = extractYouTubeId(raw);
-    const next = {
-      url: raw,
-      ytId,
-      playing: true,
-      time: 0,
-      by: name.trim() || 'Misafir',
-    };
-    syncWatchEvent(next);
-    setWatchInput('');
-    setShowWatchModal(false);
   };
 
   const handleCreatePoll = (e) => {
@@ -3000,6 +2911,30 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   }, [displayedScreenEntry, renderDocPipContent]);
 
+  autoPipRef.current = () => {
+    if (!inRoom || pipOpen || !inAppPopupEnabled) return;
+    togglePipOverlay();
+  };
+
+  // Register Chrome 120+ Auto-Picture-in-Picture handler when user switches tab
+  useEffect(() => {
+    if (!inRoom || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return undefined;
+    try {
+      navigator.mediaSession.setActionHandler('enterpictureinpicture', () => {
+        if (!pipOpen) togglePipOverlay();
+      });
+    } catch {
+      // ignore on browsers without enterpictureinpicture action
+    }
+    return () => {
+      try {
+        navigator.mediaSession.setActionHandler('enterpictureinpicture', null);
+      } catch {
+        // ignore
+      }
+    };
+  }, [inRoom, pipOpen, togglePipOverlay]);
+
   // Keep PiP hidden screen video synced with active screen share
   useEffect(() => {
     const sv = pipScreenVideoRef.current;
@@ -3579,7 +3514,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           {displayedScreenEntry && (
             <div
               ref={screenStageRef}
-              className={`mb-4 overflow-hidden rounded-3xl border border-sky-400/35 bg-black/95 shadow-2xl ${
+              className={`mb-3 shrink-0 overflow-hidden rounded-3xl border border-sky-400/35 bg-black/95 shadow-2xl ${
                 screenExpanded
                   ? forceLandscape
                     ? 'fixed top-1/2 left-1/2 z-[999] flex h-[100dvw] w-[100dvh] -translate-x-1/2 -translate-y-1/2 rotate-90 flex-col rounded-none border-0 bg-[#05070c]'
@@ -3645,7 +3580,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                   if (screenExpanded) setScreenControlsVisible((v) => !v);
                 }}
                 className={`relative bg-black ${
-                  screenExpanded ? 'min-h-0 flex-1' : 'aspect-video max-h-[380px] w-full'
+                  screenExpanded ? 'min-h-0 flex-1' : 'h-[205px] w-full sm:h-auto sm:aspect-video sm:max-h-[360px]'
                 }`}
               >
                 <ScreenVideoTile
@@ -3687,91 +3622,6 @@ export default function VoiceRoomApp({ embedded = false }) {
           {error && (
             <div className="mb-4 rounded-xl border border-rose-400/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-300">
               {error}
-            </div>
-          )}
-
-          {watchState && (
-            <div className="mb-4 overflow-hidden rounded-3xl border border-violet-400/35 bg-black/90 shadow-2xl">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0d1019] px-3.5 py-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-violet-200">
-                  <Film className="h-4 w-4 text-violet-400" />
-                  <span>Birlikte İzle · {watchState.by}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {!watchState.ytId && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        syncWatchEvent({
-                          ...watchState,
-                          playing: !watchState.playing,
-                          time: watchVideoRef.current?.currentTime || watchState.time || 0,
-                          by: name.trim() || 'Misafir',
-                        })
-                      }
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-semibold text-white/85 hover:bg-white/10"
-                    >
-                      {watchState.playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                      <span>{watchState.playing ? 'Duraklat' : 'Oynat'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => syncWatchEvent(null)}
-                    className="cursor-pointer rounded-lg bg-rose-500/80 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-rose-500"
-                  >
-                    Kapat
-                  </button>
-                </div>
-              </div>
-              <div className="aspect-video max-h-[340px] w-full bg-black">
-                {watchState.ytId ? (
-                  <iframe
-                    src={`https://www.youtube.com/embed/${watchState.ytId}?autoplay=${watchState.playing ? 1 : 0}&rel=0`}
-                    title="Birlikte İzle"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    className="h-full w-full border-0"
-                  />
-                ) : (
-                  <video
-                    ref={watchVideoRef}
-                    src={watchState.url}
-                    controls
-                    playsInline
-                    onPlay={(e) => {
-                      if (!watchSuppressRef.current) {
-                        syncWatchEvent({
-                          ...watchState,
-                          playing: true,
-                          time: e.currentTarget.currentTime || 0,
-                          by: name.trim() || 'Misafir',
-                        });
-                      }
-                    }}
-                    onPause={(e) => {
-                      if (!watchSuppressRef.current) {
-                        syncWatchEvent({
-                          ...watchState,
-                          playing: false,
-                          time: e.currentTarget.currentTime || 0,
-                          by: name.trim() || 'Misafir',
-                        });
-                      }
-                    }}
-                    onSeeked={(e) => {
-                      if (!watchSuppressRef.current) {
-                        syncWatchEvent({
-                          ...watchState,
-                          time: e.currentTarget.currentTime || 0,
-                          by: name.trim() || 'Misafir',
-                        });
-                      }
-                    }}
-                    className="h-full w-full object-contain"
-                  />
-                )}
-              </div>
             </div>
           )}
 
@@ -4681,23 +4531,24 @@ export default function VoiceRoomApp({ embedded = false }) {
           </span>
         </div>
 
-        <div className="mx-auto flex flex-wrap items-center justify-center gap-1.5 sm:mx-0 sm:gap-2">
+        <div className="mx-auto flex flex-nowrap items-center justify-center gap-1 sm:mx-0 sm:gap-2">
           {micPermission !== 'granted' ? (
             <button
               type="button"
               disabled={micPermission === 'pending'}
               onClick={() => enableMicrophone()}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-emerald-400/45 bg-emerald-500/20 px-4 py-2.5 text-xs font-semibold text-emerald-200 transition-all hover:bg-emerald-500/30"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-emerald-400/45 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 transition-all hover:bg-emerald-500/30 sm:gap-2 sm:px-4 sm:py-2.5"
             >
               <Mic className="h-4 w-4" />
-              <span>Mikrofon İzni Ver</span>
+              <span className="hidden sm:inline">Mikrofon İzni Ver</span>
+              <span className="sm:hidden">Mikrofon</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setMuted((v) => !v)}
               title={muted ? 'Mikrofonu Aç' : 'Mikrofonu Sustur'}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-semibold transition-all ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-semibold transition-all sm:px-4 sm:py-2.5 ${
                 effectiveMicLive
                   ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
                   : 'border-rose-400/45 bg-rose-500/20 text-rose-200'
@@ -4714,7 +4565,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={() => setDeafened((v) => !v)}
             title={deafened ? 'Sesi Aç' : 'Sağırlaştır'}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
               deafened
                 ? 'border-rose-400/45 bg-rose-500/20 text-rose-200'
                 : 'border-white/12 bg-white/5 text-white/80 hover:bg-white/10'
@@ -4727,7 +4578,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={() => setPushToTalk((v) => !v)}
             title={`Bas-Konuş (${pttKey.label})`}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
               pushToTalk
                 ? 'border-amber-400/45 bg-amber-500/20 text-amber-200'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -4741,7 +4592,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={toggleNoiseSuppression}
             title="Gürültü Azaltma"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
               noiseSuppression
                 ? 'border-sky-400/45 bg-sky-500/20 text-sky-200'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -4755,7 +4606,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             type="button"
             onClick={startScreenShare}
             title={screenSharing ? 'Ekran Paylaşımını Durdur' : 'Ekran Paylaş'}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
               screenSharing
                 ? 'border-sky-400/55 bg-sky-500/25 text-sky-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -4767,12 +4618,9 @@ export default function VoiceRoomApp({ embedded = false }) {
 
           <button
             type="button"
-            onClick={() => {
-              setShowSoundboard((v) => !v);
-              setShowWatchModal(false);
-            }}
+            onClick={() => setShowSoundboard((v) => !v)}
             title="Ses Tahtası (Soundboard)"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-all ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
               showSoundboard
                 ? 'border-amber-400/55 bg-amber-500/25 text-amber-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -4784,26 +4632,9 @@ export default function VoiceRoomApp({ embedded = false }) {
 
           <button
             type="button"
-            onClick={() => {
-              setShowWatchModal((v) => !v);
-              setShowSoundboard(false);
-            }}
-            title="Birlikte Video İzle (Watch Together)"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-all ${
-              watchState || showWatchModal
-                ? 'border-violet-400/55 bg-violet-500/25 text-violet-100'
-                : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
-            }`}
-          >
-            <Film className="h-4 w-4" />
-            <span className="hidden md:inline">İzle</span>
-          </button>
-
-          <button
-            type="button"
             onClick={togglePipOverlay}
             title={pipOpen ? 'Yüzen Popup Penceresini Kapat' : 'Yüzen Popup (Üstte Tut) Aç'}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
               pipOpen
                 ? 'border-amber-400/55 bg-amber-500/25 text-amber-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -4816,7 +4647,14 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         {/* Hidden PiP Canvas & Video elements */}
         <canvas ref={pipCanvasRef} width={480} height={270} className="hidden" />
-        <video ref={pipVideoRef} autoPlay playsInline muted className="sr-only pointer-events-none" />
+        <video
+          ref={pipVideoRef}
+          autoPlay
+          playsInline
+          muted
+          autoPictureInPicture
+          className="sr-only pointer-events-none"
+        />
         <video ref={pipScreenVideoRef} autoPlay playsInline muted className="sr-only pointer-events-none" />
 
         {/* Soundboard Popover */}
@@ -4886,43 +4724,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                 ))}
               </div>
             )}
-          </div>
-        )}
-
-        {/* Watch Together Modal */}
-        {showWatchModal && (
-          <div className="fixed right-3 bottom-16 z-40 w-[calc(100%-1.5rem)] max-w-sm rounded-3xl border border-white/15 bg-[#0e1018]/95 p-4 shadow-2xl backdrop-blur-2xl sm:right-6">
-            <div className="mb-2.5 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-200">
-                <Film className="h-4 w-4" />
-                Ortak Video İzle
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowWatchModal(false)}
-                className="cursor-pointer rounded-full p-1 text-white/50 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <p className="mb-2.5 text-[11px] text-white/60">
-              YouTube veya doğrudan video (.mp4/.webm) linki yapıştır; odadaki herkesle senkronize açılsın.
-            </p>
-            <form onSubmit={handleStartWatch} className="flex gap-1.5">
-              <input
-                type="url"
-                value={watchInput}
-                onChange={(e) => setWatchInput(e.target.value)}
-                placeholder="https://youtube.com/watch?v=..."
-                className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/40 px-3 py-2 text-xs text-white placeholder-white/35"
-              />
-              <button
-                type="submit"
-                className="cursor-pointer rounded-xl bg-violet-400 px-3.5 py-2 text-xs font-semibold text-black"
-              >
-                Aç
-              </button>
-            </form>
           </div>
         )}
 
