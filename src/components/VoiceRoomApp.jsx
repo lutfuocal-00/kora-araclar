@@ -2986,25 +2986,6 @@ export default function VoiceRoomApp({ embedded = false }) {
     togglePipOverlay();
   };
 
-  // Register Chrome 120+ Auto-Picture-in-Picture handler when user switches tab
-  useEffect(() => {
-    if (!inRoom || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return undefined;
-    try {
-      navigator.mediaSession.setActionHandler('enterpictureinpicture', () => {
-        if (!pipOpen) togglePipOverlay();
-      });
-    } catch {
-      // ignore on browsers without enterpictureinpicture action
-    }
-    return () => {
-      try {
-        navigator.mediaSession.setActionHandler('enterpictureinpicture', null);
-      } catch {
-        // ignore
-      }
-    };
-  }, [inRoom, pipOpen, togglePipOverlay]);
-
   // Keep PiP hidden screen video synced with active screen share
   useEffect(() => {
     const sv = pipScreenVideoRef.current;
@@ -4719,13 +4700,11 @@ export default function VoiceRoomApp({ embedded = false }) {
         <canvas ref={pipCanvasRef} width={480} height={270} className="hidden" />
         <video
           ref={pipVideoRef}
-          autoPlay
           playsInline
           muted
-          autoPictureInPicture
           className="sr-only pointer-events-none"
         />
-        <video ref={pipScreenVideoRef} autoPlay playsInline muted className="sr-only pointer-events-none" />
+        <video ref={pipScreenVideoRef} playsInline muted className="sr-only pointer-events-none" />
 
         {/* Soundboard Popover */}
         {showSoundboard && (
