@@ -788,6 +788,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const musicFileInputRef = useRef(null);
   const musicTabStreamRef = useRef(null);
   const musicLocalFilesRef = useRef({});
+  const musicWebAudioRef = useRef(null);
   const musicHistoryRef = useRef([]);
   const musicAnchorRef = useRef({ position: 0, updatedAt: 0 });
   const musicWakeSyncRef = useRef(null);
@@ -1709,7 +1710,11 @@ export default function VoiceRoomApp({ embedded = false }) {
       }
       if (musicTabStreamRef.current) {
         musicTabStreamRef.current.getAudioTracks().forEach((mTrack) => {
-          pc.addTrack(mTrack, musicTabStreamRef.current);
+          pc._koraMusicSender = pc.addTrack(mTrack, musicTabStreamRef.current);
+        });
+      } else if (musicWebAudioRef.current?.dest?.stream) {
+        musicWebAudioRef.current.dest.stream.getAudioTracks().forEach((mTrack) => {
+          pc._koraMusicSender = pc.addTrack(mTrack, musicWebAudioRef.current.dest.stream);
         });
       }
 
@@ -1883,6 +1888,10 @@ export default function VoiceRoomApp({ embedded = false }) {
       if (musicTabStreamRef.current) {
         musicTabStreamRef.current.getTracks().forEach((t) => t.stop());
         musicTabStreamRef.current = null;
+      }
+      if (musicWebAudioRef.current?.ctx) {
+        musicWebAudioRef.current.ctx.close().catch(() => {});
+        musicWebAudioRef.current = null;
       }
       Object.values(musicLocalFilesRef.current).forEach((entry) => {
         if (entry?.blobUrl) URL.revokeObjectURL(entry.blobUrl);
@@ -3035,7 +3044,69 @@ export default function VoiceRoomApp({ embedded = false }) {
       audio.load();
     }
 
-    audio.volume = deafened || musicMuted ? 0 : Math.max(0, Math.min(1, musicVolumePct / 100));
+    const localVol = deafened || musicMuted ? 0 : Math.max(0, Math.min(1, musicVolumePct / 100));
+    const isHostWebRtcAudio =
+      (musicTrack.source === 'audius' || musicTrack.source === 'local') && musicOwnerPeerId === peerId;
+
+    if (isHostWebRtcAudio) {
+      try {
+        if (!musicWebAudioRef.current) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx({ latencyHint: 'playback' });
+            const dest = ctx.createMediaStreamDestination();
+            const localGain = ctx.createGain();
+            localGain.gain.value = localVol;
+            localGain.connect(ctx.destination);
+            ctx.onstatechange = () => {
+              if (ctx.state === 'suspended' && musicSyncRef.current?.playing) {
+                ctx.resume().catch(() => {});
+              }
+            };
+            musicWebAudioRef.current = { ctx, dest, localGain };
+          }
+        }
+        const mwa = musicWebAudioRef.current;
+        if (mwa) {
+          if (mwa.ctx.state === 'suspended' && musicPlaying) {
+            mwa.ctx.resume().catch(() => {});
+          }
+          mwa.localGain.gain.value = localVol;
+          if (!audio.dataset.webAudioWired) {
+            const srcNode = mwa.ctx.createMediaElementSource(audio);
+            srcNode.connect(mwa.dest);
+            srcNode.connect(mwa.localGain);
+            audio.dataset.webAudioWired = '1';
+          }
+          audio.volume = 1;
+          const outTrack = mwa.dest.stream.getAudioTracks()[0];
+          if (outTrack) {
+            Object.values(pcsRef.current).forEach((pc) => {
+              if (pc._koraMusicSender) {
+                if (pc._koraMusicSender.track !== outTrack) {
+                  pc._koraMusicSender.replaceTrack(outTrack).catch(() => {});
+                }
+              } else {
+                const sender = pc.addTrack(outTrack, mwa.dest.stream);
+                pc._koraMusicSender = sender;
+                try {
+                  const params = sender.getParameters();
+                  if (!params.encodings) params.encodings = [{}];
+                  params.encodings[0].maxBitrate = 128000;
+                  sender.setParameters(params).catch(() => {});
+                } catch {
+                  // ignore
+                }
+              }
+            });
+          }
+        }
+      } catch {
+        audio.volume = localVol;
+      }
+    } else {
+      audio.volume = localVol;
+    }
 
     const anchor = musicAnchorRef.current;
     const elapsed = musicPlaying && anchor.updatedAt ? Math.max(0, (Date.now() - anchor.updatedAt) / 1000) : 0;
@@ -3053,7 +3124,20 @@ export default function VoiceRoomApp({ embedded = false }) {
     } else {
       audio.pause();
     }
-  }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened]);
+  }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened, musicOwnerPeerId, peerId]);
+
+  // Mute/clear Host WebRTC music sender when stopped or switched to YouTube
+  useEffect(() => {
+    const activeHostStream =
+      musicTrack && (musicTrack.source === 'audius' || musicTrack.source === 'local') && musicOwnerPeerId === peerId;
+    if (!activeHostStream && !musicTabBroadcasting) {
+      Object.values(pcsRef.current).forEach((pc) => {
+        if (pc._koraMusicSender?.track) {
+          pc._koraMusicSender.replaceTrack(null).catch(() => {});
+        }
+      });
+    }
+  }, [musicTrack, musicOwnerPeerId, peerId, musicTabBroadcasting]);
 
   // Keep a stable initial videoId for the YouTube iframe so subsequent skips use loadVideoById without reloading in background
   useEffect(() => {
@@ -5670,8 +5754,12 @@ export default function VoiceRoomApp({ embedded = false }) {
           </button>
         </div>
 
-        {/* Conditional Room Music <audio> element (mounted only when non-YouTube track active to preserve mobile Call Volume) */}
-        {musicTrack && musicTrack.source !== 'youtube' && (
+        {/* Conditional Room Music <audio> element:
+            - Host mounts it for audius/local/url (and pipes audius/local into WebRTC so mobile background peers hear it like voice!)
+            - Peers only mount it for external non-WebRTC URLs */}
+        {musicTrack &&
+          musicTrack.source !== 'youtube' &&
+          (musicOwnerPeerId === peerId || (musicTrack.source !== 'audius' && musicTrack.source !== 'local')) && (
           <audio
             key={musicTrack.id}
             ref={musicAudioRef}

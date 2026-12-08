@@ -42,7 +42,7 @@ async function searchAudius(query, seedAudiusId = '', isMix = false) {
         item.artwork?.['150x150'] ||
         item.user?.profile_picture?.['150x150'] ||
         '',
-      streamUrl: `${host}/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=KoraSes`,
+      streamUrl: `/api/music-stream?id=${encodeURIComponent(item.id)}`,
     }));
 
   if (isMix) {
