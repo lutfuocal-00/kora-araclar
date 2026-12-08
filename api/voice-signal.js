@@ -10,7 +10,7 @@ import {
 
 const ROOM_PREFIX = 'kora:voice:room:';
 const LOCK_PREFIX = 'kora:voice:lock:';
-const INBOX_PREFIX = 'kora:voice:inbox:';
+const INBOX_PREFIX = 'kora:voice:inbox:v2:';
 const PEER_TTL_MS = 45_000;
 const ROOM_MAX_PEERS = 8;
 
@@ -71,12 +71,14 @@ async function writeLock(redis, roomCode, mem, lockObj) {
 async function pushInbox(redis, targetPeerId, mem, msg) {
   const inboxKey = `${INBOX_PREFIX}${targetPeerId}`;
   if (redis) {
-    const existing = await redis.get(inboxKey);
-    const list = Array.isArray(existing) ? existing : [];
-    await redis.set(inboxKey, [...list, msg].slice(-50), { ex: 45 });
+    const p = redis.pipeline();
+    p.rpush(inboxKey, JSON.stringify(msg));
+    p.ltrim(inboxKey, -80, -1);
+    p.expire(inboxKey, 45);
+    await p.exec();
   } else {
     const list = mem.inboxes.get(inboxKey) || [];
-    mem.inboxes.set(inboxKey, [...list, msg].slice(-50));
+    mem.inboxes.set(inboxKey, [...list, msg].slice(-80));
   }
 }
 
@@ -227,10 +229,24 @@ export default async function handler(req, res) {
       const inboxKey = `${INBOX_PREFIX}${peerId}`;
       let signals = [];
       if (redis) {
-        const rawSig = await redis.get(inboxKey);
-        if (Array.isArray(rawSig) && rawSig.length > 0) {
-          signals = rawSig;
-          await redis.del(inboxKey);
+        const p = redis.pipeline();
+        p.lrange(inboxKey, 0, -1);
+        p.del(inboxKey);
+        const [rawItems] = await p.exec();
+        if (Array.isArray(rawItems) && rawItems.length > 0) {
+          signals = rawItems
+            .map((item) => {
+              if (item && typeof item === 'object') return item;
+              if (typeof item === 'string') {
+                try {
+                  return JSON.parse(item);
+                } catch {
+                  return null;
+                }
+              }
+              return null;
+            })
+            .filter(Boolean);
         }
       } else {
         signals = mem.inboxes.get(inboxKey) || [];

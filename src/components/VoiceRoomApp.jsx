@@ -367,6 +367,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const dcsRef = useRef({});
   const pendingIceRef = useRef({});
   const iceRestartTimersRef = useRef({});
+  const signalQueueRef = useRef(Promise.resolve());
   const fileInputRef = useRef(null);
   const mediaInputRef = useRef(null);
   const chunkBufferRef = useRef({});
@@ -828,25 +829,33 @@ export default function VoiceRoomApp({ embedded = false }) {
     return () => cancelAnimationFrame(raf);
   }, [micPermission]);
 
-  const sendSignal = useCallback(async (toPeerId, signalType, payload) => {
-    const st = stateRef.current;
-    try {
-      await fetch('/api/voice-signal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'signal',
-          peerId: st.peerId,
-          fromName: st.name,
-          roomCode: st.roomCode,
-          toPeerId,
-          signalType,
-          payload,
-        }),
-      });
-    } catch {
-      // ignore
+  const sendSignal = useCallback((toPeerId, signalType, payload) => {
+    const run = async () => {
+      const st = stateRef.current;
+      try {
+        await fetch('/api/voice-signal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'signal',
+            peerId: st.peerId,
+            fromName: st.name,
+            roomCode: st.roomCode,
+            toPeerId,
+            signalType,
+            payload,
+          }),
+        });
+      } catch {
+        // ignore
+      }
+    };
+    if (signalType === 'offer' || signalType === 'answer' || signalType === 'ice') {
+      const next = signalQueueRef.current.then(run, run);
+      signalQueueRef.current = next;
+      return next;
     }
+    return run();
   }, []);
 
   const appendChat = useCallback((msg) => {
@@ -990,25 +999,24 @@ export default function VoiceRoomApp({ embedded = false }) {
             clearTimeout(iceRestartTimersRef.current[rpId]);
             delete iceRestartTimersRef.current[rpId];
           }
-        } else if (st === 'failed' || st === 'disconnected') {
-          if (!iceRestartTimersRef.current[rpId]) {
-            iceRestartTimersRef.current[rpId] = setTimeout(async () => {
-              delete iceRestartTimersRef.current[rpId];
-              const cur = pcsRef.current[rpId];
-              if (!cur || cur !== pc) return;
-              if (cur.iceConnectionState === 'connected' || cur.iceConnectionState === 'completed') return;
-              try {
-                if (stateRef.current.peerId < rpId && cur.signalingState === 'stable') {
-                  cur.restartIce?.();
-                  const offer = await cur.createOffer({ iceRestart: true });
-                  await cur.setLocalDescription(offer);
-                  sendSignal(rpId, 'offer', cur.localDescription);
-                }
-              } catch {
-                // ignore
+        } else if (!iceRestartTimersRef.current[rpId]) {
+          const delay = st === 'failed' ? 600 : st === 'disconnected' ? 3200 : 6000;
+          iceRestartTimersRef.current[rpId] = setTimeout(async () => {
+            delete iceRestartTimersRef.current[rpId];
+            const cur = pcsRef.current[rpId];
+            if (!cur || cur !== pc) return;
+            if (cur.iceConnectionState === 'connected' || cur.iceConnectionState === 'completed') return;
+            try {
+              if (stateRef.current.peerId < rpId && cur.signalingState === 'stable') {
+                cur.restartIce?.();
+                const offer = await cur.createOffer({ iceRestart: true });
+                await cur.setLocalDescription(offer);
+                sendSignal(rpId, 'offer', cur.localDescription);
               }
-            }, st === 'failed' ? 600 : 3200);
-          }
+            } catch {
+              // ignore
+            }
+          }, delay);
         }
       };
 
@@ -1040,6 +1048,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         }
       }
       pc._koraSettingUp = false;
+      updateIceUi();
 
       return pc;
     },
