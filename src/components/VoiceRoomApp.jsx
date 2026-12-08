@@ -21,12 +21,12 @@ import {
   Minimize2,
   Monitor,
   MonitorOff,
-  MousePointer2,
   Paperclip,
   PhoneOff,
   PictureInPicture2,
   Plus,
   Radio,
+  RotateCw,
   Send,
   Settings2,
   Shield,
@@ -487,8 +487,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [remoteScreenStreams, setRemoteScreenStreams] = useState({});
   const [focusedScreenPeer, setFocusedScreenPeer] = useState(null);
   const [screenExpanded, setScreenExpanded] = useState(false);
-  const [screenPointers, setScreenPointers] = useState({});
-  const [screenControlScope, setScreenControlScope] = useState('all'); // 'all' | 'none' | peerId
+  const [forceLandscape, setForceLandscape] = useState(false);
 
   // Floating Overlay / Popup customization
   const [overlayPosition, setOverlayPosition] = useState(() =>
@@ -537,7 +536,6 @@ export default function VoiceRoomApp({ embedded = false }) {
   const screenStageRef = useRef(null);
   const lastVoiceAtRef = useRef(0);
   const gateOpenRef = useRef(true);
-  const lastCursorSentRef = useRef(0);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const hpFilterRef = useRef(null);
@@ -1137,19 +1135,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                 self: false,
               });
             }
-          } else if (parsed?.type === 'cursor') {
-            setScreenPointers((prev) => ({
-              ...prev,
-              [remotePeerId]: {
-                x: Math.max(0, Math.min(1, Number(parsed.x) || 0)),
-                y: Math.max(0, Math.min(1, Number(parsed.y) || 0)),
-                name: parsed.name || remoteName || 'Misafir',
-                clicking: Boolean(parsed.clicking),
-                ts: Date.now(),
-              },
-            }));
-          } else if (parsed?.type === 'cursor_perm') {
-            setScreenControlScope(typeof parsed.scope === 'string' ? parsed.scope : 'all');
           }
         } catch {
           // ignore
@@ -2207,103 +2192,58 @@ export default function VoiceRoomApp({ embedded = false }) {
 
   const toggleScreenFullscreen = useCallback(async () => {
     const el = screenStageRef.current;
-    if (typeof document !== 'undefined' && document.fullscreenElement) {
-      await document.exitFullscreen().catch(() => {});
+    if (screenExpanded || (typeof document !== 'undefined' && document.fullscreenElement)) {
+      if (typeof document !== 'undefined' && document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => {});
+      }
+      try {
+        window.screen?.orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
       setScreenExpanded(false);
+      setForceLandscape(false);
       return;
     }
     if (el?.requestFullscreen) {
       try {
         await el.requestFullscreen();
         setScreenExpanded(true);
+        try {
+          await window.screen?.orientation?.lock?.('landscape');
+        } catch {
+          // ignore on desktop or iOS Safari
+        }
         return;
       } catch {
         // fallback to viewport overlay
       }
     }
-    setScreenExpanded((v) => !v);
-  }, []);
+    setScreenExpanded(true);
+    try {
+      await window.screen?.orientation?.lock?.('landscape');
+    } catch {
+      // ignore
+    }
+  }, [screenExpanded]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     const onFsChange = () => {
-      setScreenExpanded(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
-
-  // Expire stale remote screen cursors after 4s of inactivity
-  useEffect(() => {
-    if (!inRoom || Object.keys(screenPointers).length === 0) return undefined;
-    const timer = setInterval(() => {
-      const now = Date.now();
-      setScreenPointers((prev) => {
-        let changed = false;
-        const next = {};
-        Object.entries(prev).forEach(([k, v]) => {
-          if (now - v.ts < 4000) next[k] = v;
-          else changed = true;
-        });
-        return changed ? next : prev;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [inRoom, screenPointers]);
-
-  const broadcastCursor = useCallback(
-    (x, y, clicking = false) => {
-      const canPoint =
-        screenSharing ||
-        screenControlScope === 'all' ||
-        screenControlScope === peerId;
-      if (!canPoint) return;
-      const now = performance.now();
-      if (!clicking && now - lastCursorSentRef.current < 35) return;
-      lastCursorSentRef.current = now;
-
-      const pkt = JSON.stringify({
-        type: 'cursor',
-        x,
-        y,
-        clicking,
-        name: name.trim() || 'Misafir',
-      });
-      Object.values(dcsRef.current).forEach((dc) => {
-        if (dc?.readyState === 'open') {
-          try {
-            dc.send(pkt);
-          } catch {
-            // ignore
-          }
-        }
-      });
-      setScreenPointers((prev) => ({
-        ...prev,
-        [peerId]: {
-          x,
-          y,
-          clicking,
-          name: name.trim() || 'Sen',
-          ts: Date.now(),
-        },
-      }));
-    },
-    [screenSharing, screenControlScope, peerId, name]
-  );
-
-  const handleSetControlScope = useCallback((nextScope) => {
-    setScreenControlScope(nextScope);
-    const pkt = JSON.stringify({ type: 'cursor_perm', scope: nextScope });
-    Object.values(dcsRef.current).forEach((dc) => {
-      if (dc?.readyState === 'open') {
+      if (!document.fullscreenElement) {
+        setScreenExpanded(false);
+        setForceLandscape(false);
         try {
-          dc.send(pkt);
+          window.screen?.orientation?.unlock?.();
         } catch {
           // ignore
         }
+      } else {
+        setScreenExpanded(true);
       }
-    });
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
   const togglePipOverlay = useCallback(async () => {
@@ -2316,20 +2256,42 @@ export default function VoiceRoomApp({ embedded = false }) {
     const video = pipVideoRef.current;
     const canvas = pipCanvasRef.current;
     if (!video || !canvas || !document.pictureInPictureEnabled || !video.requestPictureInPicture) {
-      setError('Bu tarayıcı yüzen pencere (Picture-in-Picture) desteklemiyor.');
+      // Fallback on unsupported mobile browsers: open closable in-app floating popup
+      setInAppPopupEnabled(true);
+      setInAppPopupDismissed(false);
       return;
     }
     try {
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#090b12';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#34d399';
+        ctx.font = '600 15px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`Kora Ses • ${roomCode || 'Oda'}`, 20, 32);
+      }
       if (!video.srcObject && canvas.captureStream) {
         video.srcObject = canvas.captureStream(15);
       }
       await video.play().catch(() => {});
+      if (video.readyState < 1) {
+        await new Promise((resolve) => {
+          const done = () => {
+            video.removeEventListener('loadedmetadata', done);
+            resolve();
+          };
+          video.addEventListener('loadedmetadata', done, { once: true });
+          setTimeout(done, 450);
+        });
+      }
       await video.requestPictureInPicture();
       setPipOpen(true);
     } catch {
-      setError('Yüzen pencere açılamadı.');
+      // Fallback to closable in-app popup if PiP is blocked/unsupported
+      setInAppPopupEnabled(true);
+      setInAppPopupDismissed(false);
     }
-  }, []);
+  }, [roomCode]);
 
   // Keep PiP hidden screen video synced with active screen share
   useEffect(() => {
@@ -2838,7 +2800,11 @@ export default function VoiceRoomApp({ embedded = false }) {
             <div
               ref={screenStageRef}
               className={`mb-4 overflow-hidden rounded-3xl border border-sky-400/35 bg-black/95 shadow-2xl ${
-                screenExpanded ? 'fixed inset-0 z-[999] flex flex-col rounded-none border-0 bg-[#05070c]' : ''
+                screenExpanded
+                  ? forceLandscape
+                    ? 'fixed top-1/2 left-1/2 z-[999] flex h-[100dvw] w-[100dvh] -translate-x-1/2 -translate-y-1/2 rotate-90 flex-col rounded-none border-0 bg-[#05070c]'
+                    : 'fixed inset-0 z-[999] flex flex-col rounded-none border-0 bg-[#05070c]'
+                  : ''
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0d1019] px-3.5 py-2">
@@ -2847,22 +2813,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                   <span>{displayedScreenEntry.name}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {displayedScreenEntry.self && (
-                    <select
-                      value={screenControlScope}
-                      onChange={(e) => handleSetControlScope(e.target.value)}
-                      title="Ekranda İmleç/İşaretçi İzni"
-                      className="cursor-pointer rounded-lg border border-white/15 bg-black/50 px-2 py-1 text-[10px] font-medium text-white/85"
-                    >
-                      <option value="all">İmleç: Herkes</option>
-                      <option value="none">İmleç: Sadece Ben</option>
-                      {peers.map((p) => (
-                        <option key={p.peerId} value={p.peerId}>
-                          İmleç: {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
                   {screenEntries.length > 1 &&
                     screenEntries.map((entry) => (
                       <button
@@ -2878,6 +2828,21 @@ export default function VoiceRoomApp({ embedded = false }) {
                         {entry.self ? 'Sen' : entry.name}
                       </button>
                     ))}
+                  {screenExpanded && (
+                    <button
+                      type="button"
+                      onClick={() => setForceLandscape((v) => !v)}
+                      title="Yatay / Dikey Döndür (Mobil Film Modu)"
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-medium ${
+                        forceLandscape
+                          ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
+                          : 'border-white/15 bg-white/5 text-white/85 hover:text-white'
+                      }`}
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      <span>{forceLandscape ? 'Dikey' : 'Yatay'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={toggleScreenFullscreen}
@@ -2903,27 +2868,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                 </div>
               </div>
               <div
-                onPointerMove={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  if (rect.width > 0 && rect.height > 0) {
-                    broadcastCursor(
-                      (e.clientX - rect.left) / rect.width,
-                      (e.clientY - rect.top) / rect.height,
-                      false
-                    );
-                  }
-                }}
-                onPointerDown={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  if (rect.width > 0 && rect.height > 0) {
-                    broadcastCursor(
-                      (e.clientX - rect.left) / rect.width,
-                      (e.clientY - rect.top) / rect.height,
-                      true
-                    );
-                  }
-                }}
-                className={`relative select-none bg-black ${
+                className={`relative bg-black ${
                   screenExpanded ? 'min-h-0 flex-1' : 'aspect-video max-h-[380px] w-full'
                 }`}
               >
@@ -2931,32 +2876,6 @@ export default function VoiceRoomApp({ embedded = false }) {
                   stream={displayedScreenEntry.stream}
                   className="h-full w-full object-contain"
                 />
-                {/* Live Multi-User Screen Cursors & Name Badges */}
-                {Object.entries(screenPointers).map(([pid, ptr]) => (
-                  <div
-                    key={pid}
-                    style={{ left: `${ptr.x * 100}%`, top: `${ptr.y * 100}%` }}
-                    className="pointer-events-none absolute z-20 -translate-x-1 -translate-y-1 transition-all duration-75"
-                  >
-                    {ptr.clicking && (
-                      <span className="absolute -top-2 -left-2 h-6 w-6 animate-ping rounded-full bg-amber-400/60" />
-                    )}
-                    <MousePointer2
-                      className={`h-4 w-4 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] ${
-                        pid === peerId ? 'text-emerald-300' : 'text-amber-300'
-                      }`}
-                    />
-                    <span
-                      className={`mt-0.5 ml-2 inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold shadow-lg ${
-                        pid === peerId
-                          ? 'border-emerald-400/50 bg-emerald-500/90 text-black'
-                          : 'border-amber-400/50 bg-amber-400/95 text-black'
-                      }`}
-                    >
-                      {ptr.name}
-                    </span>
-                  </div>
-                ))}
               </div>
             </div>
           )}
