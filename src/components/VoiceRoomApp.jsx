@@ -981,8 +981,17 @@ export default function VoiceRoomApp({ embedded = false }) {
     const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
+      const tabTracks = musicTabStreamRef.current?.getAudioTracks() || [];
+      const screenTracks = localScreenStreamRef.current?.getAudioTracks() || [];
       Object.values(pcsRef.current).forEach((pc) => {
-        const sender = pc.getSenders().find((s) => s.track?.kind === 'audio' || !s.track);
+        const sender =
+          pc._koraMicSender ||
+          pc.getSenders().find(
+            (s) =>
+              (s.track?.kind === 'audio' || !s.track) &&
+              !tabTracks.includes(s.track) &&
+              !screenTracks.includes(s.track)
+          );
         if (sender && sender.track !== preferredTrack) {
           sender.replaceTrack(preferredTrack).catch(() => {});
         }
@@ -1002,8 +1011,17 @@ export default function VoiceRoomApp({ embedded = false }) {
     const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
+      const tabTracks = musicTabStreamRef.current?.getAudioTracks() || [];
+      const screenTracks = localScreenStreamRef.current?.getAudioTracks() || [];
       Object.values(pcsRef.current).forEach((pc) => {
-        const sender = pc.getSenders().find((s) => s.track?.kind === 'audio' || !s.track);
+        const sender =
+          pc._koraMicSender ||
+          pc.getSenders().find(
+            (s) =>
+              (s.track?.kind === 'audio' || !s.track) &&
+              !tabTracks.includes(s.track) &&
+              !screenTracks.includes(s.track)
+          );
         if (sender && sender.track !== preferredTrack) {
           sender.replaceTrack(preferredTrack).catch(() => {});
         }
@@ -1172,13 +1190,22 @@ export default function VoiceRoomApp({ embedded = false }) {
   const attachLocalTrackToPeers = useCallback((stream) => {
     const track = stream?.getAudioTracks()?.[0];
     if (!track) return;
+    const tabTracks = musicTabStreamRef.current?.getAudioTracks() || [];
+    const screenTracks = localScreenStreamRef.current?.getAudioTracks() || [];
     Object.values(pcsRef.current).forEach((pc) => {
-      const senders = pc.getSenders();
-      const audioSender = senders.find((s) => s.track?.kind === 'audio' || !s.track);
+      const audioSender =
+        pc._koraMicSender ||
+        pc.getSenders().find(
+          (s) =>
+            (s.track?.kind === 'audio' || !s.track) &&
+            !tabTracks.includes(s.track) &&
+            !screenTracks.includes(s.track)
+        );
       if (audioSender) {
+        pc._koraMicSender = audioSender;
         audioSender.replaceTrack(track).catch(() => {});
       } else {
-        pc.addTrack(track, stream);
+        pc._koraMicSender = pc.addTrack(track, stream);
       }
     });
   }, []);
@@ -1239,6 +1266,12 @@ export default function VoiceRoomApp({ embedded = false }) {
         }
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx({ latencyHint: 'interactive' });
+        ctx.onstatechange = () => {
+          if (ctx.state === 'suspended' && stateRef.current?.inRoom && !stateRef.current?.muted) {
+            ctx.resume().catch(() => {});
+          }
+          syncMicTrackRef.current?.();
+        };
         if (ctx.state === 'suspended') {
           await ctx.resume().catch(() => {});
         }
@@ -1663,9 +1696,9 @@ export default function VoiceRoomApp({ embedded = false }) {
         : rawMicStreamRef.current || processedStreamRef.current;
       const localTrack = localStream?.getAudioTracks()?.[0];
       if (localTrack) {
-        pc.addTrack(localTrack, localStream);
+        pc._koraMicSender = pc.addTrack(localTrack, localStream);
       } else {
-        pc.addTransceiver('audio', { direction: 'sendrecv' });
+        pc._koraMicSender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender;
       }
       if (localScreenStreamRef.current) {
         localScreenStreamRef.current.getTracks().forEach((stTrack) => {
@@ -2928,16 +2961,35 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
     stopMicrophone();
     const tabTracks = musicTabStreamRef.current?.getAudioTracks() || [];
+    const screenTracks = localScreenStreamRef.current?.getAudioTracks() || [];
     Object.values(pcsRef.current).forEach((pc) => {
-      pc.getSenders().forEach((sender) => {
-        if (sender.track?.kind === 'audio' && !tabTracks.includes(sender.track)) {
-          sender.replaceTrack(null).catch(() => {});
-        }
-      });
+      const micSender =
+        pc._koraMicSender ||
+        pc.getSenders().find(
+          (s) =>
+            s.track?.kind === 'audio' &&
+            !tabTracks.includes(s.track) &&
+            !screenTracks.includes(s.track)
+        );
+      if (micSender) {
+        micSender.replaceTrack(null).catch(() => {});
+      }
     });
     setListenOnlyMode(true);
     setMuted(true);
   }, [listenOnlyMode, enableMicrophone, selectedDeviceId, stopMicrophone]);
+
+  // Ensure mic AudioContext and sender stay alive when music starts/switches
+  useEffect(() => {
+    if (!inRoom) return undefined;
+    const t = window.setTimeout(() => {
+      if (audioCtxRef.current?.state === 'suspended' && !stateRef.current?.muted) {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      syncMicTrackRef.current?.();
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [inRoom, musicPlaying, musicTrack?.id, musicTabBroadcasting]);
 
   // Keep musicSyncRef aligned with state
   useEffect(() => {
