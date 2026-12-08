@@ -3401,8 +3401,8 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         {/* Audio & Room Settings Drawer */}
         {showAudioPanel && (
-          <div className="absolute right-3 bottom-3 z-30 w-[calc(100%-1.5rem)] max-w-sm rounded-3xl border border-white/15 bg-[#0e1018]/95 p-5 shadow-2xl backdrop-blur-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <div className="absolute right-3 bottom-3 z-30 flex max-h-[calc(100%-1rem)] w-[calc(100%-1.5rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0e1018]/95 p-4 shadow-2xl backdrop-blur-2xl sm:p-5">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2 text-xs font-semibold">
                 <Settings2 className="h-4 w-4 text-emerald-400" />
                 <span>Ses &amp; Mikrofon Ayarları</span>
@@ -3410,13 +3410,14 @@ export default function VoiceRoomApp({ embedded = false }) {
               <button
                 type="button"
                 onClick={() => setShowAudioPanel(false)}
-                className="cursor-pointer rounded-full p-1 text-white/50 hover:text-white"
+                aria-label="Ayarları Kapat"
+                className="cursor-pointer rounded-full bg-white/10 p-1.5 text-white/80 hover:bg-white/20 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-4 text-xs">
+            <div className="mt-3 flex-1 space-y-4 overflow-y-auto pr-1 text-xs">
               {/* Live VU Meter */}
               <div>
                 <div className="flex items-center justify-between text-[11px] text-white/70">
