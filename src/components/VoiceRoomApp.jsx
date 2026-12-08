@@ -390,22 +390,9 @@ export default function VoiceRoomApp({ embedded = false }) {
     return () => window.removeEventListener('pointerdown', unlock);
   }, [inRoom]);
 
-  // Background keepalive: MediaSession + AudioContext resume + WakeLock
+  // Background keepalive: AudioContext resume + WakeLock (avoid MediaSession so mobile uses Voice Call volume instead of Media volume)
   useEffect(() => {
     if (!inRoom) return undefined;
-
-    if ('mediaSession' in navigator) {
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: `Kora Ses · ${roomCode}`,
-          artist: 'Anlık Sesli Oda',
-          album: 'Kora Ses',
-        });
-        navigator.mediaSession.playbackState = 'playing';
-      } catch {
-        // ignore
-      }
-    }
 
     const requestWake = async () => {
       try {
@@ -434,15 +421,8 @@ export default function VoiceRoomApp({ embedded = false }) {
       window.removeEventListener('focus', onVis);
       wakeLockRef.current?.release?.().catch(() => {});
       wakeLockRef.current = null;
-      if ('mediaSession' in navigator) {
-        try {
-          navigator.mediaSession.playbackState = 'none';
-        } catch {
-          // ignore
-        }
-      }
     };
-  }, [inRoom, roomCode]);
+  }, [inRoom]);
 
   // Push-to-Talk keybinding capture & active listener
   useEffect(() => {
@@ -1603,7 +1583,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                 maxLength={24}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Adın (ör. Lütfü)"
+                placeholder="Adın"
                 className="w-full rounded-2xl border border-white/12 bg-black/40 px-4 py-3 text-sm text-white placeholder-white/35 focus:border-emerald-400/60 focus:outline-none"
               />
             </div>
