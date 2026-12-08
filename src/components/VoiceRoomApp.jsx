@@ -780,6 +780,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [musicShuffle, setMusicShuffle] = useState(false);
   const [musicAutoContinue, setMusicAutoContinue] = useState(true);
   const [musicTabBroadcasting, setMusicTabBroadcasting] = useState(false);
+  const [listenOnlyMode, setListenOnlyMode] = useState(false);
   const [musicError, setMusicError] = useState('');
   const musicAudioRef = useRef(null);
   const ytIframeRef = useRef(null);
@@ -790,6 +791,7 @@ export default function VoiceRoomApp({ embedded = false }) {
   const musicAnchorRef = useRef({ position: 0, updatedAt: 0 });
   const musicWakeSyncRef = useRef(null);
   const ytReadyRef = useRef(false);
+  const ytLastHiddenChangeRef = useRef(false);
   const musicSyncRef = useRef({ track: null, queue: [], playing: false, position: 0, updatedAt: 0, ownerPeerId: '', ownerName: '' });
 
   // UI & Chat
@@ -1853,6 +1855,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       musicLocalFilesRef.current = {};
       musicHistoryRef.current = [];
       setMusicTabBroadcasting(false);
+      setListenOnlyMode(false);
       setMusicTrack(null);
       setMusicQueue([]);
       setMusicPlaying(false);
@@ -2908,6 +2911,26 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   }, [musicTabBroadcasting, stopTabAudioBroadcast]);
 
+  const toggleListenOnlyMode = useCallback(async () => {
+    if (listenOnlyMode) {
+      setListenOnlyMode(false);
+      setMuted(false);
+      await enableMicrophone(selectedDeviceId);
+      return;
+    }
+    stopMicrophone();
+    const tabTracks = musicTabStreamRef.current?.getAudioTracks() || [];
+    Object.values(pcsRef.current).forEach((pc) => {
+      pc.getSenders().forEach((sender) => {
+        if (sender.track?.kind === 'audio' && !tabTracks.includes(sender.track)) {
+          sender.replaceTrack(null).catch(() => {});
+        }
+      });
+    });
+    setListenOnlyMode(true);
+    setMuted(true);
+  }, [listenOnlyMode, enableMicrophone, selectedDeviceId, stopMicrophone]);
+
   // Keep musicSyncRef aligned with state
   useEffect(() => {
     musicSyncRef.current = {
@@ -2970,10 +2993,13 @@ export default function VoiceRoomApp({ embedded = false }) {
     }
   }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened]);
 
-  // Reset ytReady when videoId changes
+  // Reset ytReady when videoId changes & remember if changed while tab was hidden
   useEffect(() => {
     ytReadyRef.current = false;
-  }, [musicTrack?.videoId]);
+    if (musicTrack?.source === 'youtube' && typeof document !== 'undefined' && document.hidden) {
+      ytLastHiddenChangeRef.current = true;
+    }
+  }, [musicTrack?.videoId, musicTrack?.source]);
 
   // Helper to send commands safely to YouTube IFrame
   const syncYouTubeIframe = useCallback(() => {
@@ -3014,12 +3040,30 @@ export default function VoiceRoomApp({ embedded = false }) {
       const expectedPos = Math.max(0, (anchor.position || 0) + elapsed);
       if (cur.track.source === 'youtube') {
         const win = ytIframeRef.current?.contentWindow;
-        if (win && ytReadyRef.current) {
-          win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [expectedPos, true] }), '*');
-          win.postMessage(
-            JSON.stringify({ event: 'command', func: cur.playing ? 'playVideo' : 'pauseVideo', args: [] }),
-            '*'
-          );
+        if (win) {
+          win.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+          const vol = stateRef.current.deafened || musicMuted ? 0 : musicVolumePct;
+          const sendYtWake = () => {
+            if (ytLastHiddenChangeRef.current && cur.track.videoId) {
+              win.postMessage(
+                JSON.stringify({ event: 'command', func: 'loadVideoById', args: [cur.track.videoId, expectedPos] }),
+                '*'
+              );
+            } else {
+              win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [expectedPos, true] }), '*');
+            }
+            win.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [vol] }), '*');
+            win.postMessage(
+              JSON.stringify({ event: 'command', func: cur.playing ? 'playVideo' : 'pauseVideo', args: [] }),
+              '*'
+            );
+          };
+          sendYtWake();
+          window.setTimeout(sendYtWake, 250);
+          window.setTimeout(() => {
+            sendYtWake();
+            ytLastHiddenChangeRef.current = false;
+          }, 700);
         }
       } else if (musicAudioRef.current) {
         const audio = musicAudioRef.current;
@@ -5386,7 +5430,11 @@ export default function VoiceRoomApp({ embedded = false }) {
             <button
               type="button"
               disabled={micPermission === 'pending'}
-              onClick={() => enableMicrophone()}
+              onClick={() => {
+                setListenOnlyMode(false);
+                setMuted(false);
+                enableMicrophone();
+              }}
               className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-2.5 text-xs font-semibold text-emerald-200 transition-all hover:bg-emerald-500/30 sm:gap-2 sm:px-4"
             >
               <Mic className="h-4 w-4" />
@@ -5608,6 +5656,19 @@ export default function VoiceRoomApp({ embedded = false }) {
                 Kora Müzik
               </span>
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleListenOnlyMode}
+                  title="Mobilde mikrofonu geçici kapatıp müziği kristal net Medya Sesine alır"
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-semibold transition-all sm:hidden ${
+                    listenOnlyMode
+                      ? 'border-sky-400/55 bg-sky-500/25 text-sky-100'
+                      : 'border-white/15 bg-white/5 text-white/80'
+                  }`}
+                >
+                  <Headphones className="h-3 w-3" />
+                  {listenOnlyMode ? 'Medya Açık' : 'Medya Modu'}
+                </button>
                 <input
                   ref={musicFileInputRef}
                   type="file"
@@ -5735,6 +5796,7 @@ export default function VoiceRoomApp({ embedded = false }) {
                             win.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
                           }
                           window.setTimeout(() => syncYouTubeIframe(), 250);
+                          window.setTimeout(() => syncYouTubeIframe(), 800);
                         }}
                         className="h-32 w-full border-0"
                       />
