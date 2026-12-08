@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Crown,
+  Disc3,
   Download,
   FileDown,
   HeadphoneOff,
@@ -14,6 +15,7 @@ import {
   KeyRound,
   Keyboard,
   Link2,
+  ListMusic,
   Lock,
   Maximize2,
   MessageSquare,
@@ -24,17 +26,23 @@ import {
   MonitorOff,
   Music2,
   Paperclip,
+  Pause,
   PhoneOff,
   PictureInPicture2,
+  Play,
   Plus,
   Radio,
+  Search,
   Send,
   Settings2,
   Shield,
+  SkipBack,
+  SkipForward,
   Sliders,
   Sparkles,
   Trash2,
   Unlock,
+  Upload,
   UserCheck,
   UserX,
   Users,
@@ -129,7 +137,31 @@ function formatElapsed(sec = 0) {
   const m = Math.floor((s % 3600) / 60);
   const rem = s % 60;
   if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
+
+function parseYouTubeId(input = '') {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  if (/^[a-zA-Z0-9_-]{11}$/.test(raw)) return raw;
+  try {
+    const u = new URL(raw);
+    if (u.hostname.includes('youtu.be')) {
+      const seg = u.pathname.split('/').filter(Boolean)[0] || '';
+      return /^[a-zA-Z0-9_-]{11}$/.test(seg) ? seg : '';
+    }
+    if (u.hostname.includes('youtube.com')) {
+      const v = u.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+      const parts = u.pathname.split('/').filter(Boolean);
+      if ((parts[0] === 'shorts' || parts[0] === 'live' || parts[0] === 'embed') && /^[a-zA-Z0-9_-]{11}$/.test(parts[1] || '')) {
+        return parts[1];
+      }
+    }
+  } catch {
+    return '';
+  }
+  return '';
 }
 
 async function playSoundboardEffect(id, customDataUrl = '', volume = 0.8) {
@@ -704,6 +736,38 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [roomElapsedSec, setRoomElapsedSec] = useState(0);
   const [signalPingMs, setSignalPingMs] = useState(null);
   const [peerPings, setPeerPings] = useState({});
+
+  // Synchronized BitChord-style Room Music Player
+  const [showMusicPlayer, setShowMusicPlayer] = useState(false);
+  const [musicQuery, setMusicQuery] = useState('');
+  const [musicSearching, setMusicSearching] = useState(false);
+  const [musicSearchTab, setMusicSearchTab] = useState('audius'); // 'audius' | 'youtube'
+  const [musicSearchResults, setMusicSearchResults] = useState({ audius: [], youtube: [] });
+  const [musicTrack, setMusicTrack] = useState(null);
+  const [musicQueue, setMusicQueue] = useState([]);
+  const [musicPlaying, setMusicPlaying] = useState(false);
+  const [musicPosition, setMusicPosition] = useState(0);
+  const [musicDuration, setMusicDuration] = useState(0);
+  const [musicUpdatedAt, setMusicUpdatedAt] = useState(0);
+  const [musicOwnerPeerId, setMusicOwnerPeerId] = useState('');
+  const [musicOwnerName, setMusicOwnerName] = useState('');
+  const [musicVolumePct, setMusicVolumePct] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem('kora-ses-music-vol'));
+      return Number.isFinite(v) && v >= 0 && v <= 100 ? v : 65;
+    } catch {
+      return 65;
+    }
+  });
+  const [musicMuted, setMusicMuted] = useState(false);
+  const [musicTabBroadcasting, setMusicTabBroadcasting] = useState(false);
+  const [musicError, setMusicError] = useState('');
+  const musicAudioRef = useRef(null);
+  const ytIframeRef = useRef(null);
+  const musicFileInputRef = useRef(null);
+  const musicTabStreamRef = useRef(null);
+  const musicLocalFilesRef = useRef({});
+  const musicSyncRef = useRef({ track: null, queue: [], playing: false, position: 0, updatedAt: 0, ownerPeerId: '', ownerName: '' });
 
   // UI & Chat
   const [mobileTab, setMobileTab] = useState('voice'); // 'voice' | 'chat'
@@ -1319,6 +1383,48 @@ export default function VoiceRoomApp({ embedded = false }) {
   const wireDataChannel = useCallback(
     (dc, remotePeerId, remoteName) => {
       dcsRef.current[remotePeerId] = dc;
+      dc.onopen = () => {
+        const cur = musicSyncRef.current;
+        if (cur?.track) {
+          const elapsed = cur.playing && cur.updatedAt ? (Date.now() - cur.updatedAt) / 1000 : 0;
+          try {
+            dc.send(
+              JSON.stringify({
+                type: 'music_sync',
+                track: cur.track,
+                queue: cur.queue || [],
+                playing: cur.playing,
+                position: (cur.position || 0) + elapsed,
+                updatedAt: Date.now(),
+                ownerPeerId: cur.ownerPeerId,
+                ownerName: cur.ownerName,
+              })
+            );
+            if (cur.track.source === 'local' && cur.track.fileId) {
+              const localEntry = musicLocalFilesRef.current[cur.track.fileId];
+              if (localEntry?.dataUrl) {
+                const CHUNK = 16000;
+                const total = Math.ceil(localEntry.dataUrl.length / CHUNK);
+                for (let idx = 0; idx < total; idx += 1) {
+                  dc.send(
+                    JSON.stringify({
+                      type: 'music_file_chunk',
+                      fileId: cur.track.fileId,
+                      name: localEntry.name,
+                      mime: localEntry.mime,
+                      idx,
+                      total,
+                      data: localEntry.dataUrl.slice(idx * CHUNK, (idx + 1) * CHUNK),
+                    })
+                  );
+                }
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+      };
       dc.onmessage = (ev) => {
         try {
           const parsed = JSON.parse(ev.data);
@@ -1360,6 +1466,53 @@ export default function VoiceRoomApp({ embedded = false }) {
                   dataUrl,
                   (stateRef.current.masterVolPct ?? 100) / 100
                 );
+              }
+            }
+          } else if (parsed?.type === 'music_sync') {
+            setMusicTrack(parsed.track || null);
+            setMusicQueue(Array.isArray(parsed.queue) ? parsed.queue : []);
+            setMusicPlaying(Boolean(parsed.playing));
+            setMusicPosition(Number(parsed.position) || 0);
+            setMusicDuration(Number(parsed.track?.durationSec) || 0);
+            setMusicUpdatedAt(Number(parsed.updatedAt) || Date.now());
+            setMusicOwnerPeerId(parsed.ownerPeerId || remotePeerId);
+            setMusicOwnerName(parsed.ownerName || remoteName || 'Misafir');
+            setMusicError('');
+          } else if (parsed?.type === 'music_file_chunk' && parsed.fileId) {
+            const key = `music:${parsed.fileId}`;
+            const buf = chunkBufferRef.current[key] || {
+              chunks: new Array(parsed.total),
+              count: 0,
+            };
+            if (!buf.chunks[parsed.idx]) {
+              buf.chunks[parsed.idx] = parsed.data;
+              buf.count += 1;
+            }
+            chunkBufferRef.current[key] = buf;
+            if (buf.count === parsed.total) {
+              const dataUrl = buf.chunks.join('');
+              delete chunkBufferRef.current[key];
+              try {
+                const b64 = dataUrl.split(',')[1] || '';
+                const bin = atob(b64);
+                const arr = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+                const blob = new Blob([arr], { type: parsed.mime || 'audio/mpeg' });
+                const blobUrl = URL.createObjectURL(blob);
+                musicLocalFilesRef.current[parsed.fileId] = {
+                  name: parsed.name || 'Müzik',
+                  mime: parsed.mime || 'audio/mpeg',
+                  dataUrl,
+                  blobUrl,
+                };
+                if (musicSyncRef.current?.track?.fileId === parsed.fileId && musicAudioRef.current) {
+                  musicAudioRef.current.src = blobUrl;
+                  if (musicSyncRef.current.playing) {
+                    musicAudioRef.current.play().catch(() => {});
+                  }
+                }
+              } catch {
+                // ignore malformed chunk
               }
             }
           } else if (parsed?.type === 'poll' && parsed.poll) {
@@ -1467,6 +1620,11 @@ export default function VoiceRoomApp({ embedded = false }) {
       if (localScreenStreamRef.current) {
         localScreenStreamRef.current.getTracks().forEach((stTrack) => {
           pc.addTrack(stTrack, localScreenStreamRef.current);
+        });
+      }
+      if (musicTabStreamRef.current) {
+        musicTabStreamRef.current.getAudioTracks().forEach((mTrack) => {
+          pc.addTrack(mTrack, musicTabStreamRef.current);
         });
       }
 
@@ -1614,6 +1772,21 @@ export default function VoiceRoomApp({ embedded = false }) {
         localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
         localScreenStreamRef.current = null;
       }
+      if (musicTabStreamRef.current) {
+        musicTabStreamRef.current.getTracks().forEach((t) => t.stop());
+        musicTabStreamRef.current = null;
+      }
+      Object.values(musicLocalFilesRef.current).forEach((entry) => {
+        if (entry?.blobUrl) URL.revokeObjectURL(entry.blobUrl);
+      });
+      musicLocalFilesRef.current = {};
+      setMusicTabBroadcasting(false);
+      setMusicTrack(null);
+      setMusicQueue([]);
+      setMusicPlaying(false);
+      setMusicPosition(0);
+      setMusicDuration(0);
+      setShowMusicPlayer(false);
       setLocalScreenStream(null);
       setScreenSharing(false);
       setRemoteScreenStreams({});
@@ -2271,6 +2444,389 @@ export default function VoiceRoomApp({ embedded = false }) {
       return next;
     });
   };
+
+  // --- Synchronized BitChord-style Room Music Player ---
+  const broadcastMusicSync = useCallback(
+    (nextTrack, nextQueue, nextPlaying, nextPos) => {
+      const now = Date.now();
+      const ownerName = stateRef.current.name || 'Misafir';
+      const ownerPeer = stateRef.current.peerId || peerId;
+      musicSyncRef.current = {
+        track: nextTrack,
+        queue: nextQueue,
+        playing: nextPlaying,
+        position: nextPos,
+        updatedAt: now,
+        ownerPeerId: ownerPeer,
+        ownerName,
+      };
+      setMusicTrack(nextTrack);
+      setMusicQueue(nextQueue);
+      setMusicPlaying(nextPlaying);
+      setMusicPosition(nextPos);
+      setMusicDuration(Number(nextTrack?.durationSec) || 0);
+      setMusicUpdatedAt(now);
+      setMusicOwnerPeerId(ownerPeer);
+      setMusicOwnerName(ownerName);
+      broadcastRoomEvent({
+        type: 'music_sync',
+        track: nextTrack,
+        queue: nextQueue,
+        playing: nextPlaying,
+        position: nextPos,
+        updatedAt: now,
+        ownerPeerId: ownerPeer,
+        ownerName,
+      });
+    },
+    [broadcastRoomEvent, peerId]
+  );
+
+  const playMusicTrack = useCallback(
+    (track, queueOverride = null) => {
+      const nextQueue = Array.isArray(queueOverride) ? queueOverride : musicSyncRef.current.queue || [];
+      setMusicError('');
+      broadcastMusicSync(track, nextQueue, Boolean(track), 0);
+    },
+    [broadcastMusicSync]
+  );
+
+  const enqueueMusicTrack = useCallback(
+    (track) => {
+      setMusicError('');
+      if (!musicSyncRef.current.track) {
+        playMusicTrack(track, []);
+        return;
+      }
+      const nextQueue = [...(musicSyncRef.current.queue || []), track].slice(0, 25);
+      broadcastMusicSync(
+        musicSyncRef.current.track,
+        nextQueue,
+        musicSyncRef.current.playing,
+        musicSyncRef.current.position
+      );
+    },
+    [broadcastMusicSync, playMusicTrack]
+  );
+
+  const playNextInQueue = useCallback(() => {
+    const q = musicSyncRef.current.queue || [];
+    if (q.length === 0) {
+      broadcastMusicSync(null, [], false, 0);
+      return;
+    }
+    const [next, ...rest] = q;
+    playMusicTrack(next, rest);
+  }, [broadcastMusicSync, playMusicTrack]);
+
+  const toggleMusicPlayPause = useCallback(() => {
+    const cur = musicSyncRef.current;
+    if (!cur.track) return;
+    let pos = cur.position || 0;
+    if (cur.track.source !== 'youtube' && musicAudioRef.current) {
+      pos = Number(musicAudioRef.current.currentTime) || pos;
+    } else if (cur.playing && cur.updatedAt) {
+      pos = pos + (Date.now() - cur.updatedAt) / 1000;
+    }
+    broadcastMusicSync(cur.track, cur.queue || [], !cur.playing, Math.max(0, pos));
+  }, [broadcastMusicSync]);
+
+  const seekMusicTo = useCallback(
+    (sec) => {
+      const cur = musicSyncRef.current;
+      if (!cur.track) return;
+      const clamped = Math.max(0, Number(sec) || 0);
+      if (cur.track.source !== 'youtube' && musicAudioRef.current) {
+        musicAudioRef.current.currentTime = clamped;
+      } else if (cur.track.source === 'youtube' && ytIframeRef.current?.contentWindow) {
+        ytIframeRef.current.contentWindow.postMessage(
+          JSON.stringify({ event: 'command', func: 'seekTo', args: [clamped, true] }),
+          '*'
+        );
+      }
+      broadcastMusicSync(cur.track, cur.queue || [], cur.playing, clamped);
+    },
+    [broadcastMusicSync]
+  );
+
+  const removeFromMusicQueue = useCallback(
+    (idx) => {
+      const cur = musicSyncRef.current;
+      const nextQueue = (cur.queue || []).filter((_, i) => i !== idx);
+      broadcastMusicSync(cur.track, nextQueue, cur.playing, cur.position || 0);
+    },
+    [broadcastMusicSync]
+  );
+
+  const handleSearchMusic = useCallback(async (rawQuery) => {
+    const q = String(rawQuery || '').trim();
+    if (q.length < 2) {
+      setMusicError('Aramak için en az 2 karakter yaz.');
+      return;
+    }
+    setMusicSearching(true);
+    setMusicError('');
+    try {
+      const res = await fetch(`/api/music-search?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setMusicError(data?.error || 'Müzik araması başarısız oldu.');
+        return;
+      }
+      setMusicSearchResults({
+        audius: Array.isArray(data.audius) ? data.audius : [],
+        youtube: Array.isArray(data.youtube) ? data.youtube : [],
+      });
+    } catch {
+      setMusicError('Müzik arama servisine ulaşılamadı.');
+    } finally {
+      setMusicSearching(false);
+    }
+  }, []);
+
+  const handleMusicSubmit = useCallback(
+    async (e) => {
+      e?.preventDefault();
+      const raw = musicQuery.trim();
+      if (!raw) return;
+      setMusicError('');
+
+      const ytId = parseYouTubeId(raw);
+      if (ytId) {
+        const track = {
+          id: `yt:${ytId}:${Date.now()}`,
+          source: 'youtube',
+          videoId: ytId,
+          title: 'YouTube Parçası',
+          artist: 'YouTube',
+          durationSec: 0,
+          thumbnail: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+        };
+        setMusicQuery('');
+        if (musicSyncRef.current.track) enqueueMusicTrack(track);
+        else playMusicTrack(track, []);
+        return;
+      }
+
+      if (/^https?:\/\//i.test(raw)) {
+        const cleanTitle = raw.split('/').pop()?.split('?')[0] || 'Ses Akışı';
+        const track = {
+          id: `url:${Date.now()}`,
+          source: 'url',
+          streamUrl: raw,
+          title: decodeURIComponent(cleanTitle).slice(0, 48),
+          artist: 'Doğrudan Ses / Radyo',
+          durationSec: 0,
+          thumbnail: '',
+        };
+        setMusicQuery('');
+        if (musicSyncRef.current.track) enqueueMusicTrack(track);
+        else playMusicTrack(track, []);
+        return;
+      }
+
+      await handleSearchMusic(raw);
+    },
+    [musicQuery, enqueueMusicTrack, playMusicTrack, handleSearchMusic]
+  );
+
+  const handleMusicFileUpload = useCallback(
+    async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      if (file.size > 12 * 1024 * 1024) {
+        setMusicError('Cihazdan yüklenen müzik en fazla 12 MB olabilir.');
+        return;
+      }
+      setMusicError('');
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        const fileId = `mf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const blobUrl = URL.createObjectURL(file);
+        const entry = {
+          name: file.name,
+          mime: file.type || 'audio/mpeg',
+          dataUrl,
+          blobUrl,
+        };
+        musicLocalFilesRef.current[fileId] = entry;
+
+        const CHUNK = 16000;
+        const total = Math.ceil(dataUrl.length / CHUNK);
+        for (let idx = 0; idx < total; idx += 1) {
+          broadcastRoomEvent({
+            type: 'music_file_chunk',
+            fileId,
+            name: entry.name,
+            mime: entry.mime,
+            idx,
+            total,
+            data: dataUrl.slice(idx * CHUNK, (idx + 1) * CHUNK),
+          });
+        }
+
+        const track = {
+          id: `local:${fileId}`,
+          source: 'local',
+          fileId,
+          title: file.name.replace(/\.[^.]+$/, '').slice(0, 48) || 'Yerel Müzik',
+          artist: `${stateRef.current.name || 'Misafir'} (Cihazdan)`,
+          durationSec: 0,
+          thumbnail: '',
+        };
+        if (musicSyncRef.current.track) enqueueMusicTrack(track);
+        else playMusicTrack(track, []);
+      } catch {
+        setMusicError('Müzik dosyası okunamadı.');
+      }
+    },
+    [broadcastRoomEvent, enqueueMusicTrack, playMusicTrack]
+  );
+
+  const stopTabAudioBroadcast = useCallback(() => {
+    const stream = musicTabStreamRef.current;
+    if (stream) {
+      const tracks = stream.getTracks();
+      Object.values(pcsRef.current).forEach((pc) => {
+        pc.getSenders().forEach((sender) => {
+          if (sender.track && tracks.includes(sender.track)) {
+            try {
+              pc.removeTrack(sender);
+            } catch {
+              // ignore
+            }
+          }
+        });
+      });
+      tracks.forEach((t) => t.stop());
+      musicTabStreamRef.current = null;
+    }
+    setMusicTabBroadcasting(false);
+  }, []);
+
+  const toggleTabAudioBroadcast = useCallback(async () => {
+    if (musicTabBroadcasting) {
+      stopTabAudioBroadcast();
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
+      setMusicError('Bu tarayıcı sekme sesi yayınlamayı desteklemiyor (PC Chrome/Edge gerekir).');
+      return;
+    }
+    setMusicError('');
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+      });
+      const audioTracks = stream.getAudioTracks();
+      if (audioTracks.length === 0) {
+        stream.getTracks().forEach((t) => t.stop());
+        setMusicError('Sekme sesi seçilmedi! Paylaşım penceresinde "Sekme sesini de paylaş" kutucuğunu işaretleyin.');
+        return;
+      }
+      musicTabStreamRef.current = stream;
+      setMusicTabBroadcasting(true);
+      audioTracks[0].onended = () => {
+        stopTabAudioBroadcast();
+      };
+      Object.values(pcsRef.current).forEach((pc) => {
+        audioTracks.forEach((tr) => pc.addTrack(tr, stream));
+      });
+    } catch (err) {
+      if (err?.name !== 'AbortError' && err?.name !== 'NotAllowedError') {
+        setMusicError('Sekme sesi yayını başlatılamadı.');
+      }
+    }
+  }, [musicTabBroadcasting, stopTabAudioBroadcast]);
+
+  // Keep musicSyncRef aligned with state
+  useEffect(() => {
+    musicSyncRef.current = {
+      track: musicTrack,
+      queue: musicQueue,
+      playing: musicPlaying,
+      position: musicPosition,
+      updatedAt: musicUpdatedAt,
+      ownerPeerId: musicOwnerPeerId,
+      ownerName: musicOwnerName,
+    };
+  }, [musicTrack, musicQueue, musicPlaying, musicPosition, musicUpdatedAt, musicOwnerPeerId, musicOwnerName]);
+
+  // Persist music volume
+  useEffect(() => {
+    try {
+      localStorage.setItem('kora-ses-music-vol', String(musicVolumePct));
+    } catch {
+      // ignore
+    }
+  }, [musicVolumePct]);
+
+  // Apply volume & playback sync to <audio> element
+  useEffect(() => {
+    const audio = musicAudioRef.current;
+    if (!audio || !musicTrack || musicTrack.source === 'youtube') return;
+
+    let desiredSrc = '';
+    if (musicTrack.source === 'local' && musicTrack.fileId) {
+      desiredSrc = musicLocalFilesRef.current[musicTrack.fileId]?.blobUrl || '';
+    } else if (musicTrack.streamUrl) {
+      desiredSrc = musicTrack.streamUrl;
+    }
+    if (!desiredSrc) return;
+
+    if (audio.dataset.trackId !== musicTrack.id || audio.src !== desiredSrc) {
+      audio.dataset.trackId = musicTrack.id;
+      audio.src = desiredSrc;
+      audio.load();
+    }
+
+    audio.volume = deafened || musicMuted ? 0 : Math.max(0, Math.min(1, musicVolumePct / 100));
+
+    const elapsed = musicPlaying && musicUpdatedAt ? Math.max(0, (Date.now() - musicUpdatedAt) / 1000) : 0;
+    const expectedPos = Math.max(0, (musicPosition || 0) + elapsed);
+    if (Number.isFinite(audio.currentTime) && Math.abs(audio.currentTime - expectedPos) > 1.5) {
+      try {
+        audio.currentTime = expectedPos;
+      } catch {
+        // ignore seek before metadata
+      }
+    }
+
+    if (musicPlaying) {
+      audio.play().catch(() => {});
+    } else {
+      audio.pause();
+    }
+  }, [musicTrack, musicPlaying, musicUpdatedAt, musicPosition, musicVolumePct, musicMuted, deafened]);
+
+  // Sync YouTube IFrame commands & tick position
+  useEffect(() => {
+    if (!musicTrack || musicTrack.source !== 'youtube') return undefined;
+    const win = ytIframeRef.current?.contentWindow;
+    if (win) {
+      const vol = deafened || musicMuted ? 0 : musicVolumePct;
+      win.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [vol] }), '*');
+      const elapsed = musicPlaying && musicUpdatedAt ? Math.max(0, (Date.now() - musicUpdatedAt) / 1000) : 0;
+      const targetSec = Math.max(0, (musicPosition || 0) + elapsed);
+      win.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [targetSec, true] }), '*');
+      win.postMessage(
+        JSON.stringify({ event: 'command', func: musicPlaying ? 'playVideo' : 'pauseVideo', args: [] }),
+        '*'
+      );
+    }
+    if (!musicPlaying) return undefined;
+    const id = window.setInterval(() => {
+      setMusicPosition((p) => p + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [musicTrack, musicPlaying, musicUpdatedAt, musicVolumePct, musicMuted, deafened]);
 
   const handleCreatePoll = (e) => {
     e?.preventDefault();
@@ -4669,9 +5225,12 @@ export default function VoiceRoomApp({ embedded = false }) {
 
           <button
             type="button"
-            onClick={() => setShowSoundboard((v) => !v)}
+            onClick={() => {
+              setShowSoundboard((v) => !v);
+              setShowMusicPlayer(false);
+            }}
             title="Ses Tahtası (Soundboard)"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
               showSoundboard
                 ? 'border-amber-400/55 bg-amber-500/25 text-amber-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -4683,9 +5242,26 @@ export default function VoiceRoomApp({ embedded = false }) {
 
           <button
             type="button"
+            onClick={() => {
+              setShowMusicPlayer((v) => !v);
+              setShowSoundboard(false);
+            }}
+            title="Oda Müzik Çaları"
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+              showMusicPlayer || musicPlaying || musicTabBroadcasting
+                ? 'border-emerald-400/55 bg-emerald-500/25 text-emerald-100'
+                : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
+            }`}
+          >
+            <Disc3 className={`h-4 w-4 ${musicPlaying ? 'animate-spin' : ''}`} />
+            <span className="hidden md:inline">Müzik</span>
+          </button>
+
+          <button
+            type="button"
             onClick={togglePipOverlay}
             title={pipOpen ? 'Yüzen Popup Penceresini Kapat' : 'Yüzen Popup (Üstte Tut) Aç'}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 ${
               pipOpen
                 ? 'border-amber-400/55 bg-amber-500/25 text-amber-100'
                 : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
@@ -4695,6 +5271,347 @@ export default function VoiceRoomApp({ embedded = false }) {
             <span className="hidden md:inline">{pipOpen ? 'Popup Kapat' : 'Popup'}</span>
           </button>
         </div>
+
+        {/* Conditional Room Music <audio> element (mounted only when non-YouTube track active to preserve mobile Call Volume) */}
+        {musicTrack && musicTrack.source !== 'youtube' && (
+          <audio
+            ref={musicAudioRef}
+            crossOrigin={musicTrack.source === 'audius' ? 'anonymous' : undefined}
+            onLoadedMetadata={(e) => {
+              const d = Number(e.currentTarget.duration);
+              if (Number.isFinite(d) && d > 0) setMusicDuration(d);
+            }}
+            onTimeUpdate={(e) => {
+              setMusicPosition(Number(e.currentTarget.currentTime) || 0);
+            }}
+            onEnded={() => {
+              if (musicOwnerPeerId === peerId) {
+                playNextInQueue();
+              }
+            }}
+            onError={() => {
+              setMusicError('Bu ses kaynağı tarayıcıda açılamadı. Başka bir parça veya Sekme Sesi Yayını deneyin.');
+            }}
+          />
+        )}
+
+        {/* BitChord-style Room Music Drawer */}
+        {showMusicPlayer && (
+          <div className="fixed right-3 bottom-16 z-40 flex max-h-[78vh] w-[calc(100%-1.5rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0e1018]/95 shadow-2xl backdrop-blur-2xl sm:right-6">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-200">
+                <Disc3 className={`h-4 w-4 ${musicPlaying ? 'animate-spin' : ''}`} />
+                Kora Müzik
+              </span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={musicFileInputRef}
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleMusicFileUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => musicFileInputRef.current?.click()}
+                  title="Cihazdan MP3 / Ses Yükle (Max 12 MB)"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2 py-1 text-[11px] font-semibold text-white/80 hover:bg-white/10"
+                >
+                  <Upload className="h-3 w-3" />
+                  MP3
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleTabAudioBroadcast}
+                  title="PC Sekme Sesini Odaya Yayınla (Açanda Adblocker varsa herkes reklamsız dinler)"
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-semibold transition-all ${
+                    musicTabBroadcasting
+                      ? 'border-emerald-400/50 bg-emerald-500/25 text-emerald-100'
+                      : 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10'
+                  }`}
+                >
+                  <Radio className="h-3 w-3" />
+                  {musicTabBroadcasting ? 'Yayında' : 'Sekme Sesi'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMusicPlayer(false)}
+                  className="cursor-pointer rounded-lg p-1 text-white/50 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              {/* Search or Paste URL */}
+              <form onSubmit={handleMusicSubmit} className="flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
+                  <input
+                    type="text"
+                    value={musicQuery}
+                    onChange={(e) => setMusicQuery(e.target.value)}
+                    placeholder="Şarkı ara veya YouTube / MP3 linki..."
+                    className="w-full rounded-xl border border-white/12 bg-black/40 py-2 pr-2.5 pl-8 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={musicSearching}
+                  className="cursor-pointer rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50"
+                >
+                  {musicSearching ? '...' : parseYouTubeId(musicQuery) || /^https?:\/\//i.test(musicQuery.trim()) ? 'Ekle' : 'Ara'}
+                </button>
+              </form>
+
+              {musicError && (
+                <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">
+                  {musicError}
+                </div>
+              )}
+
+              {musicTabBroadcasting && (
+                <div className="flex items-center justify-between rounded-2xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-[11px] text-emerald-100">
+                  <span>PC sekme sesi WebRTC üzerinden odaya yayınlanıyor.</span>
+                  <button
+                    type="button"
+                    onClick={stopTabAudioBroadcast}
+                    className="cursor-pointer rounded-lg border border-rose-400/40 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-100"
+                  >
+                    Durdur
+                  </button>
+                </div>
+              )}
+
+              {/* Active Track Card */}
+              {musicTrack && (
+                <div className="space-y-2.5 rounded-2xl border border-white/12 bg-white/[0.04] p-3">
+                  <div className="flex items-center gap-3">
+                    {musicTrack.thumbnail ? (
+                      <img
+                        src={musicTrack.thumbnail}
+                        alt={musicTrack.title}
+                        className="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-200">
+                        <Disc3 className={`h-6 w-6 ${musicPlaying ? 'animate-spin' : ''}`} />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-white">{musicTrack.title}</p>
+                      <p className="truncate text-[11px] text-white/55">{musicTrack.artist}</p>
+                      <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+                        <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-emerald-200">
+                          {musicTrack.source === 'audius'
+                            ? 'Audius Reklamsız'
+                            : musicTrack.source === 'youtube'
+                              ? 'YouTube Senkron'
+                              : musicTrack.source === 'local'
+                                ? 'Yerel MP3'
+                                : 'Ses Akışı'}
+                        </span>
+                        {musicOwnerName && <span className="truncate text-white/40">Açan: {musicOwnerName}</span>}
+                      </div>
+                    </div>
+                  </div>
+
+                  {musicTrack.source === 'youtube' && musicTrack.videoId && (
+                    <div className="overflow-hidden rounded-xl border border-white/10 bg-black">
+                      <iframe
+                        ref={ytIframeRef}
+                        title={musicTrack.title}
+                        src={`https://www.youtube-nocookie.com/embed/${musicTrack.videoId}?enablejsapi=1&autoplay=1&playsinline=1&rel=0`}
+                        allow="autoplay; encrypted-media"
+                        className="h-32 w-full border-0"
+                      />
+                    </div>
+                  )}
+
+                  {/* Seek Bar */}
+                  <div className="space-y-1">
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(1, Math.round(musicDuration || musicTrack.durationSec || 240))}
+                      value={Math.min(
+                        Math.round(musicPosition || 0),
+                        Math.max(1, Math.round(musicDuration || musicTrack.durationSec || 240))
+                      )}
+                      onChange={(e) => seekMusicTo(Number(e.target.value))}
+                      className="h-1.5 w-full cursor-pointer accent-emerald-400"
+                    />
+                    <div className="flex justify-between text-[10px] text-white/45 tabular-nums">
+                      <span>{formatElapsed(musicPosition)}</span>
+                      <span>{musicDuration || musicTrack.durationSec ? formatElapsed(musicDuration || musicTrack.durationSec) : '--:--'}</span>
+                    </div>
+                  </div>
+
+                  {/* Playback Controls */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => seekMusicTo(Math.max(0, (musicPosition || 0) - 10))}
+                        title="10 sn Geri"
+                        className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-1.5 text-white/75 hover:bg-white/10"
+                      >
+                        <SkipBack className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleMusicPlayPause}
+                        title={musicPlaying ? 'Duraklat' : 'Oynat'}
+                        className="cursor-pointer rounded-xl border border-emerald-400/45 bg-emerald-500/25 p-2 text-emerald-100 hover:bg-emerald-500/35"
+                      >
+                        {musicPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={playNextInQueue}
+                        title="Sonraki Parça"
+                        className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-1.5 text-white/75 hover:bg-white/10"
+                      >
+                        <SkipForward className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => broadcastMusicSync(null, [], false, 0)}
+                        title="Müziği Durdur"
+                        className="cursor-pointer rounded-xl border border-rose-400/25 bg-rose-500/10 p-1.5 text-rose-200 hover:bg-rose-500/20"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Independent Music Volume */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setMusicMuted((m) => !m)}
+                        title={musicMuted ? 'Müzik Sesini Aç' : 'Müziği Sustur'}
+                        className="cursor-pointer text-white/65 hover:text-white"
+                      >
+                        {musicMuted || musicVolumePct === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={musicMuted ? 0 : musicVolumePct}
+                        onChange={(e) => {
+                          setMusicMuted(false);
+                          setMusicVolumePct(Number(e.target.value));
+                        }}
+                        className="h-1 w-16 cursor-pointer accent-emerald-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Queue */}
+              {musicQueue.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white/65">
+                    <ListMusic className="h-3.5 w-3.5" />
+                    Sıradaki ({musicQueue.length})
+                  </div>
+                  <div className="space-y-1">
+                    {musicQueue.map((item, idx) => (
+                      <div
+                        key={`${item.id}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px]"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-white/80">
+                          {idx + 1}. {item.title}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeFromMusicQueue(idx)}
+                          className="cursor-pointer text-rose-300/75 hover:text-rose-200"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Search Results */}
+              {(musicSearchResults.audius.length > 0 || musicSearchResults.youtube.length > 0) && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setMusicSearchTab('audius')}
+                      className={`cursor-pointer rounded-xl px-2.5 py-1 text-[11px] font-semibold ${
+                        musicSearchTab === 'audius'
+                          ? 'bg-emerald-500/25 text-emerald-100'
+                          : 'bg-white/5 text-white/60 hover:text-white'
+                      }`}
+                    >
+                      Audius Reklamsız ({musicSearchResults.audius.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMusicSearchTab('youtube')}
+                      className={`cursor-pointer rounded-xl px-2.5 py-1 text-[11px] font-semibold ${
+                        musicSearchTab === 'youtube'
+                          ? 'bg-rose-500/25 text-rose-100'
+                          : 'bg-white/5 text-white/60 hover:text-white'
+                      }`}
+                    >
+                      YouTube ({musicSearchResults.youtube.length})
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {(musicSearchTab === 'audius' ? musicSearchResults.audius : musicSearchResults.youtube).map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2 hover:bg-white/[0.06]"
+                      >
+                        {item.thumbnail ? (
+                          <img src={item.thumbnail} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+                        ) : (
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white/50">
+                            <Music2 className="h-4 w-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[11px] font-semibold text-white">{item.title}</p>
+                          <p className="truncate text-[10px] text-white/50">
+                            {item.artist}
+                            {item.durationSec ? ` · ${formatElapsed(item.durationSec)}` : ''}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => playMusicTrack(item)}
+                          title="Şimdi Çal"
+                          className="cursor-pointer rounded-lg border border-emerald-400/35 bg-emerald-500/20 p-1.5 text-emerald-100 hover:bg-emerald-500/30"
+                        >
+                          <Play className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => enqueueMusicTrack(item)}
+                          title="Sıraya Ekle"
+                          className="cursor-pointer rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/75 hover:bg-white/10"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Hidden PiP Canvas & Video elements */}
         <canvas ref={pipCanvasRef} width={480} height={270} className="hidden" />
