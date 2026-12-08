@@ -18,8 +18,10 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
   Monitor,
   MonitorOff,
+  MousePointer2,
   Paperclip,
   PhoneOff,
   PictureInPicture2,
@@ -485,6 +487,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [remoteScreenStreams, setRemoteScreenStreams] = useState({});
   const [focusedScreenPeer, setFocusedScreenPeer] = useState(null);
   const [screenExpanded, setScreenExpanded] = useState(false);
+  const [screenPointers, setScreenPointers] = useState({});
+  const [screenControlScope, setScreenControlScope] = useState('all'); // 'all' | 'none' | peerId
 
   // Floating Overlay / Popup customization
   const [overlayPosition, setOverlayPosition] = useState(() =>
@@ -530,6 +534,10 @@ export default function VoiceRoomApp({ embedded = false }) {
   const pipCanvasRef = useRef(null);
   const pipVideoRef = useRef(null);
   const pipScreenVideoRef = useRef(null);
+  const screenStageRef = useRef(null);
+  const lastVoiceAtRef = useRef(0);
+  const gateOpenRef = useRef(true);
+  const lastCursorSentRef = useRef(0);
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const hpFilterRef = useRef(null);
@@ -996,21 +1004,44 @@ export default function VoiceRoomApp({ embedded = false }) {
 
   micRecoveryRef.current = () => enableMicrophone(selectedDeviceId);
 
-  // Live VU meter + self voice-activity detection
+  // Live VU meter + self voice-activity detection + 400ms-hold idle noise gate (prevents idle static/hiss)
   useEffect(() => {
     if (micPermission !== 'granted') return undefined;
     let raf = 0;
     const buf = new Uint8Array(128);
     const loop = () => {
       const an = analyserRef.current;
+      const gn = gainNodeRef.current;
+      const ctx = audioCtxRef.current;
       if (an && stateRef.current && !stateRef.current.muted) {
         an.getByteFrequencyData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i += 1) sum += buf[i];
         const avg = sum / buf.length;
+
+        let voiceSum = 0;
+        const voiceBins = 26; // ~300Hz-4500Hz human speech band
+        for (let i = 2; i < 2 + voiceBins; i += 1) voiceSum += buf[i];
+        const voicePct = Math.min(100, Math.round((voiceSum / voiceBins / 80) * 100));
         const pct = Math.min(100, Math.round((avg / 64) * 100));
-        setMicLevel(pct);
-        setSelfSpeaking(pct > 14);
+
+        const now = performance.now();
+        const nrActive = noiseSuppression && noiseReductionLevel > 0;
+        const gateThresh = nrActive ? Math.round((noiseReductionLevel / 100) * 14) + 5 : 0;
+        if (!nrActive || voicePct >= gateThresh) {
+          lastVoiceAtRef.current = now;
+        }
+        const shouldOpen = !nrActive || now - lastVoiceAtRef.current <= 400;
+
+        if (gn && ctx && gateOpenRef.current !== shouldOpen) {
+          gateOpenRef.current = shouldOpen;
+          const baseGain = micGainPct / 100;
+          gn.gain.setTargetAtTime(shouldOpen ? baseGain : baseGain * 0.04, ctx.currentTime, shouldOpen ? 0.015 : 0.12);
+        }
+
+        const displayPct = shouldOpen ? pct : Math.min(pct, 4);
+        setMicLevel(displayPct);
+        setSelfSpeaking(shouldOpen && voicePct > Math.max(12, gateThresh));
       } else {
         setMicLevel(0);
         setSelfSpeaking(false);
@@ -1019,7 +1050,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [micPermission]);
+  }, [micPermission, micGainPct, noiseSuppression, noiseReductionLevel]);
 
   const sendSignal = useCallback((toPeerId, signalType, payload) => {
     const run = async () => {
@@ -1106,6 +1137,19 @@ export default function VoiceRoomApp({ embedded = false }) {
                 self: false,
               });
             }
+          } else if (parsed?.type === 'cursor') {
+            setScreenPointers((prev) => ({
+              ...prev,
+              [remotePeerId]: {
+                x: Math.max(0, Math.min(1, Number(parsed.x) || 0)),
+                y: Math.max(0, Math.min(1, Number(parsed.y) || 0)),
+                name: parsed.name || remoteName || 'Misafir',
+                clicking: Boolean(parsed.clicking),
+                ts: Date.now(),
+              },
+            }));
+          } else if (parsed?.type === 'cursor_perm') {
+            setScreenControlScope(typeof parsed.scope === 'string' ? parsed.scope : 'all');
           }
         } catch {
           // ignore
@@ -2161,6 +2205,107 @@ export default function VoiceRoomApp({ embedded = false }) {
     return screenEntries.find((e) => e.id === focusedScreenPeer) || screenEntries[0];
   }, [screenEntries, focusedScreenPeer]);
 
+  const toggleScreenFullscreen = useCallback(async () => {
+    const el = screenStageRef.current;
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+      setScreenExpanded(false);
+      return;
+    }
+    if (el?.requestFullscreen) {
+      try {
+        await el.requestFullscreen();
+        setScreenExpanded(true);
+        return;
+      } catch {
+        // fallback to viewport overlay
+      }
+    }
+    setScreenExpanded((v) => !v);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onFsChange = () => {
+      setScreenExpanded(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Expire stale remote screen cursors after 4s of inactivity
+  useEffect(() => {
+    if (!inRoom || Object.keys(screenPointers).length === 0) return undefined;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setScreenPointers((prev) => {
+        let changed = false;
+        const next = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          if (now - v.ts < 4000) next[k] = v;
+          else changed = true;
+        });
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [inRoom, screenPointers]);
+
+  const broadcastCursor = useCallback(
+    (x, y, clicking = false) => {
+      const canPoint =
+        screenSharing ||
+        screenControlScope === 'all' ||
+        screenControlScope === peerId;
+      if (!canPoint) return;
+      const now = performance.now();
+      if (!clicking && now - lastCursorSentRef.current < 35) return;
+      lastCursorSentRef.current = now;
+
+      const pkt = JSON.stringify({
+        type: 'cursor',
+        x,
+        y,
+        clicking,
+        name: name.trim() || 'Misafir',
+      });
+      Object.values(dcsRef.current).forEach((dc) => {
+        if (dc?.readyState === 'open') {
+          try {
+            dc.send(pkt);
+          } catch {
+            // ignore
+          }
+        }
+      });
+      setScreenPointers((prev) => ({
+        ...prev,
+        [peerId]: {
+          x,
+          y,
+          clicking,
+          name: name.trim() || 'Sen',
+          ts: Date.now(),
+        },
+      }));
+    },
+    [screenSharing, screenControlScope, peerId, name]
+  );
+
+  const handleSetControlScope = useCallback((nextScope) => {
+    setScreenControlScope(nextScope);
+    const pkt = JSON.stringify({ type: 'cursor_perm', scope: nextScope });
+    Object.values(dcsRef.current).forEach((dc) => {
+      if (dc?.readyState === 'open') {
+        try {
+          dc.send(pkt);
+        } catch {
+          // ignore
+        }
+      }
+    });
+  }, []);
+
   const togglePipOverlay = useCallback(async () => {
     if (typeof document === 'undefined') return;
     if (document.pictureInPictureElement) {
@@ -2691,8 +2836,9 @@ export default function VoiceRoomApp({ embedded = false }) {
         >
           {displayedScreenEntry && (
             <div
-              className={`mb-4 overflow-hidden rounded-3xl border border-sky-400/35 bg-black/80 shadow-2xl ${
-                screenExpanded ? 'fixed inset-3 z-50 flex flex-col bg-[#07090f]' : ''
+              ref={screenStageRef}
+              className={`mb-4 overflow-hidden rounded-3xl border border-sky-400/35 bg-black/95 shadow-2xl ${
+                screenExpanded ? 'fixed inset-0 z-[999] flex flex-col rounded-none border-0 bg-[#05070c]' : ''
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0d1019] px-3.5 py-2">
@@ -2700,7 +2846,23 @@ export default function VoiceRoomApp({ embedded = false }) {
                   <Monitor className="h-4 w-4 text-sky-400" />
                   <span>{displayedScreenEntry.name}</span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {displayedScreenEntry.self && (
+                    <select
+                      value={screenControlScope}
+                      onChange={(e) => handleSetControlScope(e.target.value)}
+                      title="Ekranda İmleç/İşaretçi İzni"
+                      className="cursor-pointer rounded-lg border border-white/15 bg-black/50 px-2 py-1 text-[10px] font-medium text-white/85"
+                    >
+                      <option value="all">İmleç: Herkes</option>
+                      <option value="none">İmleç: Sadece Ben</option>
+                      {peers.map((p) => (
+                        <option key={p.peerId} value={p.peerId}>
+                          İmleç: {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {screenEntries.length > 1 &&
                     screenEntries.map((entry) => (
                       <button
@@ -2718,11 +2880,16 @@ export default function VoiceRoomApp({ embedded = false }) {
                     ))}
                   <button
                     type="button"
-                    onClick={() => setScreenExpanded((v) => !v)}
-                    title={screenExpanded ? 'Küçült' : 'Tam Ekran'}
-                    className="cursor-pointer rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/75 hover:text-white"
+                    onClick={toggleScreenFullscreen}
+                    title={screenExpanded ? 'Tam Ekrandan Çık' : 'Tam Ekran'}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-medium text-white/85 hover:text-white"
                   >
-                    <Maximize2 className="h-3.5 w-3.5" />
+                    {screenExpanded ? (
+                      <Minimize2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    )}
+                    <span className="hidden sm:inline">{screenExpanded ? 'Küçült' : 'Tam Ekran'}</span>
                   </button>
                   {displayedScreenEntry.self && (
                     <button
@@ -2735,11 +2902,61 @@ export default function VoiceRoomApp({ embedded = false }) {
                   )}
                 </div>
               </div>
-              <div className={`relative bg-black ${screenExpanded ? 'min-h-0 flex-1' : 'aspect-video max-h-[360px] w-full'}`}>
+              <div
+                onPointerMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width > 0 && rect.height > 0) {
+                    broadcastCursor(
+                      (e.clientX - rect.left) / rect.width,
+                      (e.clientY - rect.top) / rect.height,
+                      false
+                    );
+                  }
+                }}
+                onPointerDown={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width > 0 && rect.height > 0) {
+                    broadcastCursor(
+                      (e.clientX - rect.left) / rect.width,
+                      (e.clientY - rect.top) / rect.height,
+                      true
+                    );
+                  }
+                }}
+                className={`relative select-none bg-black ${
+                  screenExpanded ? 'min-h-0 flex-1' : 'aspect-video max-h-[380px] w-full'
+                }`}
+              >
                 <ScreenVideoTile
                   stream={displayedScreenEntry.stream}
                   className="h-full w-full object-contain"
                 />
+                {/* Live Multi-User Screen Cursors & Name Badges */}
+                {Object.entries(screenPointers).map(([pid, ptr]) => (
+                  <div
+                    key={pid}
+                    style={{ left: `${ptr.x * 100}%`, top: `${ptr.y * 100}%` }}
+                    className="pointer-events-none absolute z-20 -translate-x-1 -translate-y-1 transition-all duration-75"
+                  >
+                    {ptr.clicking && (
+                      <span className="absolute -top-2 -left-2 h-6 w-6 animate-ping rounded-full bg-amber-400/60" />
+                    )}
+                    <MousePointer2
+                      className={`h-4 w-4 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] ${
+                        pid === peerId ? 'text-emerald-300' : 'text-amber-300'
+                      }`}
+                    />
+                    <span
+                      className={`mt-0.5 ml-2 inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold shadow-lg ${
+                        pid === peerId
+                          ? 'border-emerald-400/50 bg-emerald-500/90 text-black'
+                          : 'border-amber-400/50 bg-amber-400/95 text-black'
+                      }`}
+                    >
+                      {ptr.name}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           )}
