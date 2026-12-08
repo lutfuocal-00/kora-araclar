@@ -789,6 +789,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   const musicTabStreamRef = useRef(null);
   const musicLocalFilesRef = useRef({});
   const musicWebAudioRef = useRef(null);
+  const micDestRef = useRef(null);
+  const musicMixNodeRef = useRef(null);
   const musicHistoryRef = useRef([]);
   const musicAnchorRef = useRef({ position: 0, updatedAt: 0 });
   const musicWakeSyncRef = useRef(null);
@@ -971,17 +973,24 @@ export default function VoiceRoomApp({ embedded = false }) {
     if (ctx && ctx.state === 'suspended' && effectiveMicLive) {
       ctx.resume().catch(() => {});
     }
+    const isHostMusicLive = Boolean(
+      musicTabBroadcasting ||
+        (musicTrack &&
+          (musicTrack.source === 'audius' || musicTrack.source === 'local') &&
+          musicOwnerPeerId === peerId &&
+          musicPlaying)
+    );
     const rawTrack = rawMicStreamRef.current?.getAudioTracks()?.[0];
     const procTrack = processedStreamRef.current?.getAudioTracks()?.[0];
     if (rawTrack) rawTrack.enabled = effectiveMicLive;
-    if (procTrack) procTrack.enabled = effectiveMicLive;
+    if (procTrack) procTrack.enabled = effectiveMicLive || isHostMusicLive;
 
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
+    const dspReady = (isForeground || isHostMusicLive) && ctx?.state === 'running' && procTrack?.readyState === 'live';
     const customFilterWanted =
       noiseSuppression && noiseReductionLevel > 0 && (!isMobile || noiseReductionLevel !== 65);
-    const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
+    const useDsp = (customFilterWanted || micGainPct !== 100 || isHostMusicLive) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       const tabTracks = musicTabStreamRef.current?.getAudioTracks() || [];
@@ -1000,18 +1009,27 @@ export default function VoiceRoomApp({ embedded = false }) {
         }
       });
     }
-  }, [effectiveMicLive, micGainPct, noiseSuppression, noiseReductionLevel]);
+  }, [effectiveMicLive, micGainPct, noiseSuppression, noiseReductionLevel, musicTabBroadcasting, musicTrack, musicOwnerPeerId, peerId, musicPlaying]);
 
   syncMicTrackRef.current = () => {
     const rawTrack = rawMicStreamRef.current?.getAudioTracks()?.[0];
     const procTrack = processedStreamRef.current?.getAudioTracks()?.[0];
     const ctx = audioCtxRef.current;
+    const curM = musicSyncRef.current;
+    const isHostMusicLive = Boolean(
+      musicTabStreamRef.current ||
+        (curM?.track &&
+          (curM.track.source === 'audius' || curM.track.source === 'local') &&
+          curM.ownerPeerId === stateRef.current?.peerId &&
+          curM.playing)
+    );
+    if (procTrack) procTrack.enabled = Boolean(stateRef.current?.muted ? isHostMusicLive : true);
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    const dspReady = isForeground && ctx?.state === 'running' && procTrack?.readyState === 'live';
+    const dspReady = (isForeground || isHostMusicLive) && ctx?.state === 'running' && procTrack?.readyState === 'live';
     const customFilterWanted =
       noiseSuppression && noiseReductionLevel > 0 && (!isMobile || noiseReductionLevel !== 65);
-    const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
+    const useDsp = (customFilterWanted || micGainPct !== 100 || isHostMusicLive) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
       const tabTracks = musicTabStreamRef.current?.getAudioTracks() || [];
@@ -1185,6 +1203,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     humNotchRef.current = null;
     lpFilterRef.current = null;
     analyserRef.current = null;
+    micDestRef.current = null;
+    musicMixNodeRef.current = null;
     setMicLevel(0);
     setSelfSpeaking(false);
     setMicPermission('idle');
@@ -1322,6 +1342,8 @@ export default function VoiceRoomApp({ embedded = false }) {
         rawMicStreamRef.current = raw;
         processedStreamRef.current = dest.stream;
         audioCtxRef.current = ctx;
+        micDestRef.current = dest;
+        musicMixNodeRef.current = null;
         ctx.onstatechange = () => {
           syncMicTrackRef.current?.();
         };
@@ -2905,10 +2927,20 @@ export default function VoiceRoomApp({ embedded = false }) {
           }
         });
       });
+      if (musicMixNodeRef.current?.streamId === stream.id) {
+        try {
+          musicMixNodeRef.current.src.disconnect();
+          musicMixNodeRef.current.gain.disconnect();
+        } catch {
+          // ignore
+        }
+        musicMixNodeRef.current = null;
+      }
       tracks.forEach((t) => t.stop());
       musicTabStreamRef.current = null;
     }
     setMusicTabBroadcasting(false);
+    syncMicTrackRef.current?.();
   }, []);
 
   const toggleTabAudioBroadcast = useCallback(async () => {
@@ -2943,9 +2975,35 @@ export default function VoiceRoomApp({ embedded = false }) {
       audioTracks[0].onended = () => {
         stopTabAudioBroadcast();
       };
+      if (audioCtxRef.current && micDestRef.current) {
+        try {
+          if (audioCtxRef.current.state === 'suspended') {
+            audioCtxRef.current.resume().catch(() => {});
+          }
+          if (musicMixNodeRef.current) {
+            try {
+              musicMixNodeRef.current.src.disconnect();
+              musicMixNodeRef.current.gain.disconnect();
+            } catch {
+              // ignore
+            }
+          }
+          const srcNode = audioCtxRef.current.createMediaStreamSource(stream);
+          const mixGain = audioCtxRef.current.createGain();
+          mixGain.gain.value = 0.85;
+          srcNode.connect(mixGain);
+          mixGain.connect(micDestRef.current);
+          musicMixNodeRef.current = { src: srcNode, gain: mixGain, streamId: stream.id };
+          syncMicTrackRef.current?.();
+          return;
+        } catch {
+          // fallback to separate sender
+        }
+      }
       Object.values(pcsRef.current).forEach((pc) => {
         audioTracks.forEach((tr) => {
           const sender = pc.addTrack(tr, stream);
+          pc._koraMusicSender = sender;
           try {
             const params = sender.getParameters();
             if (!params.encodings) params.encodings = [{}];
@@ -3081,24 +3139,52 @@ export default function VoiceRoomApp({ embedded = false }) {
           audio.volume = 1;
           const outTrack = mwa.dest.stream.getAudioTracks()[0];
           if (outTrack) {
-            Object.values(pcsRef.current).forEach((pc) => {
-              if (pc._koraMusicSender) {
-                if (pc._koraMusicSender.track !== outTrack) {
-                  pc._koraMusicSender.replaceTrack(outTrack).catch(() => {});
+            // Prefer mixing into Host's already-unlocked WebRTC voice destination so mobile background peers hear it identically to voice
+            if (audioCtxRef.current && micDestRef.current) {
+              try {
+                if (audioCtxRef.current.state === 'suspended') {
+                  audioCtxRef.current.resume().catch(() => {});
                 }
-              } else {
-                const sender = pc.addTrack(outTrack, mwa.dest.stream);
-                pc._koraMusicSender = sender;
-                try {
-                  const params = sender.getParameters();
-                  if (!params.encodings) params.encodings = [{}];
-                  params.encodings[0].maxBitrate = 128000;
-                  sender.setParameters(params).catch(() => {});
-                } catch {
-                  // ignore
+                if (musicMixNodeRef.current?.streamId !== mwa.dest.stream.id) {
+                  if (musicMixNodeRef.current) {
+                    try {
+                      musicMixNodeRef.current.src.disconnect();
+                      musicMixNodeRef.current.gain.disconnect();
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  const mixSrc = audioCtxRef.current.createMediaStreamSource(mwa.dest.stream);
+                  const mixGain = audioCtxRef.current.createGain();
+                  mixGain.gain.value = 0.85;
+                  mixSrc.connect(mixGain);
+                  mixGain.connect(micDestRef.current);
+                  musicMixNodeRef.current = { src: mixSrc, gain: mixGain, streamId: mwa.dest.stream.id };
                 }
+                syncMicTrackRef.current?.();
+              } catch {
+                // fallback below
               }
-            });
+            } else {
+              Object.values(pcsRef.current).forEach((pc) => {
+                if (pc._koraMusicSender) {
+                  if (pc._koraMusicSender.track !== outTrack) {
+                    pc._koraMusicSender.replaceTrack(outTrack).catch(() => {});
+                  }
+                } else {
+                  const sender = pc.addTrack(outTrack, mwa.dest.stream);
+                  pc._koraMusicSender = sender;
+                  try {
+                    const params = sender.getParameters();
+                    if (!params.encodings) params.encodings = [{}];
+                    params.encodings[0].maxBitrate = 128000;
+                    sender.setParameters(params).catch(() => {});
+                  } catch {
+                    // ignore
+                  }
+                }
+              });
+            }
           }
         }
       } catch {
@@ -3131,6 +3217,15 @@ export default function VoiceRoomApp({ embedded = false }) {
     const activeHostStream =
       musicTrack && (musicTrack.source === 'audius' || musicTrack.source === 'local') && musicOwnerPeerId === peerId;
     if (!activeHostStream && !musicTabBroadcasting) {
+      if (musicMixNodeRef.current) {
+        try {
+          musicMixNodeRef.current.src.disconnect();
+          musicMixNodeRef.current.gain.disconnect();
+        } catch {
+          // ignore
+        }
+        musicMixNodeRef.current = null;
+      }
       Object.values(pcsRef.current).forEach((pc) => {
         if (pc._koraMusicSender?.track) {
           pc._koraMusicSender.replaceTrack(null).catch(() => {});
