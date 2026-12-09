@@ -196,8 +196,8 @@ export async function handleAccountRequest(req, res, body = {}) {
         error: 'Kullanıcı adı 2-20 karakter olmalı ve sadece harf, rakam, boşluk, ".", "_" veya "-" içermelidir.',
       });
     }
-    if (password.length < 4 || password.length > 64) {
-      return res.status(400).json({ ok: false, error: 'Şifre en az 4 karakter olmalıdır.' });
+    if (password.length < 6 || password.length > 64) {
+      return res.status(400).json({ ok: false, error: 'Şifre en az 6 karakter olmalıdır.' });
     }
     const norm = normalizeUsername(username);
     const salt = crypto.randomBytes(16).toString('hex');
@@ -340,8 +340,8 @@ export async function handleAccountRequest(req, res, body = {}) {
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ ok: false, error: 'Mevcut şifreni ve yeni şifreni girmelisin.' });
     }
-    if (newPassword.length < 4 || newPassword.length > 64) {
-      return res.status(400).json({ ok: false, error: 'Yeni şifre en az 4 karakter olmalıdır.' });
+    if (newPassword.length < 6 || newPassword.length > 64) {
+      return res.status(400).json({ ok: false, error: 'Yeni şifre en az 6 karakter olmalıdır.' });
     }
     const attempt = hashPassword(currentPassword, user.salt);
     const okPass =
@@ -479,8 +479,8 @@ export async function handleAccountRequest(req, res, body = {}) {
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ ok: false, error: 'Mevcut şifreni ve yeni şifreni girmelisin.' });
     }
-    if (newPassword.length < 4 || newPassword.length > 64) {
-      return res.status(400).json({ ok: false, error: 'Yeni şifre en az 4 karakter olmalıdır.' });
+    if (newPassword.length < 6 || newPassword.length > 64) {
+      return res.status(400).json({ ok: false, error: 'Yeni şifre en az 6 karakter olmalıdır.' });
     }
     const attempt = hashPassword(currentPassword, user.salt);
     const okPass =

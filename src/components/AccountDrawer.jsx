@@ -348,7 +348,7 @@ export default function AccountDrawer({
                         required
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Örn: lutfu"
+                        placeholder="Adın"
                         className="w-full rounded-2xl border border-white/12 bg-black/40 px-3.5 py-2.5 text-sm text-white placeholder:text-white/30 focus:border-emerald-400/60 focus:outline-none"
                       />
                     </div>
@@ -359,7 +359,7 @@ export default function AccountDrawer({
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="En az 4 karakter"
+                        placeholder="En az 6 karakter"
                         className="w-full rounded-2xl border border-white/12 bg-black/40 px-3.5 py-2.5 text-sm text-white placeholder:text-white/30 focus:border-emerald-400/60 focus:outline-none"
                       />
                     </div>
@@ -871,8 +871,8 @@ export default function AccountDrawer({
                           e.preventDefault();
                           setPassStatus('');
                           setPassError('');
-                          if (newPassword.length < 4) {
-                            setPassError('Yeni şifre en az 4 karakter olmalıdır.');
+                          if (newPassword.length < 6) {
+                            setPassError('Yeni şifre en az 6 karakter olmalıdır.');
                             return;
                           }
                           if (newPassword !== newPasswordConfirm) {
@@ -922,15 +922,15 @@ export default function AccountDrawer({
                         />
                         <PasswordField
                           required
-                          minLength={4}
+                          minLength={6}
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Yeni şifre (en az 4 karakter)"
+                          placeholder="Yeni şifre (en az 6 karakter)"
                           className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
                         />
                         <PasswordField
                           required
-                          minLength={4}
+                          minLength={6}
                           value={newPasswordConfirm}
                           onChange={(e) => setNewPasswordConfirm(e.target.value)}
                           placeholder="Yeni şifre (tekrar)"
