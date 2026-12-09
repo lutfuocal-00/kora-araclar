@@ -26,6 +26,24 @@ import { accountPost, compressAvatarFile } from '../utils/accountClient';
 
 const BG_PRESETS = ['#10b981', '#0ea5e9', '#8b5cf6', '#f59e0b', '#ec4899', '#ef4444'];
 
+function BadgePill({ badge, badgeLogo, badgeColor }) {
+  if (!badge) return null;
+  const color = badgeColor || '#f59e0b';
+  return (
+    <span
+      style={{ borderColor: `${color}66`, backgroundColor: `${color}26` }}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold text-white"
+    >
+      {badgeLogo?.startsWith('data:image/') ? (
+        <img src={badgeLogo} alt="" className="h-3 w-3 rounded-sm object-cover" />
+      ) : (
+        <span>{badgeLogo || '✦'}</span>
+      )}
+      <span>{badge}</span>
+    </span>
+  );
+}
+
 function PasswordField({ className = '', ...props }) {
   const [visible, setVisible] = useState(false);
   return (
@@ -417,9 +435,9 @@ export default function AccountDrawer({
                         </span>
                       </div>
                       {user.badge && (
-                        <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
-                          ✦ {user.badge}
-                        </span>
+                        <div className="mt-1">
+                          <BadgePill badge={user.badge} badgeLogo={user.badgeLogo} badgeColor={user.badgeColor} />
+                        </div>
                       )}
                       {user.friendId && (
                         <button
@@ -634,7 +652,10 @@ export default function AccountDrawer({
                                 </div>
                               )}
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-xs font-semibold text-white">{f.username}</p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="truncate text-xs font-semibold text-white">{f.username}</p>
+                                  <BadgePill badge={f.badge} badgeLogo={f.badgeLogo} badgeColor={f.badgeColor} />
+                                </div>
                                 <p className="flex items-center gap-1 truncate text-[10px] text-white/55">
                                   <span
                                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${

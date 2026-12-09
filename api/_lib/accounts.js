@@ -52,6 +52,8 @@ function sanitizeUserPublic(user) {
     bgColor: user.bgColor || '#10b981',
     showStatus: user.showStatus !== false,
     badge: user.badge || '',
+    badgeLogo: user.badgeLogo || '',
+    badgeColor: user.badgeColor || '',
     banned: Boolean(user.banned),
     suspendedUntil: Number(user.suspendedUntil || 0),
     mustChangePassword: Boolean(user.mustChangePassword),
@@ -124,6 +126,8 @@ async function buildSocialSnapshot(redis, user) {
         avatar: fUser.avatar || '',
         bgColor: fUser.bgColor || '#10b981',
         badge: fUser.badge || '',
+        badgeLogo: fUser.badgeLogo || '',
+        badgeColor: fUser.badgeColor || '',
         ...status,
       };
     })
@@ -715,6 +719,8 @@ export async function adminListUsers() {
         bgColor: user.bgColor || '#10b981',
         showStatus: user.showStatus !== false,
         badge: user.badge || '',
+        badgeLogo: user.badgeLogo || '',
+        badgeColor: user.badgeColor || '',
         banned: Boolean(user.banned),
         banReason: user.banReason || '',
         suspendedUntil: Number(user.suspendedUntil || 0),
@@ -761,7 +767,23 @@ export async function adminUpdateUser(normInput, action, payload = {}) {
     return { ok: true, username: user.username };
   }
   if (action === 'set_badge') {
-    user.badge = String(payload.badge || '').trim().slice(0, 20);
+    const label = String(payload.badge || '').trim().slice(0, 20);
+    user.badge = label;
+    if (!label) {
+      user.badgeLogo = '';
+      user.badgeColor = '';
+    } else {
+      const rawLogo = typeof payload.badgeLogo === 'string' ? payload.badgeLogo.trim() : '';
+      user.badgeLogo =
+        rawLogo.startsWith('data:image/') && rawLogo.length <= 35000
+          ? rawLogo
+          : !rawLogo.startsWith('data:')
+            ? rawLogo.slice(0, 10)
+            : '';
+      user.badgeColor = /^#[0-9a-fA-F]{6}$/.test(String(payload.badgeColor || ''))
+        ? payload.badgeColor
+        : '#f59e0b';
+    }
     await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
     return { ok: true };
   }

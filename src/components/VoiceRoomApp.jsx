@@ -929,6 +929,9 @@ export default function VoiceRoomApp({ embedded = false }) {
     avatarEmoji,
     avatarTone,
     avatarPhoto: accountState.user?.avatar || '',
+    badge: accountState.user?.badge || '',
+    badgeLogo: accountState.user?.badgeLogo || '',
+    badgeColor: accountState.user?.badgeColor || '',
     passcodeInput,
     muted: !effectiveMicLive,
     deafened,
@@ -2096,6 +2099,9 @@ export default function VoiceRoomApp({ embedded = false }) {
             avatarEmoji: st.avatarEmoji,
             avatarTone: st.avatarTone,
             avatarPhoto: st.avatarPhoto,
+            badge: st.badge,
+            badgeLogo: st.badgeLogo,
+            badgeColor: st.badgeColor,
             roomCode: st.roomCode,
             passcode: st.passcodeInput,
             muted: st.muted,
@@ -2431,6 +2437,9 @@ export default function VoiceRoomApp({ embedded = false }) {
             avatarEmoji,
             avatarTone,
             avatarPhoto: accountState.user?.avatar || '',
+            badge: accountState.user?.badge || '',
+            badgeLogo: accountState.user?.badgeLogo || '',
+            badgeColor: accountState.user?.badgeColor || '',
             roomCode: code,
             passcode: passcodeInput,
             muted: true,
@@ -3950,6 +3959,9 @@ export default function VoiceRoomApp({ embedded = false }) {
         avatarEmoji,
         avatarTone,
         avatarPhoto: accountState.user?.avatar || '',
+        badge: accountState.user?.badge || '',
+        badgeLogo: accountState.user?.badgeLogo || '',
+        badgeColor: accountState.user?.badgeColor || '',
         self: true,
         muted: !effectiveMicLive,
         deafened,
@@ -5400,6 +5412,22 @@ export default function VoiceRoomApp({ embedded = false }) {
                   <p className="mt-3 max-w-full truncate text-xs font-semibold text-white">
                     {p.name} {p.self ? '(Sen)' : ''}
                   </p>
+                  {p.badge && (
+                    <span
+                      style={{
+                        borderColor: `${p.badgeColor || '#f59e0b'}66`,
+                        backgroundColor: `${p.badgeColor || '#f59e0b'}26`,
+                      }}
+                      className="mt-1 inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold text-white"
+                    >
+                      {p.badgeLogo?.startsWith('data:image/') ? (
+                        <img src={p.badgeLogo} alt="" className="h-3 w-3 shrink-0 rounded-sm object-cover" />
+                      ) : (
+                        <span>{p.badgeLogo || '✦'}</span>
+                      )}
+                      <span className="truncate">{p.badge}</span>
+                    </span>
+                  )}
 
                   <div className="mt-1.5 flex items-center gap-1.5">
                     {!p.hasMic ? (

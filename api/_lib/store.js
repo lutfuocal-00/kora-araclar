@@ -82,6 +82,7 @@ const DEFAULT_SITE_CONFIG = {
     invitePerMinute: 12,
     maxFriends: 50,
   },
+  customBadges: [],
 };
 
 const SEED_SUGGESTIONS = [
@@ -313,6 +314,7 @@ export async function getSiteConfig() {
           ...DEFAULT_SITE_CONFIG.socialLimits,
           ...(raw.socialLimits || {}),
         },
+        customBadges: Array.isArray(raw.customBadges) ? raw.customBadges : [],
       };
     }
     return {
@@ -326,6 +328,7 @@ export async function getSiteConfig() {
       security: { ...DEFAULT_SITE_CONFIG.security },
       voiceControls: { ...DEFAULT_SITE_CONFIG.voiceControls },
       socialLimits: { ...DEFAULT_SITE_CONFIG.socialLimits },
+      customBadges: [],
     };
   }
   const mem = getMemoryStore();
@@ -451,6 +454,17 @@ export async function saveSiteConfig(config) {
           ? Math.max(5, Math.min(200, Number(config.socialLimits.maxFriends) || 50))
           : Number(prev.socialLimits?.maxFriends ?? 50),
     },
+    customBadges: Array.isArray(config?.customBadges)
+      ? config.customBadges
+          .filter((b) => b && b.id && b.label && String(b.logo || '').length <= 35000)
+          .slice(0, 24)
+          .map((b) => ({
+            id: String(b.id).trim().slice(0, 40),
+            label: String(b.label).trim().slice(0, 20),
+            logo: String(b.logo || '✦').trim(),
+            color: /^#[0-9a-fA-F]{6}$/.test(String(b.color || '')) ? b.color : '#f59e0b',
+          }))
+      : (prev.customBadges || []),
   };
   const redis = getRedisClient();
   if (redis) {

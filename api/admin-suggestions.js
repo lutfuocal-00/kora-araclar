@@ -336,6 +336,7 @@ export default async function handler(req, res) {
           security: body.security || body.config?.security,
           voiceControls: body.voiceControls,
           socialLimits: body.socialLimits,
+          customBadges: body.customBadges,
         });
         const auditLogs = await appendAuditLog({
           type: 'config',

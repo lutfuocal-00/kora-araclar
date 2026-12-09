@@ -144,12 +144,24 @@ export default async function handler(req, res) {
         typeof body.avatarPhoto === 'string' && body.avatarPhoto.startsWith('data:image/') && body.avatarPhoto.length <= 65000
           ? body.avatarPhoto
           : '';
+      const badge = typeof body.badge === 'string' ? body.badge.trim().slice(0, 20) : '';
+      const rawBadgeLogo = typeof body.badgeLogo === 'string' ? body.badgeLogo.trim() : '';
+      const badgeLogo =
+        rawBadgeLogo.startsWith('data:image/') && rawBadgeLogo.length <= 35000
+          ? rawBadgeLogo
+          : !rawBadgeLogo.startsWith('data:')
+            ? rawBadgeLogo.slice(0, 10)
+            : '';
+      const badgeColor = /^#[0-9a-fA-F]{6}$/.test(String(body.badgeColor || '')) ? body.badgeColor : '';
       const selfEntry = {
         peerId,
         name,
         avatarEmoji,
         avatarTone,
         avatarPhoto,
+        badge,
+        badgeLogo,
+        badgeColor,
         muted: Boolean(body.muted),
         deafened: Boolean(body.deafened),
         hasMic: Boolean(body.hasMic),
