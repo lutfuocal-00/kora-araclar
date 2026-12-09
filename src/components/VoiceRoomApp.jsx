@@ -2223,7 +2223,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             appendChat({
               id: `sys-${sig.ts || Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
               fromPeerId: 'system',
-              name: '📢 Yönetici Duyurusu',
+              author: 'Admin',
               text: String(sig.text || ''),
               ts: sig.ts || Date.now(),
               system: true,
