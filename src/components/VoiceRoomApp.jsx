@@ -4458,56 +4458,59 @@ export default function VoiceRoomApp({ embedded = false }) {
             }}
           />
         )}
-        {!embedded && accountState.invites?.some((i) => i.kind !== 'join_approved') && (
-          <div className="fixed inset-x-0 top-16 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-[#0d121a]/95 px-4 py-3 text-xs text-white shadow-2xl backdrop-blur-2xl">
-            <div className="flex min-w-0 items-center gap-2">
-              <PhoneCall className="h-4 w-4 shrink-0 animate-pulse text-emerald-300" />
-              <span className="truncate font-semibold text-emerald-200">
-                {accountState.invites[0].kind === 'join_request'
-                  ? `${accountState.invites[0].fromName} ses odana katılmak istiyor (${accountState.invites[0].roomCode})`
-                  : accountState.invites[0].kind === 'drop'
-                    ? `${accountState.invites[0].fromName} Kora Drop odasına davet ediyor (${accountState.invites[0].roomCode})`
-                    : `${accountState.invites[0].fromName} ses odasına davet ediyor (${accountState.invites[0].roomCode})`}
-              </span>
-            </div>
-            <div className="flex shrink-0 gap-1.5">
-              <button
-                type="button"
-                onClick={async () => {
-                  const inv = accountState.invites[0];
-                  if (inv.kind === 'join_request') {
-                    const res = await accountPost('accept_join_request', {
-                      inviteId: inv.id,
-                      fromNorm: inv.fromNorm,
-                      roomCode: inv.roomCode,
-                    });
+        {!embedded && (() => {
+          const activeInv = accountState.invites?.find((i) => i.kind !== 'join_approved');
+          if (!activeInv) return null;
+          return (
+            <div className="fixed inset-x-0 top-16 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-[#0d121a]/95 px-4 py-3 text-xs text-white shadow-2xl backdrop-blur-2xl">
+              <div className="flex min-w-0 items-center gap-2">
+                <PhoneCall className="h-4 w-4 shrink-0 animate-pulse text-emerald-300" />
+                <span className="truncate font-semibold text-emerald-200">
+                  {activeInv.kind === 'join_request'
+                    ? `${activeInv.fromName} ses odana katılmak istiyor (${activeInv.roomCode})`
+                    : activeInv.kind === 'drop'
+                      ? `${activeInv.fromName} Kora Drop odasına davet ediyor (${activeInv.roomCode})`
+                      : `${activeInv.fromName} ses odasına davet ediyor (${activeInv.roomCode})`}
+                </span>
+              </div>
+              <div className="flex shrink-0 gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (activeInv.kind === 'join_request') {
+                      const res = await accountPost('accept_join_request', {
+                        inviteId: activeInv.id,
+                        fromNorm: activeInv.fromNorm,
+                        roomCode: activeInv.roomCode,
+                      });
+                      if (res.ok) setAccountState((prev) => ({ ...prev, invites: res.invites || [] }));
+                      return;
+                    }
+                    await accountPost('dismiss_invite', { inviteId: activeInv.id });
+                    if (activeInv.kind === 'drop') {
+                      window.location.href = `/kora-drop?oda=${activeInv.roomCode}`;
+                    } else {
+                      handleJoinRoom(activeInv.roomCode);
+                    }
+                  }}
+                  className="cursor-pointer rounded-xl bg-emerald-400 px-3 py-1 font-semibold text-black"
+                >
+                  {activeInv.kind === 'join_request' ? 'Odaya Al' : 'Katıl'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await accountPost('dismiss_invite', { inviteId: activeInv.id });
                     if (res.ok) setAccountState((prev) => ({ ...prev, invites: res.invites || [] }));
-                    return;
-                  }
-                  await accountPost('dismiss_invite', { inviteId: inv.id });
-                  if (inv.kind === 'drop') {
-                    window.location.href = `/kora-drop?oda=${inv.roomCode}`;
-                  } else {
-                    handleJoinRoom(inv.roomCode);
-                  }
-                }}
-                className="cursor-pointer rounded-xl bg-emerald-400 px-3 py-1 font-semibold text-black"
-              >
-                {accountState.invites[0].kind === 'join_request' ? 'Odaya Al' : 'Katıl'}
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await accountPost('dismiss_invite', { inviteId: accountState.invites[0].id });
-                  if (res.ok) setAccountState((prev) => ({ ...prev, invites: res.invites || [] }));
-                }}
-                className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 text-white/75"
-              >
-                Reddet
-              </button>
+                  }}
+                  className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 text-white/75"
+                >
+                  Reddet
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-32 left-1/2 h-[420px] w-[780px] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-[120px]"
@@ -6939,12 +6942,70 @@ export default function VoiceRoomApp({ embedded = false }) {
           </div>
         </div>
       )}
+      {!embedded && (() => {
+        const activeInv = accountState.invites?.find((i) => i.kind !== 'join_approved');
+        if (!activeInv) return null;
+        return (
+          <div className="fixed inset-x-0 top-14 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-[#0d121a]/95 px-4 py-3 text-xs text-white shadow-2xl backdrop-blur-2xl">
+            <div className="flex min-w-0 items-center gap-2">
+              <PhoneCall className="h-4 w-4 shrink-0 animate-pulse text-emerald-300" />
+              <span className="truncate font-semibold text-emerald-200">
+                {activeInv.kind === 'join_request'
+                  ? `${activeInv.fromName} ses odana katılmak istiyor (${activeInv.roomCode})`
+                  : activeInv.kind === 'drop'
+                    ? `${activeInv.fromName} Kora Drop odasına davet ediyor (${activeInv.roomCode})`
+                    : `${activeInv.fromName} ses odasına davet ediyor (${activeInv.roomCode})`}
+              </span>
+            </div>
+            <div className="flex shrink-0 gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (activeInv.kind === 'join_request') {
+                    const res = await accountPost('accept_join_request', {
+                      inviteId: activeInv.id,
+                      fromNorm: activeInv.fromNorm,
+                      roomCode: activeInv.roomCode,
+                    });
+                    if (res.ok) setAccountState((prev) => ({ ...prev, invites: res.invites || [] }));
+                    return;
+                  }
+                  await accountPost('dismiss_invite', { inviteId: activeInv.id });
+                  if (activeInv.kind === 'drop') {
+                    window.location.href = `/kora-drop?oda=${activeInv.roomCode}`;
+                  } else {
+                    cleanupRoom(false);
+                    handleJoinRoom(activeInv.roomCode);
+                  }
+                }}
+                className="cursor-pointer rounded-xl bg-emerald-400 px-3 py-1 font-semibold text-black"
+              >
+                {activeInv.kind === 'join_request' ? 'Odaya Al' : 'Katıl'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await accountPost('dismiss_invite', { inviteId: activeInv.id });
+                  if (res.ok) setAccountState((prev) => ({ ...prev, invites: res.invites || [] }));
+                }}
+                className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 text-white/75"
+              >
+                Reddet
+              </button>
+            </div>
+          </div>
+        );
+      })()}
       {!embedded && (
         <AccountDrawer
           open={accountDrawerOpen}
-          onClose={() => setAccountDrawerOpen(false)}
+          onClose={() => {
+            setAccountDrawerOpen(false);
+            setAccountInitialDmFriend(null);
+          }}
           accountState={accountState}
           onAccountUpdate={setAccountState}
+          initialDmFriend={accountInitialDmFriend}
           currentToolLabel="Kora Ses"
           currentRoomCode={roomCode}
           onInviteFriendToVoice={async (friend) => {
