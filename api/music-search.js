@@ -105,27 +105,7 @@ function extractVideoRenderers(obj, out = []) {
   return out;
 }
 
-async function searchYouTube(query) {
-  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAQ%253D%253D`;
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8',
-    },
-    signal: AbortSignal.timeout(5500),
-  });
-  if (!res.ok) return [];
-  const html = await res.text();
-  const match = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
-  if (!match) return [];
-  let data;
-  try {
-    data = JSON.parse(match[1]);
-  } catch {
-    return [];
-  }
-  const renderers = extractVideoRenderers(data);
+function mapVideoRenderers(renderers, limit = 8) {
   const results = [];
   const seen = new Set();
   for (const vr of renderers) {
@@ -138,6 +118,7 @@ async function searchYouTube(query) {
       'YouTube Video';
     const artist =
       vr.ownerText?.runs?.map((r) => r.text).join('') ||
+      vr.shortBylineText?.runs?.map((r) => r.text).join('') ||
       vr.longBylineText?.runs?.map((r) => r.text).join('') ||
       'YouTube';
     const durationText = vr.lengthText?.simpleText || '';
@@ -155,9 +136,69 @@ async function searchYouTube(query) {
       thumbnail: thumb,
       watchUrl: `https://www.youtube.com/watch?v=${vid}`,
     });
-    if (results.length >= 8) break;
+    if (results.length >= limit) break;
   }
   return results;
+}
+
+async function searchYouTube(query) {
+  // 1. Primary: YouTube InnerTube search API (returns structured JSON without HTML consent walls)
+  try {
+    const itRes = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8',
+        Origin: 'https://www.youtube.com',
+        Referer: 'https://www.youtube.com/',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20240726.00.00',
+            hl: 'tr',
+            gl: 'TR',
+          },
+        },
+        query,
+        params: 'EgIQAQ%3D%3D',
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (itRes.ok) {
+      const data = await itRes.json();
+      const mapped = mapVideoRenderers(extractVideoRenderers(data), 8);
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {
+    // fall back to HTML search
+  }
+
+  // 2. Fallback: YouTube HTML search with consent cookie
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAQ%3D%3D`;
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8',
+      Cookie: 'SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg; CONSENT=YES+',
+    },
+    signal: AbortSignal.timeout(5500),
+  });
+  if (!res.ok) return [];
+  const html = await res.text();
+  const match = html.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+  if (!match) return [];
+  let data;
+  try {
+    data = JSON.parse(match[1]);
+  } catch {
+    return [];
+  }
+  return mapVideoRenderers(extractVideoRenderers(data), 8);
 }
 
 function extractMixRenderers(obj, out = []) {
@@ -190,12 +231,13 @@ async function getYouTubeMix(seedVideoId, fallbackQuery = '') {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
           'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8',
+          Cookie: 'SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg; CONSENT=YES+',
         },
         signal: AbortSignal.timeout(6000),
       });
       if (res.ok) {
         const html = await res.text();
-        const match = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+        const match = html.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
         if (match) {
           const data = JSON.parse(match[1]);
           const renderers = extractMixRenderers(data);
@@ -259,8 +301,6 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'Arama sorgusu 2-120 karakter olmalıdır.' });
   }
 
-  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
-
   try {
     const seedAudiusId = seed.startsWith('audius:') ? seed.slice(7) : '';
     const [audiusRes, ytRes] = await Promise.allSettled([
@@ -274,6 +314,13 @@ export default async function handler(req, res) {
 
     const audius = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
     const youtube = ytRes.status === 'fulfilled' ? ytRes.value : [];
+
+    // Only CDN-cache responses that actually returned tracks so transient failures aren't cached
+    if ((source === 'youtube' && youtube.length > 0) || (source !== 'youtube' && (audius.length > 0 || youtube.length > 0))) {
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
+    } else {
+      res.setHeader('Cache-Control', 'no-store');
+    }
 
     return res.status(200).json({
       ok: true,

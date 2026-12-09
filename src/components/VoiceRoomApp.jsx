@@ -2927,10 +2927,17 @@ export default function VoiceRoomApp({ embedded = false }) {
         setMusicError(data?.error || 'Müzik araması başarısız oldu.');
         return;
       }
+      const audiusList = Array.isArray(data.audius) ? data.audius : [];
+      const youtubeList = Array.isArray(data.youtube) ? data.youtube : [];
       setMusicSearchResults({
-        audius: Array.isArray(data.audius) ? data.audius : [],
-        youtube: Array.isArray(data.youtube) ? data.youtube : [],
+        audius: audiusList,
+        youtube: youtubeList,
       });
+      if (audiusList.length === 0 && youtubeList.length > 0) {
+        setMusicSearchTab('youtube');
+      } else if (youtubeList.length === 0 && audiusList.length === 0) {
+        setMusicError('Bu arama için Audius veya YouTube sonucu bulunamadı.');
+      }
     } catch {
       setMusicError('Müzik arama servisine ulaşılamadı.');
     } finally {
