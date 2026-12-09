@@ -456,11 +456,15 @@ function RemoteAudioSink({ stream, volume = 1, deafened = false }) {
     tryPlay();
     const tracks = stream.getAudioTracks();
     tracks.forEach((t) => t.addEventListener('unmute', tryPlay));
+    el.addEventListener('loadedmetadata', tryPlay);
+    el.addEventListener('canplay', tryPlay);
     window.addEventListener('touchstart', tryPlay, { passive: true });
     window.addEventListener('touchend', tryPlay, { passive: true });
     window.addEventListener('pointerdown', tryPlay, { passive: true });
     return () => {
       tracks.forEach((t) => t.removeEventListener('unmute', tryPlay));
+      el.removeEventListener('loadedmetadata', tryPlay);
+      el.removeEventListener('canplay', tryPlay);
       window.removeEventListener('touchstart', tryPlay);
       window.removeEventListener('touchend', tryPlay);
       window.removeEventListener('pointerdown', tryPlay);
@@ -3471,10 +3475,13 @@ export default function VoiceRoomApp({ embedded = false }) {
       if (!cur?.playing || !cur.track) return;
       if (cur.track.source === 'youtube') {
         if (typeof document !== 'undefined' && document.hidden) {
-          ytIframeRef.current?.contentWindow?.postMessage(
-            JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
-            '*'
-          );
+          const win = ytIframeRef.current?.contentWindow;
+          if (win) {
+            const vol = stateRef.current.deafened || musicMuted ? 0 : musicVolumePct;
+            win.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+            win.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [vol] }), '*');
+            win.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+          }
         }
       } else if (musicAudioRef.current && musicAudioRef.current.paused) {
         musicAudioRef.current.play().catch(() => {});
@@ -6405,7 +6412,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             className={
               showMusicPlayer
                 ? 'fixed right-3 bottom-28 z-40 flex max-h-[72vh] w-[calc(100%-1.5rem)] max-w-sm flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0e1018]/95 shadow-2xl backdrop-blur-2xl sm:right-6 sm:bottom-16 sm:max-h-[78vh]'
-                : 'pointer-events-none fixed -left-[9999px] h-px w-px overflow-hidden opacity-0'
+                : 'pointer-events-none fixed right-2 bottom-2 -z-10 h-10 w-10 overflow-hidden opacity-[0.01]'
             }
           >
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
