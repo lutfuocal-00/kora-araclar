@@ -67,6 +67,7 @@ export default function AccountDrawer({
   const [newPassword, setNewPassword] = useState('');
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
   const [passStatus, setPassStatus] = useState('');
+  const [passError, setPassError] = useState('');
   const avatarInputRef = useRef(null);
   const dmEndRef = useRef(null);
 
@@ -828,13 +829,13 @@ export default function AccountDrawer({
                         onSubmit={async (e) => {
                           e.preventDefault();
                           setPassStatus('');
-                          setError('');
+                          setPassError('');
                           if (newPassword.length < 4) {
-                            setError('Yeni şifre en az 4 karakter olmalıdır.');
+                            setPassError('Yeni şifre en az 4 karakter olmalıdır.');
                             return;
                           }
                           if (newPassword !== newPasswordConfirm) {
-                            setError('Yeni şifreler birbiriyle eşleşmiyor.');
+                            setPassError('Yeni şifreler birbiriyle eşleşmiyor.');
                             return;
                           }
                           setProfileBusy(true);
@@ -844,14 +845,21 @@ export default function AccountDrawer({
                               newPassword,
                             });
                             if (!res?.ok) {
-                              setError(res?.error || 'Şifre güncellenemedi.');
+                              setPassError(res?.error || 'Şifre güncellenemedi.');
                               return;
                             }
-                            onAccountUpdate?.(res);
+                            onAccountUpdate?.({
+                              user: res.user,
+                              friends: res.friends || [],
+                              requests: res.requests || [],
+                              invites: res.invites || [],
+                            });
                             setOldPassword('');
                             setNewPassword('');
                             setNewPasswordConfirm('');
                             setPassStatus('Şifren başarıyla güncellendi.');
+                          } catch {
+                            setPassError('Sunucuya ulaşılamadı.');
                           } finally {
                             setProfileBusy(false);
                           }
@@ -890,6 +898,7 @@ export default function AccountDrawer({
                           placeholder="Yeni şifre (tekrar)"
                           className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
                         />
+                        {passError && <p className="text-[11px] font-medium text-rose-300">{passError}</p>}
                         {passStatus && <p className="text-[11px] font-medium text-emerald-300">{passStatus}</p>}
                         <button
                           type="submit"
