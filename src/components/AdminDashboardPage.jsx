@@ -150,6 +150,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
   const [newEffectEmoji, setNewEffectEmoji] = useState('🔊');
   const [newEffectLabel, setNewEffectLabel] = useState('');
   const [newEffectDataUrl, setNewEffectDataUrl] = useState('');
+  const [newEffectFileName, setNewEffectFileName] = useState('');
   const [dropOverview, setDropOverview] = useState({ rooms: [], nearbySessions: 0 });
   const [dropStats, setDropStats] = useState({ totalSessions: 0, totalOffers: 0 });
   const [socialLimits, setSocialLimits] = useState({
@@ -2825,7 +2826,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                             <select
                               value={acc.badge || ''}
                               onChange={(e) =>
-                                runAdminPost(
+                                postAdmin(
                                   { action: 'admin_user_action', norm: acc.norm, subAction: 'set_badge', badge: e.target.value },
                                   'Rozet güncellendi.'
                                 )
@@ -2844,7 +2845,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                                 type="button"
                                 disabled={busy}
                                 onClick={() =>
-                                  runAdminPost(
+                                  postAdmin(
                                     { action: 'admin_user_action', norm: acc.norm, subAction: 'reset_avatar' },
                                     'Profil fotoğrafı sıfırlandı.'
                                   )
@@ -2859,7 +2860,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                               type="button"
                               disabled={busy}
                               onClick={() =>
-                                runAdminPost(
+                                postAdmin(
                                   { action: 'admin_user_action', norm: acc.norm, subAction: 'reset_username' },
                                   'Kullanıcı adı sıfırlandı.'
                                 )
@@ -2873,7 +2874,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                               type="button"
                               disabled={busy}
                               onClick={async () => {
-                                const res = await runAdminPost(
+                                const res = await postAdmin(
                                   { action: 'admin_user_action', norm: acc.norm, subAction: 'reset_password' },
                                   `${acc.username} için geçici şifre oluşturuldu.`
                                 );
@@ -2890,7 +2891,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                               type="button"
                               disabled={busy}
                               onClick={() =>
-                                runAdminPost(
+                                postAdmin(
                                   {
                                     action: 'admin_user_action',
                                     norm: acc.norm,
@@ -2909,7 +2910,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                               type="button"
                               disabled={busy}
                               onClick={() =>
-                                runAdminPost(
+                                postAdmin(
                                   {
                                     action: 'admin_user_action',
                                     norm: acc.norm,
@@ -2934,7 +2935,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                               disabled={busy}
                               onClick={() => {
                                 if (!window.confirm(`${acc.username} hesabını kalıcı olarak silmek istiyor musun?`)) return;
-                                runAdminPost(
+                                postAdmin(
                                   { action: 'admin_user_action', norm: acc.norm, subAction: 'delete' },
                                   `${acc.username} hesabı kalıcı olarak silindi.`
                                 );
@@ -3004,7 +3005,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                           type="button"
                           disabled={busy}
                           onClick={() =>
-                            runAdminPost({ action: 'voice_close_room', roomCode: room.roomCode }, `Oda (${room.roomCode}) kapatıldı.`)
+                            postAdmin({ action: 'voice_close_room', roomCode: room.roomCode }, `Oda (${room.roomCode}) kapatıldı.`)
                           }
                           className="cursor-pointer rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
                         >
@@ -3022,7 +3023,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                               type="button"
                               disabled={busy}
                               onClick={() =>
-                                runAdminPost(
+                                postAdmin(
                                   { action: 'voice_kick_peer', roomCode: room.roomCode, peerId: p.peerId },
                                   `${p.name} odadan çıkarıldı.`
                                 )
@@ -3047,7 +3048,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!voiceBroadcastText.trim()) return;
-                    runAdminPost(
+                    postAdmin(
                       { action: 'voice_broadcast', text: voiceBroadcastText.trim() },
                       'Sistem duyurusu aktif odalara gönderildi.'
                     ).then((res) => {
@@ -3150,43 +3151,62 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                         type="text"
                         value={newEffectLabel}
                         onChange={(e) => setNewEffectLabel(e.target.value)}
-                        className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-black/25 px-2.5 py-1.5 text-xs"
+                        className="min-w-[120px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-black/25 px-2.5 py-1.5 text-xs"
                         placeholder="Efekt adı..."
                       />
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (!f) return;
-                          if (f.size > 300 * 1024) {
-                            setError('Ses efekti en fazla 300 KB olabilir.');
-                            return;
-                          }
-                          const r = new FileReader();
-                          r.onload = () => setNewEffectDataUrl(String(r.result || ''));
-                          r.readAsDataURL(f);
-                        }}
-                        className="w-40 text-[10px]"
-                      />
+                      <label className="cursor-pointer rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/15">
+                        {newEffectFileName ? `✓ ${newEffectFileName.slice(0, 14)}` : 'Ses Dosyası Seç'}
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.wav,.ogg,.m4a,.webm"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            if (f.size > 300 * 1024) {
+                              setError('Ses efekti en fazla 300 KB olabilir.');
+                              return;
+                            }
+                            setError('');
+                            const baseName = f.name.replace(/\.[^.]+$/, '').slice(0, 20);
+                            setNewEffectFileName(f.name);
+                            if (!newEffectLabel.trim()) setNewEffectLabel(baseName);
+                            const r = new FileReader();
+                            r.onload = () => setNewEffectDataUrl(String(r.result || ''));
+                            r.readAsDataURL(f);
+                          }}
+                          className="hidden"
+                        />
+                      </label>
                       <button
                         type="button"
+                        disabled={busy || !newEffectDataUrl}
                         onClick={() => {
-                          if (!newEffectLabel.trim() || !newEffectDataUrl) return;
+                          if (!newEffectDataUrl) {
+                            setError('Önce bir ses dosyası seçin.');
+                            return;
+                          }
+                          const label = (newEffectLabel.trim() || newEffectFileName.replace(/\.[^.]+$/, '') || 'Efekt').slice(0, 20);
                           const item = {
                             id: `fx-${Date.now()}`,
-                            label: newEffectLabel.trim().slice(0, 20),
+                            label,
                             emoji: newEffectEmoji.trim().slice(0, 4) || '🔊',
                             dataUrl: newEffectDataUrl,
                           };
-                          setVoiceControls((prev) => ({
-                            ...prev,
-                            extraSoundboardEffects: [...(prev.extraSoundboardEffects || []), item],
-                          }));
+                          const nextControls = {
+                            ...voiceControls,
+                            extraSoundboardEffects: [...(voiceControls.extraSoundboardEffects || []), item],
+                          };
+                          setVoiceControls(nextControls);
                           setNewEffectLabel('');
                           setNewEffectDataUrl('');
+                          setNewEffectFileName('');
+                          postAdmin(
+                            { action: 'update_config', voiceControls: nextControls },
+                            `Yeni global ses efekti (${item.label}) eklendi ve kaydedildi.`
+                          );
                         }}
-                        className="cursor-pointer rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-100"
+                        className="cursor-pointer rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-45"
                       >
                         Ekle
                       </button>
@@ -3221,7 +3241,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     type="button"
                     disabled={busy}
                     onClick={() =>
-                      runAdminPost(
+                      postAdmin(
                         { action: 'update_config', voiceControls },
                         'Müzik ve ses tahtası ayarları kaydedildi.'
                       )
@@ -3343,7 +3363,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     type="button"
                     disabled={busy}
                     onClick={() =>
-                      runAdminPost(
+                      postAdmin(
                         { action: 'update_config', socialLimits },
                         'DM ve sosyal spam limitleri güncellendi.'
                       )
