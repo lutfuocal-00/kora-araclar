@@ -1,15 +1,19 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowLeft,
   Camera,
   Check,
+  Copy,
   Eye,
   EyeOff,
   LogIn,
   LogOut,
+  MessageSquare,
   Palette,
   PhoneCall,
+  Send,
   Settings,
   Trash2,
   UserCheck,
@@ -46,8 +50,37 @@ export default function AccountDrawer({
   const [friendMsg, setFriendMsg] = useState('');
   const [friendError, setFriendError] = useState('');
   const [invitedNorm, setInvitedNorm] = useState('');
+  const [copiedId, setCopiedId] = useState(false);
+  const [dmFriend, setDmFriend] = useState(null);
+  const [dmMessages, setDmMessages] = useState([]);
+  const [dmText, setDmText] = useState('');
+  const [dmSending, setDmSending] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const avatarInputRef = useRef(null);
+  const dmEndRef = useRef(null);
+
+  useEffect(() => {
+    if (!open || !user || !dmFriend?.norm) return undefined;
+    let active = true;
+    const loadDm = async () => {
+      const res = await accountPost('get_dm', { targetNorm: dmFriend.norm });
+      if (active && res.ok && Array.isArray(res.messages)) {
+        setDmMessages(res.messages);
+      }
+    };
+    loadDm();
+    const id = window.setInterval(loadDm, 3500);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, [open, user, dmFriend?.norm]);
+
+  useEffect(() => {
+    if (dmFriend) {
+      dmEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [dmMessages.length, dmFriend]);
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
@@ -325,6 +358,20 @@ export default function AccountDrawer({
                               : currentToolLabel}
                         </span>
                       </div>
+                      {user.friendId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(user.friendId).catch(() => {});
+                            setCopiedId(true);
+                            window.setTimeout(() => setCopiedId(false), 1600);
+                          }}
+                          className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-black/30 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-black/45"
+                        >
+                          <span>ID: {user.friendId}</span>
+                          {copiedId ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3 text-white/60" />}
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -352,7 +399,87 @@ export default function AccountDrawer({
                     </button>
                   </div>
 
-                  {tab === 'friends' ? (
+                  {dmFriend ? (
+                    <div className="flex h-[54vh] flex-col overflow-hidden rounded-2xl border border-white/12 bg-white/[0.03]">
+                      <div className="flex items-center justify-between border-b border-white/10 px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDmFriend(null);
+                            setDmMessages([]);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-white/80 hover:text-white"
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" />
+                          <span>{dmFriend.username}</span>
+                        </button>
+                        <span className="text-[10px] text-white/45">
+                          {dmFriend.hidden ? 'Gizli' : dmFriend.online ? 'Çevrimiçi' : 'Çevrimdışı'}
+                        </span>
+                      </div>
+                      <div className="flex-1 space-y-2 overflow-y-auto p-3">
+                        {dmMessages.length === 0 ? (
+                          <p className="py-10 text-center text-xs text-white/40">
+                            Henüz mesaj yok. İlk mesajı sen gönder!
+                          </p>
+                        ) : (
+                          dmMessages.map((m) => {
+                            const isSelf = m.fromNorm === user.norm;
+                            return (
+                              <div
+                                key={m.id}
+                                className={`rounded-2xl border px-3 py-2 text-xs ${
+                                  isSelf
+                                    ? 'ml-8 border-emerald-400/25 bg-emerald-500/15 text-emerald-50'
+                                    : 'mr-8 border-white/10 bg-black/35 text-white/90'
+                                }`}
+                              >
+                                <p className="break-words">{m.text}</p>
+                              </div>
+                            );
+                          })
+                        )}
+                        <div ref={dmEndRef} />
+                      </div>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const clean = dmText.trim();
+                          if (!clean || dmSending) return;
+                          setDmSending(true);
+                          try {
+                            const res = await accountPost('send_dm', {
+                              targetNorm: dmFriend.norm,
+                              text: clean,
+                            });
+                            if (res.ok && Array.isArray(res.messages)) {
+                              setDmMessages(res.messages);
+                              setDmText('');
+                            }
+                          } finally {
+                            setDmSending(false);
+                          }
+                        }}
+                        className="flex items-center gap-1.5 border-t border-white/10 p-2.5"
+                      >
+                        <input
+                          type="text"
+                          maxLength={500}
+                          value={dmText}
+                          onChange={(e) => setDmText(e.target.value)}
+                          placeholder="Arkadaşına mesaj yaz..."
+                          className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/45 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={dmSending || !dmText.trim()}
+                          className="cursor-pointer rounded-xl bg-emerald-400 p-2 text-black hover:opacity-90 disabled:opacity-40"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    </div>
+                  ) : tab === 'friends' ? (
                     <div className="space-y-3">
                       <form onSubmit={handleAddFriend} className="flex gap-1.5">
                         <input
@@ -360,7 +487,7 @@ export default function AccountDrawer({
                           maxLength={20}
                           value={friendInput}
                           onChange={(e) => setFriendInput(e.target.value)}
-                          placeholder="Arkadaş kullanıcı adı..."
+                          placeholder="Kullanıcı adı veya Özel ID..."
                           className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
                         />
                         <button
@@ -466,6 +593,17 @@ export default function AccountDrawer({
                                         : 'Çevrimdışı'}
                                 </p>
                               </div>
+                              <button
+                                type="button"
+                                title="Mesaj Gönder"
+                                onClick={() => {
+                                  setDmMessages([]);
+                                  setDmFriend(f);
+                                }}
+                                className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2 py-1.5 text-[10px] font-semibold text-white/80 hover:bg-white/15 hover:text-white"
+                              >
+                                <MessageSquare className="h-3.5 w-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 title="Ses Odasına Davet Et"

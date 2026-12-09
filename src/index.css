@@ -38,6 +38,7 @@
     background-color: var(--bg-primary);
     color: var(--ink-primary);
     overscroll-behavior-y: none;
+    touch-action: pan-x pan-y;
     transition: background-color 0.35s ease, color 0.35s ease;
   }
 

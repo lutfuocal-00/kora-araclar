@@ -2,13 +2,16 @@ import crypto from 'node:crypto';
 import { checkRateLimit, getClientIp, getRedisClient, hashIp } from './store.js';
 
 const USER_PREFIX = 'kora:user:';
+const ID_PREFIX = 'kora:id:';
 const SESSION_PREFIX = 'kora:session:';
 const PRESENCE_PREFIX = 'kora:presence:';
 const INVITE_PREFIX = 'kora:invites:';
+const DM_PREFIX = 'kora:dm:';
 
 const SESSION_TTL_SEC = 60 * 60 * 24 * 30;
 const PRESENCE_TTL_SEC = 75;
 const INVITE_TTL_SEC = 120;
+const DM_TTL_SEC = 60 * 60 * 24 * 14;
 
 function normalizeUsername(raw = '') {
   return String(raw || '')
@@ -42,11 +45,31 @@ function sanitizeUserPublic(user) {
   return {
     username: user.username,
     norm: user.norm,
+    friendId: user.friendId || '',
     avatar: user.avatar || '',
     bgColor: user.bgColor || '#10b981',
     showStatus: user.showStatus !== false,
     createdAt: user.createdAt || 0,
   };
+}
+
+async function ensureFriendId(redis, user) {
+  if (user.friendId) return user.friendId;
+  for (let i = 0; i < 8; i += 1) {
+    const num = Math.floor(100000 + Math.random() * 900000);
+    const code = `KORA-${num}`;
+    const claimed = await redis.set(`${ID_PREFIX}${code}`, user.norm, { nx: true });
+    if (claimed) {
+      user.friendId = code;
+      await redis.set(`${USER_PREFIX}${user.norm}`, JSON.stringify(user));
+      return code;
+    }
+  }
+  return '';
+}
+
+function dmKeyFor(a, b) {
+  return `${DM_PREFIX}${[a, b].sort().join(':')}`;
 }
 
 function getBearerToken(req) {
@@ -68,6 +91,7 @@ async function resolveSessionUser(redis, req) {
 }
 
 async function buildSocialSnapshot(redis, user) {
+  await ensureFriendId(redis, user);
   const friendNorms = Array.isArray(user.friends) ? user.friends : [];
   const friendUsers = await Promise.all(
     friendNorms.map(async (fn) => {
@@ -269,13 +293,22 @@ export async function handleAccountRequest(req, res, body = {}) {
   }
 
   if (action === 'add_friend') {
-    const targetNorm = normalizeUsername(body.targetUsername);
+    const rawTarget = String(body.targetUsername || '').trim();
+    let targetNorm = normalizeUsername(rawTarget);
+    const idMatch = rawTarget.toUpperCase().replace(/^#/, '');
+    if (/^(KORA-)?\d{6}$/.test(idMatch)) {
+      const code = idMatch.startsWith('KORA-') ? idMatch : `KORA-${idMatch}`;
+      const mappedNorm = await redis.get(`${ID_PREFIX}${code}`);
+      if (mappedNorm) {
+        targetNorm = String(mappedNorm).trim().toLowerCase();
+      }
+    }
     if (!targetNorm || targetNorm === user.norm) {
-      return res.status(400).json({ ok: false, error: 'Geçerli bir arkadaş kullanıcı adı gir.' });
+      return res.status(400).json({ ok: false, error: 'Geçerli bir arkadaş kullanıcı adı veya Özel ID gir.' });
     }
     const target = safeJsonParse(await redis.get(`${USER_PREFIX}${targetNorm}`));
     if (!target) {
-      return res.status(404).json({ ok: false, error: 'Bu kullanıcı adına sahip hesap bulunamadı.' });
+      return res.status(404).json({ ok: false, error: 'Bu kullanıcı adına veya Özel ID’ye sahip hesap bulunamadı.' });
     }
     user.friends = Array.isArray(user.friends) ? user.friends : [];
     target.friends = Array.isArray(target.friends) ? target.friends : [];
@@ -389,6 +422,42 @@ export async function handleAccountRequest(req, res, body = {}) {
     }
     const snap = await buildSocialSnapshot(redis, user);
     return res.status(200).json({ ok: true, ...snap });
+  }
+
+  if (action === 'get_dm') {
+    const targetNorm = normalizeUsername(body.targetNorm);
+    const friends = Array.isArray(user.friends) ? user.friends : [];
+    if (!targetNorm || !friends.includes(targetNorm)) {
+      return res.status(403).json({ ok: false, error: 'Sadece ekli arkadaşlarınla mesajlaşabilirsin.' });
+    }
+    const msgs = safeJsonParse(await redis.get(dmKeyFor(user.norm, targetNorm)), []);
+    return res.status(200).json({ ok: true, messages: Array.isArray(msgs) ? msgs : [] });
+  }
+
+  if (action === 'send_dm') {
+    const targetNorm = normalizeUsername(body.targetNorm);
+    const text = String(body.text || '').trim().slice(0, 500);
+    const friends = Array.isArray(user.friends) ? user.friends : [];
+    if (!targetNorm || !friends.includes(targetNorm)) {
+      return res.status(403).json({ ok: false, error: 'Sadece ekli arkadaşlarınla mesajlaşabilirsin.' });
+    }
+    if (!text) {
+      return res.status(400).json({ ok: false, error: 'Boş mesaj gönderilemez.' });
+    }
+    const key = dmKeyFor(user.norm, targetNorm);
+    const existing = safeJsonParse(await redis.get(key), []);
+    const next = [
+      ...(Array.isArray(existing) ? existing : []).slice(-59),
+      {
+        id: `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        fromNorm: user.norm,
+        fromName: user.username,
+        text,
+        ts: Date.now(),
+      },
+    ];
+    await redis.set(key, JSON.stringify(next), { ex: DM_TTL_SEC });
+    return res.status(200).json({ ok: true, messages: next });
   }
 
   return res.status(400).json({ ok: false, error: 'Geçersiz hesap işlemi.' });
