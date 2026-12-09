@@ -7,11 +7,13 @@ const SESSION_PREFIX = 'kora:session:';
 const PRESENCE_PREFIX = 'kora:presence:';
 const INVITE_PREFIX = 'kora:invites:';
 const DM_PREFIX = 'kora:dm:';
+const DM_ALERTS_PREFIX = 'kora:dm-alerts:';
 
 const SESSION_TTL_SEC = 60 * 60 * 24 * 30;
 const PRESENCE_TTL_SEC = 75;
 const INVITE_TTL_SEC = 120;
 const DM_TTL_SEC = 60 * 60 * 24 * 14;
+const DM_ALERT_TTL_SEC = 60 * 15;
 
 function normalizeUsername(raw = '') {
   return String(raw || '')
@@ -125,11 +127,25 @@ async function buildSocialSnapshot(redis, user) {
     ? rawInvites.filter((inv) => now - (inv.ts || 0) < INVITE_TTL_SEC * 1000)
     : [];
 
+  const rawAlerts = safeJsonParse(await redis.get(`${DM_ALERTS_PREFIX}${user.norm}`), []);
+  const activeAlerts = Array.isArray(rawAlerts)
+    ? rawAlerts.filter((a) => now - (a.ts || 0) < DM_ALERT_TTL_SEC * 1000)
+    : [];
+  const byFriend = {};
+  for (const a of activeAlerts) {
+    if (a?.fromNorm) byFriend[a.fromNorm] = (byFriend[a.fromNorm] || 0) + 1;
+  }
+
   return {
     user: sanitizeUserPublic(user),
     friends: friendUsers.filter(Boolean),
     requests: Array.isArray(user.friendRequests) ? user.friendRequests : [],
     invites: activeInvites,
+    dmUnread: {
+      total: activeAlerts.length,
+      byFriend,
+      latest: activeAlerts[0] || null,
+    },
   };
 }
 
@@ -397,8 +413,10 @@ export async function handleAccountRequest(req, res, body = {}) {
     const filtered = (Array.isArray(existing) ? existing : []).filter(
       (i) => now - (i.ts || 0) < INVITE_TTL_SEC * 1000 && i.fromNorm !== user.norm
     );
+    const kind = ['voice', 'drop', 'join_request'].includes(body.kind) ? body.kind : 'voice';
     filtered.unshift({
       id: `inv-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      kind,
       fromNorm: user.norm,
       fromName: user.username,
       fromAvatar: user.avatar || '',
@@ -424,6 +442,60 @@ export async function handleAccountRequest(req, res, body = {}) {
     return res.status(200).json({ ok: true, ...snap });
   }
 
+  if (action === 'accept_join_request') {
+    const inviteId = String(body.inviteId || '');
+    const fromNorm = normalizeUsername(body.fromNorm);
+    const roomCode = String(body.roomCode || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 12);
+    const existing = safeJsonParse(await redis.get(`${INVITE_PREFIX}${user.norm}`), []);
+    const filtered = (Array.isArray(existing) ? existing : []).filter((i) => i.id !== inviteId);
+    if (filtered.length > 0) {
+      await redis.set(`${INVITE_PREFIX}${user.norm}`, JSON.stringify(filtered), { ex: INVITE_TTL_SEC });
+    } else {
+      await redis.del(`${INVITE_PREFIX}${user.norm}`);
+    }
+    if (fromNorm && roomCode) {
+      const targetInvs = safeJsonParse(await redis.get(`${INVITE_PREFIX}${fromNorm}`), []);
+      const now = Date.now();
+      const nextTargetInvs = (Array.isArray(targetInvs) ? targetInvs : []).filter(
+        (i) => now - (i.ts || 0) < INVITE_TTL_SEC * 1000 && i.fromNorm !== user.norm
+      );
+      nextTargetInvs.unshift({
+        id: `inv-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'voice',
+        fromNorm: user.norm,
+        fromName: user.username,
+        fromAvatar: user.avatar || '',
+        roomCode,
+        ts: now,
+      });
+      await redis.set(`${INVITE_PREFIX}${fromNorm}`, JSON.stringify(nextTargetInvs.slice(0, 5)), {
+        ex: INVITE_TTL_SEC,
+      });
+    }
+    const snap = await buildSocialSnapshot(redis, user);
+    return res.status(200).json({ ok: true, ...snap });
+  }
+
+  if (action === 'dismiss_dm_alert') {
+    const alertId = String(body.alertId || '');
+    const fromNorm = normalizeUsername(body.fromNorm || '');
+    const existing = safeJsonParse(await redis.get(`${DM_ALERTS_PREFIX}${user.norm}`), []);
+    const filtered = (Array.isArray(existing) ? existing : []).filter((a) =>
+      alertId ? a.id !== alertId : fromNorm ? a.fromNorm !== fromNorm : false
+    );
+    if (filtered.length > 0) {
+      await redis.set(`${DM_ALERTS_PREFIX}${user.norm}`, JSON.stringify(filtered), { ex: DM_ALERT_TTL_SEC });
+    } else {
+      await redis.del(`${DM_ALERTS_PREFIX}${user.norm}`);
+    }
+    const snap = await buildSocialSnapshot(redis, user);
+    return res.status(200).json({ ok: true, ...snap });
+  }
+
   if (action === 'get_dm') {
     const targetNorm = normalizeUsername(body.targetNorm);
     const friends = Array.isArray(user.friends) ? user.friends : [];
@@ -431,6 +503,13 @@ export async function handleAccountRequest(req, res, body = {}) {
       return res.status(403).json({ ok: false, error: 'Sadece ekli arkadaşlarınla mesajlaşabilirsin.' });
     }
     const msgs = safeJsonParse(await redis.get(dmKeyFor(user.norm, targetNorm)), []);
+    const alerts = safeJsonParse(await redis.get(`${DM_ALERTS_PREFIX}${user.norm}`), []);
+    const remaining = (Array.isArray(alerts) ? alerts : []).filter((a) => a.fromNorm !== targetNorm);
+    if (remaining.length > 0) {
+      await redis.set(`${DM_ALERTS_PREFIX}${user.norm}`, JSON.stringify(remaining), { ex: DM_ALERT_TTL_SEC });
+    } else {
+      await redis.del(`${DM_ALERTS_PREFIX}${user.norm}`);
+    }
     return res.status(200).json({ ok: true, messages: Array.isArray(msgs) ? msgs : [] });
   }
 
@@ -446,17 +525,31 @@ export async function handleAccountRequest(req, res, body = {}) {
     }
     const key = dmKeyFor(user.norm, targetNorm);
     const existing = safeJsonParse(await redis.get(key), []);
-    const next = [
-      ...(Array.isArray(existing) ? existing : []).slice(-59),
+    const dmEntry = {
+      id: `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fromNorm: user.norm,
+      fromName: user.username,
+      text,
+      ts: Date.now(),
+    };
+    const next = [...(Array.isArray(existing) ? existing : []).slice(-59), dmEntry];
+    await redis.set(key, JSON.stringify(next), { ex: DM_TTL_SEC });
+
+    const targetAlerts = safeJsonParse(await redis.get(`${DM_ALERTS_PREFIX}${targetNorm}`), []);
+    const now = Date.now();
+    const nextAlerts = [
       {
-        id: `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: dmEntry.id,
         fromNorm: user.norm,
         fromName: user.username,
-        text,
-        ts: Date.now(),
+        fromAvatar: user.avatar || '',
+        text: text.slice(0, 100),
+        ts: now,
       },
-    ];
-    await redis.set(key, JSON.stringify(next), { ex: DM_TTL_SEC });
+      ...(Array.isArray(targetAlerts) ? targetAlerts : []).filter((a) => now - (a.ts || 0) < DM_ALERT_TTL_SEC * 1000),
+    ].slice(0, 20);
+    await redis.set(`${DM_ALERTS_PREFIX}${targetNorm}`, JSON.stringify(nextAlerts), { ex: DM_ALERT_TTL_SEC });
+
     return res.status(200).json({ ok: true, messages: next });
   }
 

@@ -828,7 +828,8 @@ export default function VoiceRoomApp({ embedded = false }) {
   const fsToastTimerRef = useRef(null);
   const fsChatEndRef = useRef(null);
   const [accountDrawerOpen, setAccountDrawerOpen] = useState(false);
-  const [accountState, setAccountState] = useState({ user: null, friends: [], requests: [], invites: [] });
+  const [accountInitialDmFriend, setAccountInitialDmFriend] = useState(null);
+  const [accountState, setAccountState] = useState({ user: null, friends: [], requests: [], invites: [], dmUnread: null });
   const autoJoinedParamRef = useRef(false);
 
   // Refs for WebRTC & Web Audio
@@ -2441,6 +2442,7 @@ export default function VoiceRoomApp({ embedded = false }) {
           friends: res.friends || [],
           requests: res.requests || [],
           invites: res.invites || [],
+          dmUnread: res.dmUnread || null,
         });
         setName((prev) => (prev.trim() ? prev : res.user.username));
       }
@@ -2459,6 +2461,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             friends: res.friends || prev.friends,
             requests: res.requests || prev.requests,
             invites: res.invites || [],
+            dmUnread: res.dmUnread || null,
           }));
         }
       });
@@ -4416,17 +4419,26 @@ export default function VoiceRoomApp({ embedded = false }) {
                 <span>Menü</span>
               </>
             )}
+            {(accountState.requests?.length || 0) + (accountState.invites?.length || 0) + (accountState.dmUnread?.total || 0) > 0 && (
+              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-400 px-1 text-[9px] font-bold text-black">
+                {(accountState.requests?.length || 0) + (accountState.invites?.length || 0) + (accountState.dmUnread?.total || 0)}
+              </span>
+            )}
           </button>
         )}
         {!embedded && (
           <AccountDrawer
             open={accountDrawerOpen}
-            onClose={() => setAccountDrawerOpen(false)}
+            onClose={() => {
+              setAccountDrawerOpen(false);
+              setAccountInitialDmFriend(null);
+            }}
             accountState={accountState}
             onAccountUpdate={(next) => {
               setAccountState(next);
               if (next.user) setName((prev) => (prev.trim() ? prev : next.user.username));
             }}
+            initialDmFriend={accountInitialDmFriend}
             currentToolLabel="Kora Ses"
             onInviteFriendToVoice={async (friend) => {
               const code = randomRoomCode();

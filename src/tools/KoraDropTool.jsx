@@ -21,6 +21,7 @@ import {
   Trash2,
   Unlock,
   Upload,
+  UserPlus,
   Volume2,
   VolumeX,
   Wifi,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react';
 import { createStoreZipBlob } from '../utils/storeZip';
 import { showToast } from '../utils/toast';
+import { accountGetMe, accountPost, getAccountToken } from '../utils/accountClient';
 
 const isImageFile = (item) =>
   item?.mime?.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(item?.name || '');
@@ -188,6 +190,10 @@ export default function KoraDropTool() {
   const [previewItem, setPreviewItem] = useState(null);
   const [videoError, setVideoError] = useState(false);
   const [showRoomPanel, setShowRoomPanel] = useState(Boolean(roomCode));
+  const [showDropFriendInvite, setShowDropFriendInvite] = useState(false);
+  const [dropFriends, setDropFriends] = useState([]);
+  const [dropInviteBusy, setDropInviteBusy] = useState(false);
+  const [invitedDropNorm, setInvitedDropNorm] = useState('');
   const [zipBuilding, setZipBuilding] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => {
     try {
@@ -1163,6 +1169,7 @@ export default function KoraDropTool() {
     setRoomCode(code);
     setRoomInput(code);
     setStatusMsg(`Güvenli oda (${code}) açıldı. Linki veya QR kodu paylaşarak karşı cihazı doğrudan odaya alabilirsin.`);
+    return code;
   };
 
   const joinRoomCode = (e) => {
@@ -1701,14 +1708,112 @@ export default function KoraDropTool() {
 
           {/* Different Network: Clear Button + Room Panel (URL hidden, action buttons only) */}
           <div className="border-t border-[var(--border-subtle)] pt-3">
-            <button
-              type="button"
-              onClick={() => setShowRoomPanel((prev) => !prev)}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/12 px-3 py-1.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/20"
-            >
-              <span>Farklı Ağda mısın? Oda Kodu / Link</span>
-              <span className="text-[10px] opacity-80">{showRoomPanel || roomCode ? '▲' : '▼'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRoomPanel((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/12 px-3 py-1.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/20"
+              >
+                <span>Farklı Ağda mısın? Oda Kodu / Link</span>
+                <span className="text-[10px] opacity-80">{showRoomPanel || roomCode ? '▲' : '▼'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!getAccountToken()) {
+                    window.dispatchEvent(new CustomEvent('kora-open-account', { detail: { mode: 'register' } }));
+                    return;
+                  }
+                  if (showDropFriendInvite) {
+                    setShowDropFriendInvite(false);
+                    return;
+                  }
+                  setDropInviteBusy(true);
+                  setShowDropFriendInvite(true);
+                  const res = await accountGetMe();
+                  setDropInviteBusy(false);
+                  if (!res.ok || !res.user) {
+                    setShowDropFriendInvite(false);
+                    window.dispatchEvent(new CustomEvent('kora-open-account', { detail: { mode: 'register' } }));
+                    return;
+                  }
+                  setDropFriends(res.friends || []);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>Arkadaş Davet Et</span>
+              </button>
+            </div>
+
+            {showDropFriendInvite && (
+              <div className="mt-2.5 space-y-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-3">
+                <div className="flex items-center justify-between text-xs font-semibold text-emerald-200">
+                  <span>Arkadaşını Kora Drop’a Davet Et</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowDropFriendInvite(false)}
+                    className="cursor-pointer rounded-lg p-0.5 text-white/60 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {dropInviteBusy ? (
+                  <p className="text-[11px] text-white/60">Arkadaşlar yükleniyor...</p>
+                ) : dropFriends.length === 0 ? (
+                  <p className="text-[11px] text-white/60">
+                    Henüz ekli arkadaşın yok. Sağ üstteki Menü’den arkadaş ekleyebilirsin.
+                  </p>
+                ) : (
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {dropFriends.map((f) => (
+                      <div
+                        key={f.norm}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-2.5 py-2"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          {f.avatar ? (
+                            <img src={f.avatar} alt="" className="h-6 w-6 shrink-0 rounded-lg object-cover" />
+                          ) : (
+                            <span
+                              style={{ backgroundColor: `${f.bgColor || '#10b981'}33` }}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
+                            >
+                              {f.username.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-white">{f.username}</p>
+                            <p className="truncate text-[10px] text-white/50">
+                              {f.hidden ? 'Gizli' : f.online ? `Çevrimiçi · ${f.tool || ''}` : 'Çevrimdışı'}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const code = roomCodeRef.current || roomCode || createRoomCode();
+                            setInvitedDropNorm(f.norm);
+                            const res = await accountPost('invite_friend', {
+                              targetNorm: f.norm,
+                              roomCode: code,
+                              kind: 'drop',
+                            });
+                            if (res.ok) {
+                              showToast(`${f.username} kişisine Kora Drop daveti gönderildi`);
+                            }
+                            setTimeout(() => setInvitedDropNorm(''), 1800);
+                          }}
+                          className="shrink-0 cursor-pointer rounded-lg bg-emerald-400 px-2.5 py-1 text-[10px] font-semibold text-black hover:opacity-90"
+                        >
+                          {invitedDropNorm === f.norm ? 'Gönderildi' : 'Davet Et'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {(showRoomPanel || Boolean(roomCode)) && (
               <div className="mt-2.5 space-y-2.5">

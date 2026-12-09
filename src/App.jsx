@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowLeft, Bug, Megaphone, PhoneCall, ShieldAlert, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Bug, Megaphone, MessageSquare, PhoneCall, ShieldAlert, Wrench, X } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import AtmosBackground from './components/AtmosBackground';
 import StudioHeader, { TOOLS_LIST } from './components/StudioHeader';
@@ -134,7 +134,9 @@ export default function App() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [accountDrawerOpen, setAccountDrawerOpen] = useState(false);
-  const [accountState, setAccountState] = useState({ user: null, friends: [], requests: [], invites: [] });
+  const [accountInitialDmFriend, setAccountInitialDmFriend] = useState(null);
+  const [accountInitialAuthMode, setAccountInitialAuthMode] = useState(null);
+  const [accountState, setAccountState] = useState({ user: null, friends: [], requests: [], invites: [], dmUnread: null });
   const [pendingLeaveTarget, setPendingLeaveTarget] = useState(null);
   const [ecoMode, setEcoMode] = useState(() => {
     try {
@@ -444,9 +446,21 @@ export default function App() {
           friends: res.friends || [],
           requests: res.requests || [],
           invites: res.invites || [],
+          dmUnread: res.dmUnread || null,
         });
       }
     });
+  }, []);
+
+  useEffect(() => {
+    const onOpenAccount = (ev) => {
+      const detail = ev?.detail || {};
+      setAccountInitialAuthMode(detail.mode || null);
+      setAccountInitialDmFriend(detail.dmFriend || null);
+      setAccountDrawerOpen(true);
+    };
+    window.addEventListener('kora-open-account', onOpenAccount);
+    return () => window.removeEventListener('kora-open-account', onOpenAccount);
   }, []);
 
   const hasAccountUser = Boolean(accountState.user);
@@ -462,6 +476,7 @@ export default function App() {
             friends: res.friends || prev.friends,
             requests: res.requests || prev.requests,
             invites: res.invites || [],
+            dmUnread: res.dmUnread || null,
           }));
         }
       });
@@ -711,7 +726,11 @@ export default function App() {
             onOpenSearch={() => setSearchOpen(true)}
             onOpenMenu={() => setAccountDrawerOpen(true)}
             accountUser={accountState.user}
-            accountBadgeCount={(accountState.requests?.length || 0) + (accountState.invites?.length || 0)}
+            accountBadgeCount={
+              (accountState.requests?.length || 0) +
+              (accountState.invites?.length || 0) +
+              (accountState.dmUnread?.total || 0)
+            }
             specialBadge={specialTheme?.enabled ? specialTheme.label : ''}
             specialAccent={specialAccent}
           />
@@ -925,10 +944,16 @@ export default function App() {
           {accountDrawerOpen && (
             <AccountDrawer
               open={accountDrawerOpen}
-              onClose={() => setAccountDrawerOpen(false)}
+              onClose={() => {
+                setAccountDrawerOpen(false);
+                setAccountInitialDmFriend(null);
+                setAccountInitialAuthMode(null);
+              }}
               accountState={accountState}
               onAccountUpdate={setAccountState}
               onOpenSettings={() => setSettingsOpen(true)}
+              initialDmFriend={accountInitialDmFriend}
+              initialAuthMode={accountInitialAuthMode}
               currentToolLabel={currentMeta?.short || 'Ana Vitrin'}
               onInviteFriendToVoice={async (friend) => {
                 const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -975,7 +1000,11 @@ export default function App() {
               </span>
               <div className="min-w-0">
                 <p className="truncate font-semibold text-emerald-200">
-                  {accountState.invites[0].fromName} ses odasına davet ediyor!
+                  {accountState.invites[0].kind === 'join_request'
+                    ? `${accountState.invites[0].fromName} ses odana katılmak istiyor!`
+                    : accountState.invites[0].kind === 'drop'
+                      ? `${accountState.invites[0].fromName} Kora Drop odasına davet ediyor!`
+                      : `${accountState.invites[0].fromName} ses odasına davet ediyor!`}
                 </p>
                 <p className="font-mono text-[10px] text-white/60">Oda: {accountState.invites[0].roomCode}</p>
               </div>
@@ -985,12 +1014,22 @@ export default function App() {
                 type="button"
                 onClick={async () => {
                   const inv = accountState.invites[0];
+                  if (inv.kind === 'join_request') {
+                    const res = await accountPost('accept_join_request', {
+                      inviteId: inv.id,
+                      fromNorm: inv.fromNorm,
+                      roomCode: inv.roomCode,
+                    });
+                    if (res.ok) setAccountState((prev) => ({ ...prev, invites: res.invites || [] }));
+                    return;
+                  }
                   await accountPost('dismiss_invite', { inviteId: inv.id });
-                  window.location.href = `/ses?room=${inv.roomCode}`;
+                  window.location.href =
+                    inv.kind === 'drop' ? `/kora-drop?oda=${inv.roomCode}` : `/ses?room=${inv.roomCode}`;
                 }}
                 className="cursor-pointer rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-semibold text-black hover:opacity-90"
               >
-                Katıl
+                {accountState.invites[0].kind === 'join_request' ? 'Odaya Al' : 'Katıl'}
               </button>
               <button
                 type="button"
@@ -1004,6 +1043,50 @@ export default function App() {
                 className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] text-white/75 hover:bg-white/10"
               >
                 Reddet
+              </button>
+            </div>
+          </div>
+        )}
+        {!accountState.invites?.length && accountState.dmUnread?.latest && !isAdminShell && (
+          <div className="fixed inset-x-0 top-20 z-[90] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-sky-400/40 bg-[#0d121a]/95 px-4 py-3 text-xs text-white shadow-2xl backdrop-blur-2xl">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300">
+                <MessageSquare className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-sky-200">
+                  {accountState.dmUnread.latest.fromName} mesaj attı
+                </p>
+                <p className="truncate text-[11px] text-white/75">{accountState.dmUnread.latest.text}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const latest = accountState.dmUnread.latest;
+                  const targetFriend = (accountState.friends || []).find((f) => f.norm === latest.fromNorm) || {
+                    norm: latest.fromNorm,
+                    username: latest.fromName,
+                    avatar: latest.fromAvatar || '',
+                  };
+                  setAccountInitialDmFriend(targetFriend);
+                  setAccountDrawerOpen(true);
+                }}
+                className="cursor-pointer rounded-xl bg-sky-400 px-3 py-1.5 text-[11px] font-semibold text-black hover:opacity-90"
+              >
+                Yanıtla
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const latest = accountState.dmUnread.latest;
+                  const res = await accountPost('dismiss_dm_alert', { fromNorm: latest.fromNorm });
+                  if (res.ok) setAccountState((prev) => ({ ...prev, dmUnread: res.dmUnread || null }));
+                }}
+                className="cursor-pointer rounded-xl border border-white/15 bg-white/5 p-1.5 text-white/65 hover:bg-white/10"
+              >
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>

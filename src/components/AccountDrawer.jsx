@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   Copy,
+  DoorOpen,
   Eye,
   EyeOff,
   LogIn,
@@ -32,12 +33,16 @@ export default function AccountDrawer({
   onAccountUpdate,
   onOpenSettings,
   onInviteFriendToVoice,
+  onRequestJoinVoice,
+  initialDmFriend = null,
+  initialAuthMode = null,
   currentToolLabel = 'Kora Araçlar',
   currentRoomCode = '',
 }) {
   const user = accountState?.user || null;
   const friends = accountState?.friends || [];
   const requests = accountState?.requests || [];
+  const dmByFriend = accountState?.dmUnread?.byFriend || {};
 
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [username, setUsername] = useState('');
@@ -50,6 +55,7 @@ export default function AccountDrawer({
   const [friendMsg, setFriendMsg] = useState('');
   const [friendError, setFriendError] = useState('');
   const [invitedNorm, setInvitedNorm] = useState('');
+  const [joinReqNorm, setJoinReqNorm] = useState('');
   const [copiedId, setCopiedId] = useState(false);
   const [dmFriend, setDmFriend] = useState(null);
   const [dmMessages, setDmMessages] = useState([]);
@@ -60,12 +66,38 @@ export default function AccountDrawer({
   const dmEndRef = useRef(null);
 
   useEffect(() => {
+    if (open && initialDmFriend && user) {
+      setTab('friends');
+      setDmFriend(initialDmFriend);
+    }
+  }, [open, initialDmFriend, user]);
+
+  useEffect(() => {
+    if (open && initialAuthMode && !user) {
+      setAuthMode(initialAuthMode);
+    }
+  }, [open, initialAuthMode, user]);
+
+  useEffect(() => {
     if (!open || !user || !dmFriend?.norm) return undefined;
     let active = true;
     const loadDm = async () => {
       const res = await accountPost('get_dm', { targetNorm: dmFriend.norm });
       if (active && res.ok && Array.isArray(res.messages)) {
         setDmMessages(res.messages);
+        if (onAccountUpdate && accountState?.dmUnread?.byFriend?.[dmFriend.norm]) {
+          const nextBy = { ...(accountState.dmUnread.byFriend || {}) };
+          const removed = nextBy[dmFriend.norm] || 0;
+          delete nextBy[dmFriend.norm];
+          onAccountUpdate({
+            ...accountState,
+            dmUnread: {
+              total: Math.max(0, (accountState.dmUnread.total || 0) - removed),
+              byFriend: nextBy,
+              latest: accountState.dmUnread.latest?.fromNorm === dmFriend.norm ? null : accountState.dmUnread.latest,
+            },
+          });
+        }
       }
     };
     loadDm();
@@ -600,10 +632,45 @@ export default function AccountDrawer({
                                   setDmMessages([]);
                                   setDmFriend(f);
                                 }}
-                                className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2 py-1.5 text-[10px] font-semibold text-white/80 hover:bg-white/15 hover:text-white"
+                                className="relative cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2 py-1.5 text-[10px] font-semibold text-white/80 hover:bg-white/15 hover:text-white"
                               >
                                 <MessageSquare className="h-3.5 w-3.5" />
+                                {(dmByFriend[f.norm] || 0) > 0 && (
+                                  <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-400 px-1 text-[9px] font-bold text-black">
+                                    {dmByFriend[f.norm]}
+                                  </span>
+                                )}
                               </button>
+                              {f.roomCode && !f.hidden && (
+                                <button
+                                  type="button"
+                                  title={`Oda ${f.roomCode} Katılma İsteği Yolla`}
+                                  onClick={async () => {
+                                    setJoinReqNorm(f.norm);
+                                    if (onRequestJoinVoice) {
+                                      await onRequestJoinVoice(f);
+                                    } else {
+                                      await accountPost('invite_friend', {
+                                        targetNorm: f.norm,
+                                        roomCode: f.roomCode,
+                                        kind: 'join_request',
+                                      });
+                                    }
+                                    window.setTimeout(() => setJoinReqNorm(''), 1800);
+                                  }}
+                                  className={`cursor-pointer rounded-xl border px-2 py-1.5 text-[10px] font-semibold transition-all ${
+                                    joinReqNorm === f.norm
+                                      ? 'border-sky-400/55 bg-sky-500/25 text-sky-100'
+                                      : 'border-sky-400/35 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                                  }`}
+                                >
+                                  {joinReqNorm === f.norm ? (
+                                    <Check className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <DoorOpen className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 title="Ses Odasına Davet Et"
