@@ -213,6 +213,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
 
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [liveSync, setLiveSync] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -236,10 +237,12 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
   });
 
   const loadAll = useCallback(
-    async (pwd, persistDays = 14, { isRefresh = false, isManualLogin = false } = {}) => {
+    async (pwd, persistDays = 14, { isRefresh = false, isManualLogin = false, isSilent = false } = {}) => {
       if (!pwd) return;
-      setLoading(true);
-      setError('');
+      if (!isSilent) {
+        setLoading(true);
+        setError('');
+      }
       try {
         const res = await fetch('/api/admin-suggestions', {
           headers: {
@@ -250,11 +253,13 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         });
       const data = await res.json();
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          clearSavedAdminPassword();
+        if (!isSilent) {
+          if (res.status === 401 || res.status === 403) {
+            clearSavedAdminPassword();
+          }
+          setUnlocked(false);
+          setError(data.error || 'Yetkisiz erişim.');
         }
-        setUnlocked(false);
-        setError(data.error || 'Yetkisiz erişim.');
         return;
       }
       if (!isRefresh) {
@@ -276,7 +281,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
       setMusicStats(data.musicStats || { topQueries: [], totalSearches: 0, totalSoundboardPlays: 0 });
       setCurrentIpHash(typeof data.currentIpHash === 'string' ? data.currentIpHash : '');
       setStorageMode(data.storageMode || '');
-      if (data.config) {
+      if (data.config && !isSilent) {
         setAnnouncement({
           enabled: Boolean(data.config.announcement?.enabled),
           text: data.config.announcement?.text || '',
@@ -341,11 +346,31 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
           .catch(() => {});
       }
     } catch {
-      setError('Yönetici API bağlantısı kurulamadı.');
+      if (!isSilent) setError('Yönetici API bağlantısı kurulamadı.');
     } finally {
-      setLoading(false);
+      if (!isSilent) setLoading(false);
     }
   }, []);
+
+  // Automatic live polling (every 4s + instant refresh when returning to app/tab)
+  useEffect(() => {
+    if (!unlocked || !password || !liveSync) return undefined;
+    const pollNow = () => {
+      if (document.hidden) return;
+      loadAll(password, rememberDays, { isRefresh: true, isSilent: true });
+    };
+    const timer = window.setInterval(pollNow, 4000);
+    const onVisible = () => {
+      if (!document.hidden) pollNow();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', pollNow);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', pollNow);
+    };
+  }, [unlocked, password, liveSync, rememberDays, loadAll]);
 
   useEffect(() => {
     const onBeforeInstall = (e) => {
@@ -432,7 +457,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
       if (Array.isArray(data.bans)) setBans(data.bans);
       if (Array.isArray(data.accounts)) setAccounts(data.accounts);
       if (Array.isArray(data.voiceRooms)) setVoiceRooms(data.voiceRooms);
-      if (data.config) {
+      if (data.config && !isSilent) {
         setAnnouncement(data.config.announcement);
         setToolControls(data.config.toolControls);
         if (data.config.adminNotifications) {
@@ -806,6 +831,19 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                 <span className="sm:hidden">Yükle</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setLiveSync((v) => !v)}
+              title={liveSync ? 'Canlı otomatik yenileme açık (4 sn)' : 'Canlı yenileme duraklatıldı'}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition-colors sm:px-3 sm:text-xs ${
+                liveSync
+                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 text-[var(--ink-muted)]'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full ${liveSync ? 'animate-pulse bg-emerald-400' : 'bg-white/35'}`} />
+              <span className="hidden sm:inline">{liveSync ? 'Canlı' : 'Duraklatıldı'}</span>
+            </button>
             <button
               type="button"
               onClick={() => loadAll(password, 14, { isRefresh: true })}
