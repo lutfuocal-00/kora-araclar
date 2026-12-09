@@ -140,11 +140,16 @@ export default async function handler(req, res) {
         Number.isInteger(body.avatarTone) && body.avatarTone >= 0 && body.avatarTone <= 4
           ? body.avatarTone
           : null;
+      const avatarPhoto =
+        typeof body.avatarPhoto === 'string' && body.avatarPhoto.startsWith('data:image/') && body.avatarPhoto.length <= 65000
+          ? body.avatarPhoto
+          : '';
       const selfEntry = {
         peerId,
         name,
         avatarEmoji,
         avatarTone,
+        avatarPhoto,
         muted: Boolean(body.muted),
         deafened: Boolean(body.deafened),
         hasMic: Boolean(body.hasMic),

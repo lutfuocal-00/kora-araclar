@@ -875,6 +875,7 @@ export default function VoiceRoomApp({ embedded = false }) {
     name: name.trim() || 'Misafir',
     avatarEmoji,
     avatarTone,
+    avatarPhoto: accountState.user?.avatar || '',
     passcodeInput,
     muted: !effectiveMicLive,
     deafened,
@@ -2041,6 +2042,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             name: st.name,
             avatarEmoji: st.avatarEmoji,
             avatarTone: st.avatarTone,
+            avatarPhoto: st.avatarPhoto,
             roomCode: st.roomCode,
             passcode: st.passcodeInput,
             muted: st.muted,
@@ -2362,6 +2364,7 @@ export default function VoiceRoomApp({ embedded = false }) {
             name: cleanName,
             avatarEmoji,
             avatarTone,
+            avatarPhoto: accountState.user?.avatar || '',
             roomCode: code,
             passcode: passcodeInput,
             muted: true,
@@ -2417,7 +2420,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         setJoining(false);
       }
     },
-    [name, avatarEmoji, avatarTone, roomInput, peerId, passcodeInput, soundFx]
+    [name, avatarEmoji, avatarTone, accountState.user?.avatar, roomInput, peerId, passcodeInput, soundFx]
   );
 
   useEffect(() => {
@@ -3858,6 +3861,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         name: name.trim() || 'Misafir',
         avatarEmoji,
         avatarTone,
+        avatarPhoto: accountState.user?.avatar || '',
         self: true,
         muted: !effectiveMicLive,
         deafened,
@@ -3875,6 +3879,7 @@ export default function VoiceRoomApp({ embedded = false }) {
       name,
       avatarEmoji,
       avatarTone,
+      accountState.user?.avatar,
       effectiveMicLive,
       deafened,
       micPermission,
@@ -5256,7 +5261,15 @@ export default function VoiceRoomApp({ embedded = false }) {
                       p.speaking ? 'scale-105 ring-2 ring-emerald-400/70 ring-offset-2 ring-offset-[#0e1018]' : ''
                     }`}
                   >
-                    {p.avatarEmoji || (p.name || '?').slice(0, 1).toLocaleUpperCase('tr-TR')}
+                    {p.avatarPhoto ? (
+                      <img
+                        src={p.avatarPhoto}
+                        alt={p.name}
+                        className="h-full w-full rounded-2xl object-cover"
+                      />
+                    ) : (
+                      p.avatarEmoji || (p.name || '?').slice(0, 1).toLocaleUpperCase('tr-TR')
+                    )}
                     {isCardHost && (
                       <span
                         title="Oda Kurucusu"
