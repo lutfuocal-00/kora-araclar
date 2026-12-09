@@ -63,6 +63,10 @@ export default function AccountDrawer({
   const [dmSending, setDmSending] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [nameDraft, setNameDraft] = useState(null);
+  const [oldPassword, setOldPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
+  const [passStatus, setPassStatus] = useState('');
   const avatarInputRef = useRef(null);
   const dmEndRef = useRef(null);
 
@@ -818,6 +822,83 @@ export default function AccountDrawer({
                           {user.showStatus ? 'Açık' : 'Gizli'}
                         </span>
                       </button>
+
+                      {/* Change Password */}
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          setPassStatus('');
+                          setError('');
+                          if (newPassword.length < 4) {
+                            setError('Yeni şifre en az 4 karakter olmalıdır.');
+                            return;
+                          }
+                          if (newPassword !== newPasswordConfirm) {
+                            setError('Yeni şifreler birbiriyle eşleşmiyor.');
+                            return;
+                          }
+                          setProfileBusy(true);
+                          try {
+                            const res = await accountPost('change_password', {
+                              currentPassword: oldPassword,
+                              newPassword,
+                            });
+                            if (!res?.ok) {
+                              setError(res?.error || 'Şifre güncellenemedi.');
+                              return;
+                            }
+                            onAccountUpdate?.(res);
+                            setOldPassword('');
+                            setNewPassword('');
+                            setNewPasswordConfirm('');
+                            setPassStatus('Şifren başarıyla güncellendi.');
+                          } finally {
+                            setProfileBusy(false);
+                          }
+                        }}
+                        className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3"
+                      >
+                        <p className="text-xs font-semibold text-white">Şifre Değiştir</p>
+                        {user.mustChangePassword && (
+                          <p className="rounded-xl border border-amber-400/35 bg-amber-500/15 px-2.5 py-1.5 text-[10px] text-amber-200">
+                            Tek kullanımlık geçici şifre ile giriş yaptın. Aşağıdan eski/geçici şifreni girip kendi şifreni belirleyebilirsin.
+                          </p>
+                        )}
+                        <input
+                          type="password"
+                          required
+                          value={oldPassword}
+                          onChange={(e) => setOldPassword(e.target.value)}
+                          placeholder="Mevcut / Geçici şifre"
+                          className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
+                        />
+                        <input
+                          type="password"
+                          required
+                          minLength={4}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Yeni şifre (en az 4 karakter)"
+                          className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
+                        />
+                        <input
+                          type="password"
+                          required
+                          minLength={4}
+                          value={newPasswordConfirm}
+                          onChange={(e) => setNewPasswordConfirm(e.target.value)}
+                          placeholder="Yeni şifre (tekrar)"
+                          className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
+                        />
+                        {passStatus && <p className="text-[11px] font-medium text-emerald-300">{passStatus}</p>}
+                        <button
+                          type="submit"
+                          disabled={profileBusy}
+                          className="w-full cursor-pointer rounded-xl border border-emerald-400/40 bg-emerald-500/20 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50"
+                        >
+                          Şifreyi Güncelle
+                        </button>
+                      </form>
 
                       <button
                         type="button"

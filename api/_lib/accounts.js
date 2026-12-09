@@ -54,6 +54,7 @@ function sanitizeUserPublic(user) {
     badge: user.badge || '',
     banned: Boolean(user.banned),
     suspendedUntil: Number(user.suspendedUntil || 0),
+    mustChangePassword: Boolean(user.mustChangePassword),
     createdAt: user.createdAt || 0,
   };
 }
@@ -329,6 +330,31 @@ export async function handleAccountRequest(req, res, body = {}) {
     return res.status(200).json({ ok: true, ...snap });
   }
 
+  if (action === 'change_password') {
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ ok: false, error: 'Mevcut şifreni ve yeni şifreni girmelisin.' });
+    }
+    if (newPassword.length < 4 || newPassword.length > 64) {
+      return res.status(400).json({ ok: false, error: 'Yeni şifre en az 4 karakter olmalıdır.' });
+    }
+    const attempt = hashPassword(currentPassword, user.salt);
+    const okPass =
+      attempt.length === String(user.passHash || '').length &&
+      crypto.timingSafeEqual(Buffer.from(attempt, 'hex'), Buffer.from(user.passHash, 'hex'));
+    if (!okPass) {
+      return res.status(401).json({ ok: false, error: 'Mevcut veya geçici şifre hatalı.' });
+    }
+    const newSalt = crypto.randomBytes(16).toString('hex');
+    user.salt = newSalt;
+    user.passHash = hashPassword(newPassword, newSalt);
+    user.mustChangePassword = false;
+    await redis.set(`${USER_PREFIX}${user.norm}`, JSON.stringify(user));
+    const snap = await buildSocialSnapshot(redis, user);
+    return res.status(200).json({ ok: true, ...snap });
+  }
+
   if (action === 'presence') {
     const now = Date.now();
     if (!user.lastSeenAt || now - Number(user.lastSeenAt) > 60_000) {
@@ -438,6 +464,31 @@ export async function handleAccountRequest(req, res, body = {}) {
         await redis.set(`${USER_PREFIX}${fromNorm}`, JSON.stringify(sender));
       }
     }
+    await redis.set(`${USER_PREFIX}${user.norm}`, JSON.stringify(user));
+    const snap = await buildSocialSnapshot(redis, user);
+    return res.status(200).json({ ok: true, ...snap });
+  }
+
+  if (action === 'change_password') {
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ ok: false, error: 'Mevcut şifreni ve yeni şifreni girmelisin.' });
+    }
+    if (newPassword.length < 4 || newPassword.length > 64) {
+      return res.status(400).json({ ok: false, error: 'Yeni şifre en az 4 karakter olmalıdır.' });
+    }
+    const attempt = hashPassword(currentPassword, user.salt);
+    const okPass =
+      attempt.length === String(user.passHash || '').length &&
+      crypto.timingSafeEqual(Buffer.from(attempt, 'hex'), Buffer.from(user.passHash, 'hex'));
+    if (!okPass) {
+      return res.status(401).json({ ok: false, error: 'Mevcut veya geçici şifre hatalı.' });
+    }
+    const newSalt = crypto.randomBytes(16).toString('hex');
+    user.salt = newSalt;
+    user.passHash = hashPassword(newPassword, newSalt);
+    user.mustChangePassword = false;
     await redis.set(`${USER_PREFIX}${user.norm}`, JSON.stringify(user));
     const snap = await buildSocialSnapshot(redis, user);
     return res.status(200).json({ ok: true, ...snap });
@@ -733,6 +784,7 @@ export async function adminUpdateUser(normInput, action, payload = {}) {
     const salt = crypto.randomBytes(16).toString('hex');
     user.salt = salt;
     user.passHash = hashPassword(tempPassword, salt);
+    user.mustChangePassword = true;
     await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
     return { ok: true, tempPassword };
   }
