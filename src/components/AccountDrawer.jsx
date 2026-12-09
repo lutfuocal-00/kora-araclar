@@ -26,6 +26,27 @@ import { accountPost, compressAvatarFile } from '../utils/accountClient';
 
 const BG_PRESETS = ['#10b981', '#0ea5e9', '#8b5cf6', '#f59e0b', '#ec4899', '#ef4444'];
 
+function PasswordField({ className = '', ...props }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        className={`${className} pr-10`}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? 'Şifreyi gizle' : 'Şifreyi göster'}
+        className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-lg p-1 text-white/45 transition-colors hover:bg-white/10 hover:text-white"
+      >
+        {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
+}
+
 export default function AccountDrawer({
   open,
   onClose,
@@ -315,8 +336,7 @@ export default function AccountDrawer({
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-medium text-white/65">Şifre</label>
-                      <input
-                        type="password"
+                      <PasswordField
                         maxLength={64}
                         required
                         value={password}
@@ -872,16 +892,14 @@ export default function AccountDrawer({
                             Tek kullanımlık geçici şifre ile giriş yaptın. Aşağıdan eski/geçici şifreni girip kendi şifreni belirleyebilirsin.
                           </p>
                         )}
-                        <input
-                          type="password"
+                        <PasswordField
                           required
                           value={oldPassword}
                           onChange={(e) => setOldPassword(e.target.value)}
                           placeholder="Mevcut / Geçici şifre"
                           className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
                         />
-                        <input
-                          type="password"
+                        <PasswordField
                           required
                           minLength={4}
                           value={newPassword}
@@ -889,8 +907,7 @@ export default function AccountDrawer({
                           placeholder="Yeni şifre (en az 4 karakter)"
                           className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
                         />
-                        <input
-                          type="password"
+                        <PasswordField
                           required
                           minLength={4}
                           value={newPasswordConfirm}
