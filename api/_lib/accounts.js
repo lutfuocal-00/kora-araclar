@@ -465,7 +465,7 @@ export async function handleAccountRequest(req, res, body = {}) {
       );
       nextTargetInvs.unshift({
         id: `inv-${now}-${Math.random().toString(36).slice(2, 6)}`,
-        kind: 'voice',
+        kind: 'join_approved',
         fromNorm: user.norm,
         fromName: user.username,
         fromAvatar: user.avatar || '',

@@ -101,7 +101,7 @@ export default function AccountDrawer({
       }
     };
     loadDm();
-    const id = window.setInterval(loadDm, 3500);
+    const id = window.setInterval(loadDm, 1800);
     return () => {
       active = false;
       window.clearInterval(id);

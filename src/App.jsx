@@ -471,19 +471,36 @@ export default function App() {
       if (typeof document !== 'undefined' && document.hidden) return;
       accountPost('presence', { tool: toolLabel, roomCode: '' }).then((res) => {
         if (res.ok) {
+          const invs = Array.isArray(res.invites) ? res.invites : [];
+          const approved = invs.find((i) => i.kind === 'join_approved' && i.roomCode);
+          if (approved) {
+            accountPost('dismiss_invite', { inviteId: approved.id }).finally(() => {
+              window.location.href = `/ses?room=${approved.roomCode}`;
+            });
+            return;
+          }
           setAccountState((prev) => ({
             user: res.user || prev.user,
             friends: res.friends || prev.friends,
             requests: res.requests || prev.requests,
-            invites: res.invites || [],
+            invites: invs,
             dmUnread: res.dmUnread || null,
           }));
         }
       });
     };
     ping();
-    const id = window.setInterval(ping, 6000);
-    return () => window.clearInterval(id);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') ping();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    const id = window.setInterval(ping, 2000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+      window.clearInterval(id);
+    };
   }, [hasAccountUser, activeView, currentMeta?.short]);
   const useDynamicAccent = themeConfig.dynamicAccent !== false;
   const specialTheme = siteConfig.specialTheme;
@@ -992,7 +1009,7 @@ export default function App() {
             />
           )}
         </Suspense>
-        {accountState.invites?.length > 0 && !isAdminShell && (
+        {accountState.invites?.some((i) => i.kind !== 'join_approved') && !isAdminShell && (
           <div className="fixed inset-x-0 top-20 z-[90] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-[#0d121a]/95 px-4 py-3 text-xs text-white shadow-2xl backdrop-blur-2xl">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
