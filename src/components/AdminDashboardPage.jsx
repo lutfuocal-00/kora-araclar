@@ -743,7 +743,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
     <motion.main
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`relative z-10 mx-auto min-h-screen max-w-6xl overflow-x-hidden px-3.5 pb-28 sm:px-6 md:pb-16 ${
+      className={`relative z-10 mx-auto min-h-screen max-w-6xl overflow-x-hidden px-3.5 pb-36 sm:px-6 md:pb-16 ${
         dedicatedAdminApp
           ? 'pt-[max(1rem,env(safe-area-inset-top))] sm:pt-8'
           : 'pt-24 sm:pt-28'
@@ -884,10 +884,10 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         </div>
       ) : (
         <div className="mt-6 space-y-6">
-          {/* Desktop Navigation Bar */}
+          {/* Desktop Navigation Bar (wraps cleanly, all 9 tabs always visible) */}
           <nav
             aria-label="Yönetici sekmeleri"
-            className="hidden items-center gap-1.5 overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-1.5 backdrop-blur-xl md:flex"
+            className="hidden flex-wrap items-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/75 p-2 backdrop-blur-xl md:flex"
           >
             {[
               { id: 'overview', label: 'Genel Bakış', icon: BarChart3, badge: 0 },
@@ -917,7 +917,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     setNotice('');
                     setError('');
                   }}
-                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
+                  className={`inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
                     active
                       ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)] shadow-sm'
                       : 'text-[var(--ink-muted)] hover:bg-white/5 hover:text-[var(--ink-primary)]'
@@ -3377,10 +3377,10 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
             </div>
           )}
 
-          {/* Mobile Floating Bottom Navigation Bar */}
+          {/* Mobile Floating Bottom Navigation Bar (2-row 5-col grid, all 9 tabs visible) */}
           <nav
             aria-label="Mobil yönetici alt menüsü"
-            className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/15 bg-[var(--bg-secondary)]/92 p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:hidden"
+            className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-5 gap-1 rounded-2xl border border-white/15 bg-[var(--bg-secondary)]/95 p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:hidden"
           >
             {[
               { id: 'overview', label: 'Genel', icon: BarChart3, badge: 0 },
@@ -3411,7 +3411,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     setError('');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`relative flex min-w-[54px] shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-all ${
+                  className={`relative flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-all ${
                     active
                       ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)] shadow-sm'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
