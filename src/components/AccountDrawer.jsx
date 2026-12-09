@@ -62,6 +62,7 @@ export default function AccountDrawer({
   const [dmText, setDmText] = useState('');
   const [dmSending, setDmSending] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
+  const [nameDraft, setNameDraft] = useState(null);
   const avatarInputRef = useRef(null);
   const dmEndRef = useRef(null);
 
@@ -711,6 +712,32 @@ export default function AccountDrawer({
                     </div>
                   ) : (
                     <div className="space-y-4">
+                      {/* Display Name */}
+                      <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+                        <p className="text-xs font-semibold text-white">Görünen Ad</p>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            maxLength={20}
+                            value={nameDraft !== null ? nameDraft : user.username}
+                            onChange={(e) => setNameDraft(e.target.value)}
+                            placeholder="Yeni adın..."
+                            className="flex-1 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={profileBusy || !String(nameDraft !== null ? nameDraft : user.username).trim()}
+                            onClick={async () => {
+                              await handleProfilePatch({ username: String(nameDraft !== null ? nameDraft : user.username).trim() });
+                              setNameDraft(null);
+                            }}
+                            className="cursor-pointer rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50"
+                          >
+                            Kaydet
+                          </button>
+                        </div>
+                      </div>
+
                       {/* Avatar */}
                       <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
                         <p className="text-xs font-semibold text-white">Profil Fotoğrafı</p>

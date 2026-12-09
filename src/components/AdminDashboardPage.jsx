@@ -2859,15 +2859,25 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() =>
+                              onClick={() => {
+                                const nextName = window.prompt(
+                                  `${acc.username} için yeni görünen ad girin (boş bırakırsanız Kullanıcı-XXXX yapılır):`,
+                                  acc.username
+                                );
+                                if (nextName === null) return;
                                 postAdmin(
-                                  { action: 'admin_user_action', norm: acc.norm, subAction: 'reset_username' },
-                                  'Kullanıcı adı sıfırlandı.'
-                                )
-                              }
+                                  {
+                                    action: 'admin_user_action',
+                                    norm: acc.norm,
+                                    subAction: 'reset_username',
+                                    username: nextName.trim(),
+                                  },
+                                  nextName.trim() ? `Kullanıcı adı "${nextName.trim()}" olarak değiştirildi.` : 'Kullanıcı adı sıfırlandı.'
+                                );
+                              }}
                               className="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] hover:bg-white/10"
                             >
-                              Ad Sıfırla
+                              Ad Değiştir
                             </button>
 
                             <button

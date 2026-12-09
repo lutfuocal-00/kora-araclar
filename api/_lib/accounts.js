@@ -289,6 +289,23 @@ export async function handleAccountRequest(req, res, body = {}) {
   }
 
   if (action === 'update_profile') {
+    if (typeof body.username === 'string') {
+      const cleanName = validateUsername(body.username);
+      if (!cleanName) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Kullanıcı adı 2-20 karakter olmalı ve yalnızca harf, rakam, boşluk, ., _, - içermelidir.',
+        });
+      }
+      const nextNorm = normalizeUsername(cleanName);
+      if (nextNorm !== user.norm) {
+        const collision = await redis.get(`${USER_PREFIX}${nextNorm}`);
+        if (collision) {
+          return res.status(409).json({ ok: false, error: 'Bu kullanıcı adı başka bir hesap tarafından kullanılıyor.' });
+        }
+      }
+      user.username = cleanName;
+    }
     if (typeof body.avatar === 'string') {
       if (body.avatar === '') {
         user.avatar = '';
@@ -678,8 +695,17 @@ export async function adminUpdateUser(normInput, action, payload = {}) {
     return { ok: true };
   }
   if (action === 'reset_username') {
-    const suffix = (user.friendId || '').replace(/[^0-9]/g, '').slice(-4) || Math.floor(1000 + Math.random() * 9000);
-    user.username = `Kullanıcı-${suffix}`;
+    const requested = typeof payload.username === 'string' ? payload.username.trim() : '';
+    if (requested) {
+      const cleanName = validateUsername(requested);
+      if (!cleanName) {
+        return { ok: false, error: 'Geçersiz ad (2-20 karakter, yalnızca harf, rakam, boşluk, ., _, -).' };
+      }
+      user.username = cleanName;
+    } else {
+      const suffix = (user.friendId || '').replace(/[^0-9]/g, '').slice(-4) || Math.floor(1000 + Math.random() * 9000);
+      user.username = `Kullanıcı-${suffix}`;
+    }
     await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
     return { ok: true, username: user.username };
   }
