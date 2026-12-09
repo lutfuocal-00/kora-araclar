@@ -810,6 +810,19 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [sendingFile, setSendingFile] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [previewMedia, setPreviewMedia] = useState(null);
+  const [recentRooms, setRecentRooms] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kora-ses-recent-rooms') || '[]');
+      return Array.isArray(saved) ? saved.slice(0, 4) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [fsToast, setFsToast] = useState(null);
+  const [fsChatOpen, setFsChatOpen] = useState(false);
+  const [fsToastDrag, setFsToastDrag] = useState({ active: false, startX: 0, startY: 0, dx: 0, dy: 0 });
+  const fsToastTimerRef = useRef(null);
+  const fsChatEndRef = useRef(null);
 
   // Refs for WebRTC & Web Audio
   const pcsRef = useRef({});
@@ -864,11 +877,22 @@ export default function VoiceRoomApp({ embedded = false }) {
     masterVolPct,
     mobileTab,
     screenExpanded,
+    fsChatOpen,
   };
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+    if (fsChatOpen) {
+      fsChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages.length, fsChatOpen]);
+
+  useEffect(() => {
+    if (!screenExpanded) {
+      setFsToast(null);
+      setFsChatOpen(false);
+    }
+  }, [screenExpanded]);
 
   useEffect(() => {
     if (mobileTab === 'chat') setUnreadCount(0);
@@ -1461,6 +1485,28 @@ export default function VoiceRoomApp({ embedded = false }) {
     });
     if (stateRef.current.mobileTab !== 'chat') {
       setUnreadCount((c) => c + 1);
+    }
+    if (stateRef.current.screenExpanded && !stateRef.current.fsChatOpen && !msg.self) {
+      const preview = msg.isDm
+        ? `Fısıltı: ${msg.text || ''}`
+        : msg.poll
+          ? `Anket: ${msg.poll.question || ''}`
+          : msg.file
+            ? `Dosya: ${msg.file.name || 'Ek'}`
+            : msg.text || '';
+      if (preview) {
+        if (fsToastTimerRef.current) clearTimeout(fsToastTimerRef.current);
+        setFsToastDrag({ active: false, startX: 0, startY: 0, dx: 0, dy: 0 });
+        setFsToast({
+          id: msg.id || `${Date.now()}`,
+          author: msg.author || 'Misafir',
+          preview: String(preview).slice(0, 110),
+          isDm: Boolean(msg.isDm),
+        });
+        fsToastTimerRef.current = window.setTimeout(() => {
+          setFsToast(null);
+        }, 7000);
+      }
     }
   }, []);
 
@@ -2347,6 +2393,15 @@ export default function VoiceRoomApp({ embedded = false }) {
         setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
         setRoomJoinedAt(Date.now());
         setRoomElapsedSec(0);
+        setRecentRooms((prev) => {
+          const next = [{ code, ts: Date.now() }, ...prev.filter((r) => r.code !== code)].slice(0, 4);
+          try {
+            localStorage.setItem('kora-ses-recent-rooms', JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
         setInRoom(true);
         if (soundFx) playTone('join');
       } catch (err) {
@@ -4377,6 +4432,47 @@ export default function VoiceRoomApp({ embedded = false }) {
               />
             )}
 
+            {recentRooms.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium text-white/50">Son Girilen Odalar (Tek Tıkla Katıl)</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {recentRooms.map((r) => (
+                    <div
+                      key={r.code}
+                      className="inline-flex items-center overflow-hidden rounded-xl border border-white/12 bg-white/5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        disabled={joining}
+                        onClick={() => handleJoinRoom(r.code)}
+                        className="cursor-pointer px-2.5 py-1.5 font-mono text-[11px] font-semibold tracking-wider text-emerald-200 hover:bg-emerald-500/15 disabled:opacity-45"
+                      >
+                        {r.code}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`${r.code} odasını kaldır`}
+                        onClick={() => {
+                          setRecentRooms((prev) => {
+                            const next = prev.filter((item) => item.code !== r.code);
+                            try {
+                              localStorage.setItem('kora-ses-recent-rooms', JSON.stringify(next));
+                            } catch {
+                              // ignore
+                            }
+                            return next;
+                          });
+                        }}
+                        className="cursor-pointer border-l border-white/10 px-1.5 py-1.5 text-white/40 hover:bg-white/10 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {error && (
               <div className="rounded-xl border border-rose-400/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-300">
                 {error}
@@ -4731,6 +4827,24 @@ export default function VoiceRoomApp({ embedded = false }) {
                         {entry.self ? 'Sen' : entry.name}
                       </button>
                     ))}
+                  {screenExpanded && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFsChatOpen((v) => !v);
+                        setFsToast(null);
+                      }}
+                      title="Sohbeti Aç/Kapat"
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-medium transition-colors ${
+                        fsChatOpen
+                          ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                          : 'border-white/15 bg-white/5 text-white/85 hover:text-white'
+                      }`}
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Sohbet</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={toggleScreenFullscreen}
@@ -4767,6 +4881,146 @@ export default function VoiceRoomApp({ embedded = false }) {
                   stream={displayedScreenEntry.stream}
                   className="h-full w-full object-contain"
                 />
+
+                {/* Fullscreen Top Drop-Down Chat Notification (swipe up/sideways or click X to dismiss, tap body to open side chat) */}
+                {screenExpanded && fsToast && !fsChatOpen && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => {
+                      if (e.target.closest('button[data-fs-toast-close]')) return;
+                      e.currentTarget.setPointerCapture?.(e.pointerId);
+                      setFsToastDrag({
+                        active: true,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        dx: 0,
+                        dy: 0,
+                      });
+                    }}
+                    onPointerMove={(e) => {
+                      if (!fsToastDrag.active) return;
+                      const dx = e.clientX - fsToastDrag.startX;
+                      const dy = Math.min(18, e.clientY - fsToastDrag.startY);
+                      setFsToastDrag((prev) => ({ ...prev, dx, dy }));
+                    }}
+                    onPointerUp={(e) => {
+                      if (!fsToastDrag.active) return;
+                      const dx = e.clientX - fsToastDrag.startX;
+                      const dy = e.clientY - fsToastDrag.startY;
+                      setFsToastDrag({ active: false, startX: 0, startY: 0, dx: 0, dy: 0 });
+                      if (dy < -26 || Math.abs(dx) > 46) {
+                        setFsToast(null);
+                      } else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+                        setFsToast(null);
+                        setFsChatOpen(true);
+                      }
+                    }}
+                    onPointerCancel={() => {
+                      setFsToastDrag({ active: false, startX: 0, startY: 0, dx: 0, dy: 0 });
+                    }}
+                    style={{
+                      transform: `translate(calc(-50% + ${fsToastDrag.dx}px), ${fsToastDrag.dy}px)`,
+                      opacity: Math.max(
+                        0.2,
+                        1 - Math.max(Math.abs(fsToastDrag.dx) / 140, Math.max(0, -fsToastDrag.dy) / 80)
+                      ),
+                      transition: fsToastDrag.active ? 'none' : 'transform 280ms cubic-bezier(0.22,1,0.36,1), opacity 220ms ease',
+                    }}
+                    className="animate-in fade-in slide-in-from-top-4 absolute top-3 left-1/2 z-40 flex w-[min(92%,23rem)] cursor-pointer touch-none select-none items-start gap-2.5 rounded-2xl border border-emerald-400/35 bg-[#0d1019]/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-2xl"
+                  >
+                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+                      <MessageSquare className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold text-white">{fsToast.author}</span>
+                        {fsToast.isDm && (
+                          <span className="rounded bg-violet-500/25 px-1.5 py-0.5 text-[9px] font-semibold text-violet-200">
+                            Fısıltı
+                          </span>
+                        )}
+                        <span className="text-[10px] text-white/40">· dokun: yanıtla</span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] text-white/80">{fsToast.preview}</p>
+                    </div>
+                    <button
+                      type="button"
+                      data-fs-toast-close="1"
+                      aria-label="Bildirimi kapat"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFsToast(null);
+                      }}
+                      className="shrink-0 cursor-pointer rounded-lg p-1 text-white/50 hover:bg-white/10 hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Fullscreen Side Chat Drawer */}
+                {screenExpanded && fsChatOpen && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute inset-y-0 right-0 z-50 flex w-[min(86%,21rem)] flex-col border-l border-white/15 bg-[#0c0e16]/95 shadow-2xl backdrop-blur-2xl"
+                  >
+                    <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-200">
+                        <MessageSquare className="h-4 w-4" />
+                        Oda Sohbeti
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setFsChatOpen(false)}
+                        aria-label="Sohbeti kapat"
+                        className="cursor-pointer rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="flex-1 space-y-2 overflow-y-auto p-3">
+                      {messages.length === 0 ? (
+                        <p className="py-8 text-center text-xs text-white/40">Henüz mesaj yok.</p>
+                      ) : (
+                        messages.map((m) => (
+                          <div
+                            key={m.id}
+                            className={`rounded-2xl border px-3 py-2 text-xs ${
+                              m.self
+                                ? 'ml-6 border-emerald-400/25 bg-emerald-500/15 text-emerald-50'
+                                : 'mr-6 border-white/10 bg-white/[0.04] text-white/90'
+                            }`}
+                          >
+                            <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-white/50">
+                              <span className="font-semibold text-white/80">{m.author}</span>
+                              {m.isDm && <span className="text-violet-300">Fısıltı</span>}
+                            </div>
+                            {m.text && <p className="break-words">{m.text}</p>}
+                            {m.file && <p className="text-[11px] text-sky-300">📎 {m.file.name}</p>}
+                            {m.poll && <p className="text-[11px] text-amber-300">📊 {m.poll.question}</p>}
+                          </div>
+                        ))
+                      )}
+                      <div ref={fsChatEndRef} />
+                    </div>
+                    <form onSubmit={handleSendChat} className="flex items-center gap-1.5 border-t border-white/10 p-2.5">
+                      <input
+                        type="text"
+                        value={chatText}
+                        onChange={(e) => setChatText(e.target.value)}
+                        placeholder="Mesaj yaz..."
+                        className="min-w-0 flex-1 rounded-xl border border-white/12 bg-black/45 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-emerald-400/50 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!chatText.trim()}
+                        className="cursor-pointer rounded-xl bg-emerald-400 p-2 text-black hover:opacity-90 disabled:opacity-40"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                      </button>
+                    </form>
+                  </div>
+                )}
               </div>
             </div>
           )}
