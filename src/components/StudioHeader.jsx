@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Search, Settings } from 'lucide-react';
+import { ArrowLeft, Menu, Search } from 'lucide-react';
 
 export const TOOLS_LIST = [
   {
@@ -172,6 +172,9 @@ export default function StudioHeader({
   theme,
   onOpenSettings,
   onOpenSearch,
+  onOpenMenu,
+  accountUser = null,
+  accountBadgeCount = 0,
   specialBadge = '',
   specialAccent = null,
 }) {
@@ -333,16 +336,45 @@ export default function StudioHeader({
           )}
           <button
             type="button"
-            onClick={onOpenSettings}
-            aria-label="Ayarlar"
-            title="Ayarlar"
-            className={`hidden h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors lg:flex ${
+            onClick={onOpenMenu || onOpenSettings}
+            aria-label="Hesap ve Menü"
+            title="Hesap ve Menü"
+            className={`relative flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full border transition-colors ${
+              accountUser ? 'px-2 sm:px-2.5' : 'w-9'
+            } ${
               theme === 'dark'
                 ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
                 : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
             }`}
           >
-            <Settings className="h-4 w-4" />
+            {accountUser ? (
+              <>
+                {accountUser.avatar ? (
+                  <img
+                    src={accountUser.avatar}
+                    alt={accountUser.username}
+                    className="h-6 w-6 rounded-full object-cover"
+                  />
+                ) : (
+                  <span
+                    style={{ backgroundColor: accountUser.bgColor || '#10b981' }}
+                    className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold text-black"
+                  >
+                    {accountUser.username.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span className="hidden max-w-[76px] truncate text-xs font-medium sm:inline">
+                  {accountUser.username}
+                </span>
+              </>
+            ) : (
+              <Menu className="h-4 w-4" />
+            )}
+            {accountBadgeCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-400 px-1 text-[9px] font-bold text-black">
+                {accountBadgeCount}
+              </span>
+            )}
           </button>
         </div>
       </motion.nav>

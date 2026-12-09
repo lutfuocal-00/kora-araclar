@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AccountDrawer from './AccountDrawer';
+import { accountGetMe, accountPost, getAccountToken } from '../utils/accountClient';
 import {
   AudioWaveform,
   Ban,
@@ -18,6 +20,7 @@ import {
   ListMusic,
   Lock,
   Maximize2,
+  Menu,
   MessageSquare,
   Mic,
   MicOff,
@@ -27,6 +30,7 @@ import {
   Music2,
   Paperclip,
   Pause,
+  PhoneCall,
   PhoneOff,
   PictureInPicture2,
   Play,
@@ -823,6 +827,9 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [fsToastDrag, setFsToastDrag] = useState({ active: false, startX: 0, startY: 0, dx: 0, dy: 0 });
   const fsToastTimerRef = useRef(null);
   const fsChatEndRef = useRef(null);
+  const [accountDrawerOpen, setAccountDrawerOpen] = useState(false);
+  const [accountState, setAccountState] = useState({ user: null, friends: [], requests: [], invites: [] });
+  const autoJoinedParamRef = useRef(false);
 
   // Refs for WebRTC & Web Audio
   const pcsRef = useRef({});
@@ -2420,6 +2427,55 @@ export default function VoiceRoomApp({ embedded = false }) {
       // ignore
     }
   }, [avatarEmoji, avatarTone]);
+
+  // Load saved account session, prefill name, & heartbeat presence + friend invites
+  useEffect(() => {
+    if (!getAccountToken()) return;
+    accountGetMe().then((res) => {
+      if (res.ok && res.user) {
+        setAccountState({
+          user: res.user,
+          friends: res.friends || [],
+          requests: res.requests || [],
+          invites: res.invites || [],
+        });
+        setName((prev) => (prev.trim() ? prev : res.user.username));
+      }
+    });
+  }, []);
+
+  const hasAccountUser = Boolean(accountState.user);
+  useEffect(() => {
+    if (!hasAccountUser) return undefined;
+    const ping = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      accountPost('presence', { tool: 'Kora Ses', roomCode: inRoom ? roomCode : '' }).then((res) => {
+        if (res.ok) {
+          setAccountState((prev) => ({
+            user: res.user || prev.user,
+            friends: res.friends || prev.friends,
+            requests: res.requests || prev.requests,
+            invites: res.invites || [],
+          }));
+        }
+      });
+    };
+    ping();
+    const id = window.setInterval(ping, 6000);
+    return () => window.clearInterval(id);
+  }, [hasAccountUser, inRoom, roomCode]);
+
+  // Auto-join ?room=XXXXXX when arriving from a friend invite link
+  useEffect(() => {
+    if (autoJoinedParamRef.current || inRoom || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paramRoom = (params.get('room') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (paramRoom.length >= 4 && paramRoom.length <= 12) {
+      autoJoinedParamRef.current = true;
+      setRoomInput(paramRoom);
+      handleJoinRoom(paramRoom);
+    }
+  }, [inRoom, handleJoinRoom]);
 
   // Update room duration & WebRTC P2P ping stats ONLY while user has the Room Info popover open
   useEffect(() => {
@@ -4328,6 +4384,86 @@ export default function VoiceRoomApp({ embedded = false }) {
           embedded ? 'h-full' : 'min-h-[100dvh]'
         }`}
       >
+        {!embedded && (
+          <button
+            type="button"
+            onClick={() => setAccountDrawerOpen(true)}
+            aria-label="Hesap ve Menü"
+            className="fixed top-4 right-4 z-40 inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white backdrop-blur-xl hover:bg-white/20"
+          >
+            {accountState.user ? (
+              <>
+                {accountState.user.avatar ? (
+                  <img src={accountState.user.avatar} alt="" className="h-5 w-5 rounded-full object-cover" />
+                ) : (
+                  <span
+                    style={{ backgroundColor: accountState.user.bgColor || '#10b981' }}
+                    className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-black"
+                  >
+                    {accountState.user.username.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span>{accountState.user.username}</span>
+              </>
+            ) : (
+              <>
+                <Menu className="h-4 w-4" />
+                <span>Menü</span>
+              </>
+            )}
+          </button>
+        )}
+        {!embedded && (
+          <AccountDrawer
+            open={accountDrawerOpen}
+            onClose={() => setAccountDrawerOpen(false)}
+            accountState={accountState}
+            onAccountUpdate={(next) => {
+              setAccountState(next);
+              if (next.user) setName((prev) => (prev.trim() ? prev : next.user.username));
+            }}
+            currentToolLabel="Kora Ses"
+            onInviteFriendToVoice={async (friend) => {
+              const code = randomRoomCode();
+              await accountPost('invite_friend', { targetNorm: friend.norm, roomCode: code });
+              setAccountDrawerOpen(false);
+              handleJoinRoom(code);
+            }}
+          />
+        )}
+        {!embedded && accountState.invites?.length > 0 && (
+          <div className="fixed inset-x-0 top-16 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-[#0d121a]/95 px-4 py-3 text-xs text-white shadow-2xl backdrop-blur-2xl">
+            <div className="flex min-w-0 items-center gap-2">
+              <PhoneCall className="h-4 w-4 shrink-0 animate-pulse text-emerald-300" />
+              <span className="truncate font-semibold text-emerald-200">
+                {accountState.invites[0].fromName} ses odasına davet ediyor ({accountState.invites[0].roomCode})
+              </span>
+            </div>
+            <div className="flex shrink-0 gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const inv = accountState.invites[0];
+                  await accountPost('dismiss_invite', { inviteId: inv.id });
+                  handleJoinRoom(inv.roomCode);
+                }}
+                className="cursor-pointer rounded-xl bg-emerald-400 px-3 py-1 font-semibold text-black"
+              >
+                Katıl
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await accountPost('dismiss_invite', { inviteId: accountState.invites[0].id });
+                  if (res.ok) setAccountState((prev) => ({ ...prev, invites: res.invites || [] }));
+                }}
+                className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 text-white/75"
+              >
+                Reddet
+              </button>
+            </div>
+          </div>
+        )}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-32 left-1/2 h-[420px] w-[780px] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-[120px]"
@@ -4654,6 +4790,16 @@ export default function VoiceRoomApp({ embedded = false }) {
             <PhoneOff className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Çık</span>
           </button>
+          {!embedded && (
+            <button
+              type="button"
+              onClick={() => setAccountDrawerOpen(true)}
+              aria-label="Hesap ve Menü"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-white/85 hover:bg-white/15"
+            >
+              <Menu className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -6740,6 +6886,19 @@ export default function VoiceRoomApp({ embedded = false }) {
             </div>
           </div>
         </div>
+      )}
+      {!embedded && (
+        <AccountDrawer
+          open={accountDrawerOpen}
+          onClose={() => setAccountDrawerOpen(false)}
+          accountState={accountState}
+          onAccountUpdate={setAccountState}
+          currentToolLabel="Kora Ses"
+          currentRoomCode={roomCode}
+          onInviteFriendToVoice={async (friend) => {
+            await accountPost('invite_friend', { targetNorm: friend.norm, roomCode });
+          }}
+        />
       )}
     </div>
   );

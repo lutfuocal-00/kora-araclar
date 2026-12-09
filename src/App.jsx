@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowLeft, Bug, Megaphone, ShieldAlert, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Bug, Megaphone, PhoneCall, ShieldAlert, Wrench, X } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import AtmosBackground from './components/AtmosBackground';
 import StudioHeader, { TOOLS_LIST } from './components/StudioHeader';
@@ -8,6 +8,9 @@ import { THEME_PRESETS } from './utils/themePresets';
 import MutoscopeToolStage from './components/MutoscopeToolStage';
 import PwaBottomBar from './components/PwaBottomBar';
 import ToastHost from './components/ToastHost';
+import { accountGetMe, accountPost, getAccountToken } from './utils/accountClient';
+
+const AccountDrawer = lazy(() => import('./components/AccountDrawer'));
 
 const ThemeCustomizer = lazy(() => import('./components/ThemeCustomizer'));
 const SealModal = lazy(() => import('./components/SealModal'));
@@ -130,6 +133,8 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [accountDrawerOpen, setAccountDrawerOpen] = useState(false);
+  const [accountState, setAccountState] = useState({ user: null, friends: [], requests: [], invites: [] });
   const [pendingLeaveTarget, setPendingLeaveTarget] = useState(null);
   const [ecoMode, setEcoMode] = useState(() => {
     try {
@@ -428,6 +433,43 @@ export default function App() {
   };
 
   const currentMeta = visibleTools.find((t) => t.id === activeView);
+
+  // Load saved account session & heartbeat presence + friend invites
+  useEffect(() => {
+    if (!getAccountToken()) return;
+    accountGetMe().then((res) => {
+      if (res.ok && res.user) {
+        setAccountState({
+          user: res.user,
+          friends: res.friends || [],
+          requests: res.requests || [],
+          invites: res.invites || [],
+        });
+      }
+    });
+  }, []);
+
+  const hasAccountUser = Boolean(accountState.user);
+  useEffect(() => {
+    if (!hasAccountUser) return undefined;
+    const toolLabel = currentMeta?.short || (activeView === 'ses' ? 'Kora Ses' : 'Ana Vitrin');
+    const ping = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      accountPost('presence', { tool: toolLabel, roomCode: '' }).then((res) => {
+        if (res.ok) {
+          setAccountState((prev) => ({
+            user: res.user || prev.user,
+            friends: res.friends || prev.friends,
+            requests: res.requests || prev.requests,
+            invites: res.invites || [],
+          }));
+        }
+      });
+    };
+    ping();
+    const id = window.setInterval(ping, 6000);
+    return () => window.clearInterval(id);
+  }, [hasAccountUser, activeView, currentMeta?.short]);
   const useDynamicAccent = themeConfig.dynamicAccent !== false;
   const specialTheme = siteConfig.specialTheme;
   const specialAccent =
@@ -667,6 +709,9 @@ export default function App() {
             theme={themeConfig.isLight ? 'light' : 'dark'}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenSearch={() => setSearchOpen(true)}
+            onOpenMenu={() => setAccountDrawerOpen(true)}
+            accountUser={accountState.user}
+            accountBadgeCount={(accountState.requests?.length || 0) + (accountState.invites?.length || 0)}
             specialBadge={specialTheme?.enabled ? specialTheme.label : ''}
             specialAccent={specialAccent}
           />
@@ -877,6 +922,26 @@ export default function App() {
           />
         )}
         <Suspense fallback={null}>
+          {accountDrawerOpen && (
+            <AccountDrawer
+              open={accountDrawerOpen}
+              onClose={() => setAccountDrawerOpen(false)}
+              accountState={accountState}
+              onAccountUpdate={setAccountState}
+              onOpenSettings={() => setSettingsOpen(true)}
+              currentToolLabel={currentMeta?.short || 'Ana Vitrin'}
+              onInviteFriendToVoice={async (friend) => {
+                const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                let code = '';
+                for (let i = 0; i < 6; i += 1) {
+                  code += chars[Math.floor(Math.random() * chars.length)];
+                }
+                await accountPost('invite_friend', { targetNorm: friend.norm, roomCode: code });
+                setAccountDrawerOpen(false);
+                window.location.href = `/ses?room=${code}`;
+              }}
+            />
+          )}
           {settingsOpen && (
             <SettingsModal
               open={settingsOpen}
@@ -902,6 +967,47 @@ export default function App() {
             />
           )}
         </Suspense>
+        {accountState.invites?.length > 0 && !isAdminShell && (
+          <div className="fixed inset-x-0 top-20 z-[90] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-[#0d121a]/95 px-4 py-3 text-xs text-white shadow-2xl backdrop-blur-2xl">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+                <PhoneCall className="h-4 w-4 animate-pulse" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-emerald-200">
+                  {accountState.invites[0].fromName} ses odasına davet ediyor!
+                </p>
+                <p className="font-mono text-[10px] text-white/60">Oda: {accountState.invites[0].roomCode}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const inv = accountState.invites[0];
+                  await accountPost('dismiss_invite', { inviteId: inv.id });
+                  window.location.href = `/ses?room=${inv.roomCode}`;
+                }}
+                className="cursor-pointer rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-semibold text-black hover:opacity-90"
+              >
+                Katıl
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const inv = accountState.invites[0];
+                  const res = await accountPost('dismiss_invite', { inviteId: inv.id });
+                  if (res.ok) {
+                    setAccountState((prev) => ({ ...prev, invites: res.invites || [] }));
+                  }
+                }}
+                className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] text-white/75 hover:bg-white/10"
+              >
+                Reddet
+              </button>
+            </div>
+          </div>
+        )}
         {showInstallHint && !isStandalone && (
           <div className="fixed inset-x-0 top-20 z-50 mx-auto flex max-w-md items-start justify-between gap-3 rounded-2xl border border-white/15 bg-[#11141C]/92 px-4 py-3 text-xs text-white shadow-xl backdrop-blur-xl">
             <p className="leading-relaxed">

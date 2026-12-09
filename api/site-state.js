@@ -16,6 +16,7 @@ import {
   sendAdminPush,
   submitBanAppeal,
 } from './_lib/store.js';
+import { handleAccountRequest } from './_lib/accounts.js';
 
 const TOOL_NAMES = {
   cyberchef: 'Siber Şef',
@@ -39,6 +40,9 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'GET') {
+    if (String(req.query?.scope || '') === 'account') {
+      return handleAccountRequest(req, res);
+    }
     try {
       const ipHash = hashIp(getClientIp(req));
       const [config, ban] = await Promise.all([getSiteConfig(), resolveBanForRequest(req, res, ipHash)]);
@@ -70,6 +74,10 @@ export default async function handler(req, res) {
       const ipHash = hashIp(getClientIp(req));
       const ban = await resolveBanForRequest(req, res, ipHash);
       const body = await readJsonBody(req);
+
+      if (body?.scope === 'account') {
+        return handleAccountRequest(req, res, body);
+      }
 
       if (body.type === 'ban_appeal') {
         if (!ban || !ban.adminMessage) {
