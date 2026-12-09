@@ -62,7 +62,7 @@ export default function PrivacyModal({ open, onClose }) {
                   2. İşlenen Teknik ve Anonim Veriler (6698 Sayılı KVKK)
                 </h3>
                 <p className="mt-1">
-                  Sitemizde üyelik sistemi yoktur; adınız, e-posta adresiniz, telefonunuz, GPS konumunuz veya IP adresiniz kaydedilmez. Yalnızca spam/kötüye kullanımı engellemek ve günlük toplam ziyaretçi sayısını (mobil/masaüstü oranı ve genel bölge gibi) görebilmek için kimlik içermeyen anonim sayaçlar kullanılır. Bu verilerle hiçbir ziyaretçi tekil olarak izlenmez veya profillenmez.
+                  Sitemizdeki araçları üyelik açmadan kullanabilirsiniz. İsteğe bağlı olarak hesap oluşturduğunuzda ise kullanıcı adı, özel arkadaşlık ID&apos;si, profil görseli ve çevrimiçi durumu yalnızca arkadaşlık/davet ve platform güvenliği amacıyla işlenir; şifreler tek yönlü kriptografik özet (scrypt hash) ile saklanır. Sesli görüşmeler sunucu tarafından kaydedilmez veya dinlenmez; özel mesaj (DM) içerikleri yöneticiler tarafından görüntülenmez. Ziyaretçi ve arama istatistikleri kimliksiz anonim sayaçlar olarak tutulur.
                 </p>
               </section>
 

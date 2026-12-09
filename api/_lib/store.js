@@ -69,6 +69,19 @@ const DEFAULT_SITE_CONFIG = {
     autoBanScope: 'full', // 'full' | 'api'
     autoBanDurationMinutes: 1440,
   },
+  voiceControls: {
+    musicEnabled: true,
+    audiusEnabled: true,
+    youtubeEnabled: true,
+    disabledSoundboardIds: [],
+    extraSoundboardEffects: [],
+  },
+  socialLimits: {
+    dmPerMinute: 25,
+    friendReqPerMinute: 10,
+    invitePerMinute: 12,
+    maxFriends: 50,
+  },
 };
 
 const SEED_SUGGESTIONS = [
@@ -286,6 +299,20 @@ export async function getSiteConfig() {
           ...DEFAULT_SITE_CONFIG.security,
           ...(raw.security || {}),
         },
+        voiceControls: {
+          ...DEFAULT_SITE_CONFIG.voiceControls,
+          ...(raw.voiceControls || {}),
+          disabledSoundboardIds: Array.isArray(raw.voiceControls?.disabledSoundboardIds)
+            ? raw.voiceControls.disabledSoundboardIds
+            : [],
+          extraSoundboardEffects: Array.isArray(raw.voiceControls?.extraSoundboardEffects)
+            ? raw.voiceControls.extraSoundboardEffects
+            : [],
+        },
+        socialLimits: {
+          ...DEFAULT_SITE_CONFIG.socialLimits,
+          ...(raw.socialLimits || {}),
+        },
       };
     }
     return {
@@ -297,6 +324,8 @@ export async function getSiteConfig() {
       toolControls: {},
       adminNotifications: { ...DEFAULT_SITE_CONFIG.adminNotifications },
       security: { ...DEFAULT_SITE_CONFIG.security },
+      voiceControls: { ...DEFAULT_SITE_CONFIG.voiceControls },
+      socialLimits: { ...DEFAULT_SITE_CONFIG.socialLimits },
     };
   }
   const mem = getMemoryStore();
@@ -372,6 +401,55 @@ export async function saveSiteConfig(config) {
         config?.security?.autoBanDurationMinutes !== undefined
           ? Math.max(0, Math.min(525600, Number(config.security.autoBanDurationMinutes) || 0))
           : Number(prev.security?.autoBanDurationMinutes ?? 1440),
+    },
+    voiceControls: {
+      musicEnabled:
+        config?.voiceControls?.musicEnabled !== undefined
+          ? Boolean(config.voiceControls.musicEnabled)
+          : (prev.voiceControls?.musicEnabled ?? true),
+      audiusEnabled:
+        config?.voiceControls?.audiusEnabled !== undefined
+          ? Boolean(config.voiceControls.audiusEnabled)
+          : (prev.voiceControls?.audiusEnabled ?? true),
+      youtubeEnabled:
+        config?.voiceControls?.youtubeEnabled !== undefined
+          ? Boolean(config.voiceControls.youtubeEnabled)
+          : (prev.voiceControls?.youtubeEnabled ?? true),
+      disabledSoundboardIds: Array.isArray(config?.voiceControls?.disabledSoundboardIds)
+        ? config.voiceControls.disabledSoundboardIds
+            .map((id) => String(id || '').trim().slice(0, 40))
+            .filter(Boolean)
+            .slice(0, 24)
+        : (prev.voiceControls?.disabledSoundboardIds || []),
+      extraSoundboardEffects: Array.isArray(config?.voiceControls?.extraSoundboardEffects)
+        ? config.voiceControls.extraSoundboardEffects
+            .filter((item) => item && item.id && item.label && item.dataUrl && String(item.dataUrl).length < 400_000)
+            .slice(0, 12)
+            .map((item) => ({
+              id: String(item.id).trim().slice(0, 40),
+              label: String(item.label).trim().slice(0, 24),
+              emoji: String(item.emoji || '🔊').trim().slice(0, 8),
+              dataUrl: String(item.dataUrl),
+            }))
+        : (prev.voiceControls?.extraSoundboardEffects || []),
+    },
+    socialLimits: {
+      dmPerMinute:
+        config?.socialLimits?.dmPerMinute !== undefined
+          ? Math.max(2, Math.min(120, Number(config.socialLimits.dmPerMinute) || 25))
+          : Number(prev.socialLimits?.dmPerMinute ?? 25),
+      friendReqPerMinute:
+        config?.socialLimits?.friendReqPerMinute !== undefined
+          ? Math.max(1, Math.min(60, Number(config.socialLimits.friendReqPerMinute) || 10))
+          : Number(prev.socialLimits?.friendReqPerMinute ?? 10),
+      invitePerMinute:
+        config?.socialLimits?.invitePerMinute !== undefined
+          ? Math.max(1, Math.min(60, Number(config.socialLimits.invitePerMinute) || 12))
+          : Number(prev.socialLimits?.invitePerMinute ?? 12),
+      maxFriends:
+        config?.socialLimits?.maxFriends !== undefined
+          ? Math.max(5, Math.min(200, Number(config.socialLimits.maxFriends) || 50))
+          : Number(prev.socialLimits?.maxFriends ?? 50),
     },
   };
   const redis = getRedisClient();
@@ -1317,4 +1395,113 @@ export async function resolveBanForRequest(req, res, currentIpHash) {
     );
   }
   return null;
+}
+
+const MUSIC_QUERIES_KEY = 'kora:music:queries:v1';
+const MUSIC_STATS_KEY = 'kora:music:stats:v1';
+const DROP_STATS_KEY = 'kora:drop:stats:v1';
+
+export async function trackMusicSearchQuery(query = '') {
+  const clean = String(query || '').trim().toLowerCase().slice(0, 80);
+  if (!clean || clean.length < 2) return;
+  const redis = getRedisClient();
+  if (redis) {
+    try {
+      const p = redis.pipeline();
+      p.hincrby(MUSIC_QUERIES_KEY, clean, 1);
+      p.hincrby(MUSIC_STATS_KEY, 'searches', 1);
+      await p.exec();
+    } catch {
+      // ignore
+    }
+  } else {
+    const mem = getMemoryStore();
+    if (!mem.musicQueries) mem.musicQueries = {};
+    mem.musicQueries[clean] = (mem.musicQueries[clean] || 0) + 1;
+    if (!mem.musicStats) mem.musicStats = { searches: 0, soundboard: 0 };
+    mem.musicStats.searches += 1;
+  }
+}
+
+export async function trackSoundboardPlay() {
+  const redis = getRedisClient();
+  if (redis) {
+    try {
+      await redis.hincrby(MUSIC_STATS_KEY, 'soundboard', 1);
+    } catch {
+      // ignore
+    }
+  } else {
+    const mem = getMemoryStore();
+    if (!mem.musicStats) mem.musicStats = { searches: 0, soundboard: 0 };
+    mem.musicStats.soundboard += 1;
+  }
+}
+
+export async function getMusicAndSoundboardStats() {
+  const redis = getRedisClient();
+  if (redis) {
+    try {
+      const [queriesRaw, statsRaw] = await Promise.all([
+        redis.hgetall(MUSIC_QUERIES_KEY),
+        redis.hgetall(MUSIC_STATS_KEY),
+      ]);
+      const topQueries = Object.entries(queriesRaw || {})
+        .map(([query, count]) => ({ query, count: Number(count) || 0 }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 20);
+      return {
+        topQueries,
+        totalSearches: Number(statsRaw?.searches || 0),
+        totalSoundboardPlays: Number(statsRaw?.soundboard || 0),
+      };
+    } catch {
+      return { topQueries: [], totalSearches: 0, totalSoundboardPlays: 0 };
+    }
+  }
+  const mem = getMemoryStore();
+  const topQueries = Object.entries(mem.musicQueries || {})
+    .map(([query, count]) => ({ query, count: Number(count) || 0 }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 20);
+  return {
+    topQueries,
+    totalSearches: Number(mem.musicStats?.searches || 0),
+    totalSoundboardPlays: Number(mem.musicStats?.soundboard || 0),
+  };
+}
+
+export async function trackDropActivity(field = 'sessions') {
+  const redis = getRedisClient();
+  if (redis) {
+    try {
+      await redis.hincrby(DROP_STATS_KEY, field, 1);
+    } catch {
+      // ignore
+    }
+  } else {
+    const mem = getMemoryStore();
+    if (!mem.dropStats) mem.dropStats = { sessions: 0, offers: 0 };
+    mem.dropStats[field] = (mem.dropStats[field] || 0) + 1;
+  }
+}
+
+export async function getDropStats() {
+  const redis = getRedisClient();
+  if (redis) {
+    try {
+      const raw = await redis.hgetall(DROP_STATS_KEY);
+      return {
+        totalSessions: Number(raw?.sessions || 0),
+        totalOffers: Number(raw?.offers || 0),
+      };
+    } catch {
+      return { totalSessions: 0, totalOffers: 0 };
+    }
+  }
+  const mem = getMemoryStore();
+  return {
+    totalSessions: Number(mem.dropStats?.sessions || 0),
+    totalOffers: Number(mem.dropStats?.offers || 0),
+  };
 }

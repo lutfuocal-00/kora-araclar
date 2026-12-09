@@ -25,6 +25,9 @@ import {
   Sliders,
   Smartphone,
   Trash2,
+  Users,
+  Volume2,
+  Share2,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
@@ -131,6 +134,30 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
     autoBanScope: 'full',
     autoBanDurationMinutes: 1440,
   });
+  const [accounts, setAccounts] = useState([]);
+  const [accountSearch, setAccountSearch] = useState('');
+  const [tempPassInfo, setTempPassInfo] = useState(null);
+  const [voiceRooms, setVoiceRooms] = useState([]);
+  const [voiceBroadcastText, setVoiceBroadcastText] = useState('');
+  const [voiceControls, setVoiceControls] = useState({
+    musicEnabled: true,
+    audiusEnabled: true,
+    youtubeEnabled: true,
+    disabledSoundboardIds: [],
+    extraSoundboardEffects: [],
+  });
+  const [musicStats, setMusicStats] = useState({ topQueries: [], totalSearches: 0, totalSoundboardPlays: 0 });
+  const [newEffectEmoji, setNewEffectEmoji] = useState('🔊');
+  const [newEffectLabel, setNewEffectLabel] = useState('');
+  const [newEffectDataUrl, setNewEffectDataUrl] = useState('');
+  const [dropOverview, setDropOverview] = useState({ rooms: [], nearbySessions: 0 });
+  const [dropStats, setDropStats] = useState({ totalSessions: 0, totalOffers: 0 });
+  const [socialLimits, setSocialLimits] = useState({
+    dmPerMinute: 25,
+    friendReqPerMinute: 10,
+    invitePerMinute: 12,
+    maxFriends: 50,
+  });
   const [storageMode, setStorageMode] = useState('');
 
   const [announcement, setAnnouncement] = useState({
@@ -236,6 +263,11 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
       setAuditLogs(Array.isArray(data.auditLogs) ? data.auditLogs : []);
       setSecurityEvents(Array.isArray(data.securityEvents) ? data.securityEvents : []);
       setBans(Array.isArray(data.bans) ? data.bans : []);
+      setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+      setVoiceRooms(Array.isArray(data.voiceRooms) ? data.voiceRooms : []);
+      setDropOverview(data.dropOverview || { rooms: [], nearbySessions: 0 });
+      setDropStats(data.dropStats || { totalSessions: 0, totalOffers: 0 });
+      setMusicStats(data.musicStats || { topQueries: [], totalSearches: 0, totalSoundboardPlays: 0 });
       setCurrentIpHash(typeof data.currentIpHash === 'string' ? data.currentIpHash : '');
       setStorageMode(data.storageMode || '');
       if (data.config) {
@@ -269,6 +301,12 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         }
         if (data.config.security) {
           setSecurityConfig((prev) => ({ ...prev, ...data.config.security }));
+        }
+        if (data.config.voiceControls) {
+          setVoiceControls((prev) => ({ ...prev, ...data.config.voiceControls }));
+        }
+        if (data.config.socialLimits) {
+          setSocialLimits((prev) => ({ ...prev, ...data.config.socialLimits }));
         }
       }
       // Check push status silently
@@ -383,6 +421,8 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
       if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
       if (Array.isArray(data.securityEvents)) setSecurityEvents(data.securityEvents);
       if (Array.isArray(data.bans)) setBans(data.bans);
+      if (Array.isArray(data.accounts)) setAccounts(data.accounts);
+      if (Array.isArray(data.voiceRooms)) setVoiceRooms(data.voiceRooms);
       if (data.config) {
         setAnnouncement(data.config.announcement);
         setToolControls(data.config.toolControls);
@@ -391,6 +431,12 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
         }
         if (data.config.security) {
           setSecurityConfig((prev) => ({ ...prev, ...data.config.security }));
+        }
+        if (data.config.voiceControls) {
+          setVoiceControls((prev) => ({ ...prev, ...data.config.voiceControls }));
+        }
+        if (data.config.socialLimits) {
+          setSocialLimits((prev) => ({ ...prev, ...data.config.socialLimits }));
         }
         onConfigSaved?.(data.config);
       }
@@ -846,6 +892,9 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
               { id: 'overview', label: 'Genel Bakış', icon: BarChart3, badge: 0 },
               { id: 'suggestions', label: 'Öneriler', icon: Lightbulb, badge: pendingCount },
               { id: 'feedback', label: 'Gelen Kutusu', icon: Inbox, badge: unresolvedFeedbackCount },
+              { id: 'accounts', label: 'Hesaplar', icon: Users, badge: accounts.filter((a) => a.online).length },
+              { id: 'voice', label: 'Ses & Müzik', icon: Volume2, badge: voiceRooms.length },
+              { id: 'drop', label: 'Drop & Limit', icon: Share2, badge: dropOverview.rooms?.length || 0 },
               { id: 'controls', label: 'Araçlar & Duyuru', icon: Sliders, badge: 0 },
               { id: 'notifications', label: 'Bildirimler & Mobil', icon: Bell, badge: 0 },
               {
@@ -2634,15 +2683,692 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
             </div>
           )}
 
+          {tab === 'accounts' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-4">
+                  <p className="text-[11px] text-[var(--ink-muted)]">Toplam Hesap</p>
+                  <p className="mt-1 text-2xl font-bold">{accounts.length}</p>
+                </div>
+                <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4">
+                  <p className="text-[11px] text-emerald-200/80">Çevrimiçi</p>
+                  <p className="mt-1 text-2xl font-bold text-emerald-300">{accounts.filter((a) => a.online).length}</p>
+                </div>
+                <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4">
+                  <p className="text-[11px] text-amber-200/80">Askıda</p>
+                  <p className="mt-1 text-2xl font-bold text-amber-300">
+                    {accounts.filter((a) => a.suspendedUntil > Date.now()).length}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-rose-400/25 bg-rose-500/10 p-4">
+                  <p className="text-[11px] text-rose-200/80">Yasaklı Hesap</p>
+                  <p className="mt-1 text-2xl font-bold text-rose-300">{accounts.filter((a) => a.banned).length}</p>
+                </div>
+              </div>
+
+              {tempPassInfo && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-4 text-xs text-emerald-100">
+                  <div>
+                    <p className="font-semibold">🔑 Geçici Şifre Üretildi ({tempPassInfo.username})</p>
+                    <p className="mt-0.5 text-[11px] text-emerald-200/85">
+                      Tek seferlik gösterilir: <code className="rounded bg-black/40 px-2 py-0.5 font-mono font-bold text-white">{tempPassInfo.tempPassword}</code>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(tempPassInfo.tempPassword).catch(() => {});
+                        setNotice('Geçici şifre kopyalandı.');
+                      }}
+                      className="cursor-pointer rounded-xl border border-emerald-300/40 bg-emerald-500/25 px-3 py-1.5 font-semibold hover:bg-emerald-500/35"
+                    >
+                      Kopyala
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTempPassInfo(null)}
+                      className="cursor-pointer rounded-xl border border-white/15 px-2.5 py-1.5 text-white/75 hover:text-white"
+                    >
+                      Kapat
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-5">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold">Kayıtlı Hesaplar</h2>
+                    <p className="text-[11px] text-[var(--ink-muted)]">
+                      Şifreler hash’li saklanır; özel mesaj (DM) içerikleri gizlilik gereği görüntülenmez.
+                    </p>
+                  </div>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
+                    <input
+                      type="text"
+                      value={accountSearch}
+                      onChange={(e) => setAccountSearch(e.target.value)}
+                      placeholder="Kullanıcı adı veya #ID ara..."
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-black/25 py-2 pr-3 pl-8 text-xs focus:border-emerald-400/50 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {accounts
+                    .filter((a) => {
+                      const q = accountSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        a.username.toLowerCase().includes(q) ||
+                        a.friendId.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((acc) => {
+                      const isSuspended = acc.suspendedUntil > Date.now();
+                      return (
+                        <div
+                          key={acc.norm}
+                          className="flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-black/20 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            {acc.avatar ? (
+                              <img src={acc.avatar} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+                            ) : (
+                              <div
+                                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white"
+                                style={{ backgroundColor: acc.bgColor || '#10b981' }}
+                              >
+                                {acc.username.slice(0, 1).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-xs font-semibold">{acc.username}</span>
+                                {acc.friendId && (
+                                  <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/75">
+                                    {acc.friendId}
+                                  </span>
+                                )}
+                                {acc.badge && (
+                                  <span className="rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                                    ✦ {acc.badge}
+                                  </span>
+                                )}
+                                {acc.banned && (
+                                  <span className="rounded-full bg-rose-500/25 px-2 py-0.5 text-[10px] font-semibold text-rose-200">
+                                    Yasaklı
+                                  </span>
+                                )}
+                                {isSuspended && (
+                                  <span className="rounded-full bg-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                                    Askıda
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                                {!acc.showStatus
+                                  ? 'Durum Gizli'
+                                  : acc.online
+                                    ? acc.roomCode
+                                      ? `🟢 Seste (${acc.roomCode})`
+                                      : `🟢 Çevrimiçi · ${acc.tool || 'Vitrin'}`
+                                    : '⚫ Çevrimdışı'}{' '}
+                                · {acc.friendsCount} arkadaş · Son: {acc.lastSeenAt ? new Date(acc.lastSeenAt).toLocaleString('tr-TR') : '-'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <select
+                              value={acc.badge || ''}
+                              onChange={(e) =>
+                                runAdminPost(
+                                  { action: 'admin_user_action', norm: acc.norm, subAction: 'set_badge', badge: e.target.value },
+                                  'Rozet güncellendi.'
+                                )
+                              }
+                              className="rounded-lg border border-[var(--border-subtle)] bg-black/40 px-2 py-1 text-[11px] text-white"
+                              title="Rozet"
+                            >
+                              <option value="">Rozet: Yok</option>
+                              <option value="Onaylı">Onaylı</option>
+                              <option value="VIP">VIP</option>
+                              <option value="Kurucu">Kurucu</option>
+                            </select>
+
+                            {acc.avatar && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  runAdminPost(
+                                    { action: 'admin_user_action', norm: acc.norm, subAction: 'reset_avatar' },
+                                    'Profil fotoğrafı sıfırlandı.'
+                                  )
+                                }
+                                className="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] hover:bg-white/10"
+                              >
+                                Foto Sıfırla
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                runAdminPost(
+                                  { action: 'admin_user_action', norm: acc.norm, subAction: 'reset_username' },
+                                  'Kullanıcı adı sıfırlandı.'
+                                )
+                              }
+                              className="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] hover:bg-white/10"
+                            >
+                              Ad Sıfırla
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                const res = await runAdminPost(
+                                  { action: 'admin_user_action', norm: acc.norm, subAction: 'reset_password' },
+                                  `${acc.username} için geçici şifre oluşturuldu.`
+                                );
+                                if (res?.tempPassword) {
+                                  setTempPassInfo({ username: acc.username, tempPassword: res.tempPassword });
+                                }
+                              }}
+                              className="cursor-pointer rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[11px] text-sky-200 hover:bg-sky-500/25"
+                            >
+                              Şifre Sıfırla
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                runAdminPost(
+                                  {
+                                    action: 'admin_user_action',
+                                    norm: acc.norm,
+                                    subAction: 'suspend',
+                                    minutes: isSuspended ? 0 : 1440,
+                                  },
+                                  isSuspended ? 'Askı kaldırıldı.' : 'Hesap 24 saat askıya alındı.'
+                                )
+                              }
+                              className="cursor-pointer rounded-lg border border-amber-400/35 bg-amber-500/15 px-2 py-1 text-[11px] text-amber-200 hover:bg-amber-500/25"
+                            >
+                              {isSuspended ? 'Askıyı Kaldır' : '24s Askı'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                runAdminPost(
+                                  {
+                                    action: 'admin_user_action',
+                                    norm: acc.norm,
+                                    subAction: 'ban',
+                                    banned: !acc.banned,
+                                    reason: 'Yönetici kararı',
+                                  },
+                                  acc.banned ? 'Hesap yasağı kaldırıldı.' : 'Hesap yasaklandı.'
+                                )
+                              }
+                              className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] ${
+                                acc.banned
+                                  ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+                                  : 'border-rose-400/35 bg-rose-500/15 text-rose-200'
+                              }`}
+                            >
+                              {acc.banned ? 'Yasağı Kaldır' : 'Hesabı Yasakla'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                if (!window.confirm(`${acc.username} hesabını kalıcı olarak silmek istiyor musun?`)) return;
+                                runAdminPost(
+                                  { action: 'admin_user_action', norm: acc.norm, subAction: 'delete' },
+                                  `${acc.username} hesabı kalıcı olarak silindi.`
+                                );
+                              }}
+                              className="cursor-pointer rounded-lg border border-rose-500/40 bg-rose-600/20 px-2 py-1 text-[11px] text-rose-100 hover:bg-rose-600/35"
+                              title="Hesabı Kalıcı Sil"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  {accounts.length === 0 && (
+                    <p className="py-6 text-center text-xs text-[var(--ink-muted)]">Henüz kayıtlı hesap bulunmuyor.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'voice' && (
+            <div className="space-y-4">
+              {/* Live Voice Rooms */}
+              <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">Canlı Kora Ses Odaları ({voiceRooms.length})</h2>
+                    <p className="text-[11px] text-[var(--ink-muted)]">
+                      Yalnızca oda meta verileri görüntülenir; ses ve sohbet içerikleri gizlidir.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fetchAdminData(password, true)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs hover:bg-white/5"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Yenile
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {voiceRooms.map((room) => (
+                    <div
+                      key={room.roomCode}
+                      className="rounded-2xl border border-[var(--border-subtle)] bg-black/20 p-3.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-lg bg-emerald-500/20 px-2 py-0.5 font-mono text-xs font-bold text-emerald-200">
+                            {room.roomCode}
+                          </span>
+                          <span className="text-xs font-medium">
+                            {room.peerCount}/{room.maxPeers} kişi
+                          </span>
+                          {room.locked && (
+                            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] text-amber-200">Kilitli</span>
+                          )}
+                          {room.hasPasscode && (
+                            <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] text-sky-200">Şifreli</span>
+                          )}
+                          {room.hasScreenShare && (
+                            <span className="rounded-full bg-purple-500/20 px-2 py-0.5 text-[10px] text-purple-200">Ekran Açık</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            runAdminPost({ action: 'voice_close_room', roomCode: room.roomCode }, `Oda (${room.roomCode}) kapatıldı.`)
+                          }
+                          className="cursor-pointer rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+                        >
+                          Odayı Kapat
+                        </button>
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {room.peers.map((p) => (
+                          <div
+                            key={p.peerId}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-[11px]"
+                          >
+                            <span>{p.isHost ? '👑 ' : ''}{p.name}</span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                runAdminPost(
+                                  { action: 'voice_kick_peer', roomCode: room.roomCode, peerId: p.peerId },
+                                  `${p.name} odadan çıkarıldı.`
+                                )
+                              }
+                              className="cursor-pointer text-rose-300 hover:text-rose-200"
+                              title="Odadan At"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {voiceRooms.length === 0 && (
+                    <p className="py-5 text-center text-xs text-[var(--ink-muted)]">Şu anda aktif ses odası yok.</p>
+                  )}
+                </div>
+
+                {/* Global Voice Announcement */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!voiceBroadcastText.trim()) return;
+                    runAdminPost(
+                      { action: 'voice_broadcast', text: voiceBroadcastText.trim() },
+                      'Sistem duyurusu aktif odalara gönderildi.'
+                    ).then((res) => {
+                      if (res?.ok) setVoiceBroadcastText('');
+                    });
+                  }}
+                  className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-4"
+                >
+                  <input
+                    type="text"
+                    value={voiceBroadcastText}
+                    onChange={(e) => setVoiceBroadcastText(e.target.value)}
+                    placeholder="Aktif tüm ses odalarına sistem mesajı gönder..."
+                    className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-black/25 px-3 py-2 text-xs focus:border-emerald-400/50 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !voiceBroadcastText.trim()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" /> Odalara Gönder
+                  </button>
+                </form>
+              </div>
+
+              {/* Music & Soundboard Controls */}
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-5">
+                  <h2 className="text-sm font-semibold">Müzik & Arama Kontrolleri</h2>
+                  <div className="mt-3 space-y-2.5 text-xs">
+                    {[
+                      { key: 'musicEnabled', label: 'Oda Müzik Çalar Özelliği' },
+                      { key: 'audiusEnabled', label: 'Audius Reklamsız Arama' },
+                      { key: 'youtubeEnabled', label: 'YouTube Arama & Senkronizasyon' },
+                    ].map((row) => (
+                      <label
+                        key={row.key}
+                        className="flex cursor-pointer items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-black/20 px-3.5 py-2.5"
+                      >
+                        <span>{row.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={voiceControls[row.key] !== false}
+                          onChange={(e) =>
+                            setVoiceControls((prev) => ({ ...prev, [row.key]: e.target.checked }))
+                          }
+                          className="h-4 w-4 accent-emerald-400"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <h3 className="mt-4 text-xs font-semibold text-[var(--ink-muted)]">Varsayılan Ses Tahtası Efektleri</h3>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'horn', label: 'Korna', emoji: '📣' },
+                      { id: 'clap', label: 'Alkış', emoji: '👏' },
+                      { id: 'bell', label: 'Zil', emoji: '🔔' },
+                      { id: 'drum', label: 'Davul', emoji: '🥁' },
+                      { id: 'tada', label: 'Tada!', emoji: '🎉' },
+                      { id: 'beep', label: 'Bip', emoji: '🔊' },
+                    ].map((fx) => {
+                      const enabled = !(voiceControls.disabledSoundboardIds || []).includes(fx.id);
+                      return (
+                        <button
+                          key={fx.id}
+                          type="button"
+                          onClick={() =>
+                            setVoiceControls((prev) => {
+                              const cur = new Set(prev.disabledSoundboardIds || []);
+                              if (cur.has(fx.id)) cur.delete(fx.id);
+                              else cur.add(fx.id);
+                              return { ...prev, disabledSoundboardIds: Array.from(cur) };
+                            })
+                          }
+                          className={`cursor-pointer rounded-xl border px-2 py-2 text-[11px] font-medium ${
+                            enabled
+                              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100'
+                              : 'border-white/10 bg-black/30 text-white/40 line-through'
+                          }`}
+                        >
+                          {fx.emoji} {fx.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Extra Global Soundboard Effects */}
+                  <div className="mt-4 space-y-2 border-t border-[var(--border-subtle)] pt-3">
+                    <p className="text-[11px] font-semibold text-[var(--ink-muted)]">Özel Global Ses Efekti Ekle (max 300 KB)</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newEffectEmoji}
+                        onChange={(e) => setNewEffectEmoji(e.target.value)}
+                        className="w-12 rounded-xl border border-[var(--border-subtle)] bg-black/25 px-2 py-1.5 text-center text-xs"
+                        placeholder="🔊"
+                      />
+                      <input
+                        type="text"
+                        value={newEffectLabel}
+                        onChange={(e) => setNewEffectLabel(e.target.value)}
+                        className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-black/25 px-2.5 py-1.5 text-xs"
+                        placeholder="Efekt adı..."
+                      />
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          if (f.size > 300 * 1024) {
+                            setError('Ses efekti en fazla 300 KB olabilir.');
+                            return;
+                          }
+                          const r = new FileReader();
+                          r.onload = () => setNewEffectDataUrl(String(r.result || ''));
+                          r.readAsDataURL(f);
+                        }}
+                        className="w-40 text-[10px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newEffectLabel.trim() || !newEffectDataUrl) return;
+                          const item = {
+                            id: `fx-${Date.now()}`,
+                            label: newEffectLabel.trim().slice(0, 20),
+                            emoji: newEffectEmoji.trim().slice(0, 4) || '🔊',
+                            dataUrl: newEffectDataUrl,
+                          };
+                          setVoiceControls((prev) => ({
+                            ...prev,
+                            extraSoundboardEffects: [...(prev.extraSoundboardEffects || []), item],
+                          }));
+                          setNewEffectLabel('');
+                          setNewEffectDataUrl('');
+                        }}
+                        className="cursor-pointer rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-100"
+                      >
+                        Ekle
+                      </button>
+                    </div>
+                    {(voiceControls.extraSoundboardEffects || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {voiceControls.extraSoundboardEffects.map((fx) => (
+                          <span
+                            key={fx.id}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 text-[11px]"
+                          >
+                            {fx.emoji} {fx.label}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVoiceControls((prev) => ({
+                                  ...prev,
+                                  extraSoundboardEffects: (prev.extraSoundboardEffects || []).filter((x) => x.id !== fx.id),
+                                }))
+                              }
+                              className="cursor-pointer text-rose-300"
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      runAdminPost(
+                        { action: 'update_config', voiceControls },
+                        'Müzik ve ses tahtası ayarları kaydedildi.'
+                      )
+                    }
+                    className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400"
+                  >
+                    <Save className="h-3.5 w-3.5" /> Ayarları Kaydet
+                  </button>
+                </div>
+
+                {/* Top Music Searches */}
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold">En Çok Aranan Şarkılar</h2>
+                    <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-[var(--ink-muted)]">
+                      Toplam Arama: {musicStats.totalSearches || 0}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
+                    Anonim arama sayacıdır; kullanıcı kimliğiyle eşleştirilmez.
+                  </p>
+                  <div className="mt-3 space-y-1.5">
+                    {(musicStats.topQueries || []).map((q, idx) => (
+                      <div
+                        key={q.query}
+                        className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-black/20 px-3 py-2 text-xs"
+                      >
+                        <span className="truncate">
+                          <span className="mr-2 font-mono text-[11px] text-white/45">#{idx + 1}</span>
+                          {q.query}
+                        </span>
+                        <span className="rounded-lg bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">
+                          {q.count}
+                        </span>
+                      </div>
+                    ))}
+                    {(!musicStats.topQueries || musicStats.topQueries.length === 0) && (
+                      <p className="py-6 text-center text-xs text-[var(--ink-muted)]">Henüz müzik arama verisi yok.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'drop' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-4">
+                  <p className="text-[11px] text-[var(--ink-muted)]">Aktif Drop Odaları</p>
+                  <p className="mt-1 text-2xl font-bold">{dropOverview.rooms?.length || 0}</p>
+                </div>
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-4">
+                  <p className="text-[11px] text-[var(--ink-muted)]">Yakın Ağ Oturumu</p>
+                  <p className="mt-1 text-2xl font-bold">{dropOverview.nearbySessions || 0}</p>
+                </div>
+                <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4">
+                  <p className="text-[11px] text-emerald-200/80">Toplam Oda Oturumu</p>
+                  <p className="mt-1 text-2xl font-bold text-emerald-300">{dropStats.totalSessions || 0}</p>
+                </div>
+                <div className="rounded-2xl border border-sky-400/25 bg-sky-500/10 p-4">
+                  <p className="text-[11px] text-sky-200/80">Toplam P2P Sinyali</p>
+                  <p className="mt-1 text-2xl font-bold text-sky-300">{dropStats.totalOffers || 0}</p>
+                </div>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-5">
+                  <h2 className="text-sm font-semibold">Aktif Kora Drop Odaları</h2>
+                  <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                    Dosya adları ve içerikleri P2P aktarıldığı için görüntülenmez.
+                  </p>
+                  <div className="mt-3 space-y-2">
+                    {(dropOverview.rooms || []).map((r) => (
+                      <div
+                        key={r.roomCode}
+                        className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-black/20 px-3.5 py-2.5 text-xs"
+                      >
+                        <span className="font-mono font-bold text-emerald-300">{r.roomCode}</span>
+                        <span className="text-[var(--ink-muted)]">
+                          {r.peerCount} cihaz {r.locked ? '· Kilitli' : ''}
+                        </span>
+                      </div>
+                    ))}
+                    {(!dropOverview.rooms || dropOverview.rooms.length === 0) && (
+                      <p className="py-5 text-center text-xs text-[var(--ink-muted)]">Aktif Kora Drop odası yok.</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-5">
+                  <h2 className="text-sm font-semibold">DM & Sosyal Spam Limitleri</h2>
+                  <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                    Limitleri aşan hesaplar otomatik engellenir ve Güvenlik günlüğüne kaydedilir.
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                    {[
+                      { key: 'dmPerMinute', label: 'Dakikada Max DM' },
+                      { key: 'friendReqPerMinute', label: 'Dakikada Max İstek' },
+                      { key: 'invitePerMinute', label: 'Dakikada Max Davet' },
+                      { key: 'maxFriends', label: 'Max Arkadaş Sayısı' },
+                    ].map((field) => (
+                      <label key={field.key} className="space-y-1">
+                        <span className="block text-[11px] text-[var(--ink-muted)]">{field.label}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={socialLimits[field.key] ?? 10}
+                          onChange={(e) =>
+                            setSocialLimits((prev) => ({ ...prev, [field.key]: Number(e.target.value) || 1 }))
+                          }
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-black/25 px-3 py-2 text-xs"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      runAdminPost(
+                        { action: 'update_config', socialLimits },
+                        'DM ve sosyal spam limitleri güncellendi.'
+                      )
+                    }
+                    className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400"
+                  >
+                    <Save className="h-3.5 w-3.5" /> Limitleri Kaydet
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Mobile Floating Bottom Navigation Bar */}
           <nav
             aria-label="Mobil yönetici alt menüsü"
-            className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-6 gap-1 rounded-2xl border border-white/15 bg-[var(--bg-secondary)]/92 p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:hidden"
+            className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/15 bg-[var(--bg-secondary)]/92 p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:hidden"
           >
             {[
               { id: 'overview', label: 'Genel', icon: BarChart3, badge: 0 },
               { id: 'suggestions', label: 'Öneri', icon: Lightbulb, badge: pendingCount },
               { id: 'feedback', label: 'Kutu', icon: Inbox, badge: unresolvedFeedbackCount },
+              { id: 'accounts', label: 'Hesap', icon: Users, badge: accounts.filter((a) => a.online).length },
+              { id: 'voice', label: 'Ses', icon: Volume2, badge: voiceRooms.length },
+              { id: 'drop', label: 'Drop', icon: Share2, badge: dropOverview.rooms?.length || 0 },
               { id: 'controls', label: 'Araçlar', icon: Sliders, badge: 0 },
               { id: 'notifications', label: 'Bildirim', icon: Bell, badge: 0 },
               {
@@ -2665,7 +3391,7 @@ export default function AdminDashboardPage({ onExit, onConfigSaved }) {
                     setError('');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`relative flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-all ${
+                  className={`relative flex min-w-[54px] shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-all ${
                     active
                       ? 'bg-[var(--ink-primary)] text-[var(--bg-primary)] shadow-sm'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'

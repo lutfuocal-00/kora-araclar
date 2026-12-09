@@ -762,6 +762,54 @@ export default function VoiceRoomApp({ embedded = false }) {
   const [signalPingMs, setSignalPingMs] = useState(null);
   const [peerPings, setPeerPings] = useState({});
 
+  // Admin-configured voice/music/soundboard controls
+  const [voiceControls, setVoiceControls] = useState({
+    musicEnabled: true,
+    audiusEnabled: true,
+    youtubeEnabled: true,
+    disabledSoundboardIds: [],
+    extraSoundboardEffects: [],
+  });
+  useEffect(() => {
+    let active = true;
+    const loadSiteCfg = async () => {
+      try {
+        const res = await fetch('/api/site-state');
+        const data = await res.json();
+        if (active && res.ok && data?.ok && data?.config?.voiceControls) {
+          setVoiceControls({
+            musicEnabled: data.config.voiceControls.musicEnabled !== false,
+            audiusEnabled: data.config.voiceControls.audiusEnabled !== false,
+            youtubeEnabled: data.config.voiceControls.youtubeEnabled !== false,
+            disabledSoundboardIds: Array.isArray(data.config.voiceControls.disabledSoundboardIds)
+              ? data.config.voiceControls.disabledSoundboardIds
+              : [],
+            extraSoundboardEffects: Array.isArray(data.config.voiceControls.extraSoundboardEffects)
+              ? data.config.voiceControls.extraSoundboardEffects
+              : [],
+          });
+        }
+      } catch {
+        // ignore
+      }
+    };
+    loadSiteCfg();
+    const timer = window.setInterval(loadSiteCfg, 45000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const activeSoundboardPresets = useMemo(() => {
+    const disabled = new Set(voiceControls.disabledSoundboardIds || []);
+    const base = SOUNDBOARD_PRESETS.filter((s) => !disabled.has(s.id));
+    const extras = Array.isArray(voiceControls.extraSoundboardEffects)
+      ? voiceControls.extraSoundboardEffects
+      : [];
+    return [...base, ...extras];
+  }, [voiceControls]);
+
   // Synchronized BitChord-style Room Music Player
   const [showMusicPlayer, setShowMusicPlayer] = useState(false);
   const [musicQuery, setMusicQuery] = useState('');
@@ -2163,11 +2211,24 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         const sigs = Array.isArray(data.signals) ? data.signals : [];
         for (const sig of sigs) {
-          if (sig.signalType === 'kicked') {
+          if (sig.signalType === 'kicked' || sig.signalType === 'admin-kick' || sig.type === 'admin-kick') {
             const kickedRoom = st.roomCode;
+            const kickMsg = sig.reason || '';
             cleanupRoom(false);
-            setKickedState({ roomCode: kickedRoom, status: 'idle' });
+            setKickedState({ roomCode: kickedRoom, status: 'idle', reason: kickMsg });
+            if (kickMsg) setError(kickMsg);
             return;
+          }
+          if (sig.signalType === 'admin-announcement' || sig.type === 'admin-announcement') {
+            appendChat({
+              id: `sys-${sig.ts || Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+              fromPeerId: 'system',
+              name: '📢 Yönetici Duyurusu',
+              text: String(sig.text || ''),
+              ts: sig.ts || Date.now(),
+              system: true,
+            });
+            continue;
           }
           if (sig.signalType === 'chat_msg' && (sig.payload?.text || sig.payload?.file)) {
             appendChat({
@@ -6286,22 +6347,24 @@ export default function VoiceRoomApp({ embedded = false }) {
             <span className="hidden md:inline">Efekt</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setShowMusicPlayer((v) => !v);
-              setShowSoundboard(false);
-            }}
-            title="Oda Müzik Çaları"
-            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
-              showMusicPlayer || musicPlaying || musicTabBroadcasting
-                ? 'border-emerald-400/55 bg-emerald-500/25 text-emerald-100'
-                : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
-            }`}
-          >
-            <Disc3 className={`h-4 w-4 ${musicPlaying ? 'animate-spin' : ''}`} />
-            <span className="hidden md:inline">Müzik</span>
-          </button>
+          {voiceControls.musicEnabled !== false && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowMusicPlayer((v) => !v);
+                setShowSoundboard(false);
+              }}
+              title="Oda Müzik Çaları"
+              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-all sm:px-3.5 ${
+                showMusicPlayer || musicPlaying || musicTabBroadcasting
+                  ? 'border-emerald-400/55 bg-emerald-500/25 text-emerald-100'
+                  : 'border-white/12 bg-white/5 text-white/75 hover:bg-white/10'
+              }`}
+            >
+              <Disc3 className={`h-4 w-4 ${musicPlaying ? 'animate-spin' : ''}`} />
+              <span className="hidden md:inline">Müzik</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -6831,15 +6894,15 @@ export default function VoiceRoomApp({ embedded = false }) {
               </div>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
-              {SOUNDBOARD_PRESETS.map((s) => (
+              {activeSoundboardPresets.map((s) => (
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => triggerSoundboard(s.id)}
+                  onClick={() => triggerSoundboard(s.id, s.dataUrl || '')}
                   className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-white/10 bg-white/5 py-2.5 text-[11px] font-medium text-white/85 transition-colors hover:border-amber-400/45 hover:bg-amber-500/15"
                 >
-                  <span className="text-base">{s.emoji}</span>
-                  <span>{s.label}</span>
+                  <span className="text-base">{s.emoji || '🔊'}</span>
+                  <span className="max-w-full truncate px-1">{s.label}</span>
                 </button>
               ))}
             </div>

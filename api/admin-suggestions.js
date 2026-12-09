@@ -11,7 +11,10 @@ import {
   getAllSuggestions,
   getAuditLogs,
   getClientIp,
+  getDropStats,
   getFeedbackItems,
+  getMusicAndSoundboardStats,
+  getRedisClient,
   getSecurityEvents,
   getSiteConfig,
   getToolStats,
@@ -32,6 +35,89 @@ import {
   updateBanScope,
   verifyAdminPassword,
 } from './_lib/store.js';
+import { adminDeleteUser, adminListUsers, adminUpdateUser } from './_lib/accounts.js';
+
+async function listActiveVoiceRooms() {
+  const redis = getRedisClient();
+  if (!redis) return [];
+  const keys = await redis.keys('kora:voice:room:*');
+  if (!Array.isArray(keys) || keys.length === 0) return [];
+  const now = Date.now();
+  const rooms = await Promise.all(
+    keys.slice(0, 60).map(async (k) => {
+      const roomCode = k.replace('kora:voice:room:', '');
+      const [rawPeers, lock] = await Promise.all([
+        redis.get(k),
+        redis.get(`kora:voice:lock:${roomCode}`),
+      ]);
+      const peers = Array.isArray(rawPeers)
+        ? rawPeers.filter((p) => p && now - Number(p.seenAt || 0) < 45_000)
+        : [];
+      if (peers.length === 0) return null;
+      return {
+        roomCode,
+        peerCount: peers.length,
+        maxPeers: 8,
+        locked: Boolean(lock?.locked),
+        hasPasscode: Boolean(lock?.passcodeHash),
+        hasScreenShare: peers.some((p) => Boolean(p.screenSharing)),
+        peers: peers.map((p) => ({
+          peerId: p.peerId,
+          name: p.name || 'Misafir',
+          isHost: lock?.hostPeerId ? lock.hostPeerId === p.peerId : false,
+          screenSharing: Boolean(p.screenSharing),
+        })),
+      };
+    })
+  );
+  return rooms.filter(Boolean).sort((a, b) => b.peerCount - a.peerCount);
+}
+
+async function listActiveDropRooms() {
+  const redis = getRedisClient();
+  if (!redis) return { rooms: [], nearbySessions: 0 };
+  const [roomKeys, netKeys] = await Promise.all([
+    redis.keys('kora:drop:room:*'),
+    redis.keys('kora:drop:net:*'),
+  ]);
+  const now = Date.now();
+  const rooms = (
+    await Promise.all(
+      (roomKeys || []).slice(0, 50).map(async (k) => {
+        const roomCode = k.replace('kora:drop:room:', '');
+        const [rawPeers, lock] = await Promise.all([
+          redis.get(k),
+          redis.get(`kora:drop:lock:${roomCode}`),
+        ]);
+        const peers = Array.isArray(rawPeers)
+          ? rawPeers.filter((p) => p && p.peerId && now - Number(p.seenAt || 0) < 35_000)
+          : [];
+        if (peers.length === 0) return null;
+        return { roomCode, peerCount: peers.length, locked: Boolean(lock?.locked) };
+      })
+    )
+  ).filter(Boolean);
+  let nearbySessions = 0;
+  for (const nk of (netKeys || []).slice(0, 50)) {
+    const raw = await redis.get(nk);
+    const active = Array.isArray(raw)
+      ? raw.filter((p) => p && p.peerId && now - Number(p.seenAt || 0) < 35_000)
+      : [];
+    if (active.length > 0) nearbySessions += 1;
+  }
+  return { rooms, nearbySessions };
+}
+
+async function pushVoiceInboxAdmin(peerId, msg) {
+  const redis = getRedisClient();
+  if (!redis || !peerId) return;
+  const inboxKey = `kora:voice:inbox:v2:${peerId}`;
+  const p = redis.pipeline();
+  p.rpush(inboxKey, JSON.stringify(msg));
+  p.ltrim(inboxKey, -80, -1);
+  p.expire(inboxKey, 45);
+  await p.exec();
+}
 
 const ALLOWED_STATUSES = new Set([
   'pending',
@@ -182,6 +268,11 @@ export default async function handler(req, res) {
         feedbackItems,
         securityEvents,
         bans,
+        accounts,
+        voiceRooms,
+        dropOverview,
+        dropStats,
+        musicStats,
       ] = await Promise.all([
         getAllSuggestions(),
         getSiteConfig(),
@@ -192,6 +283,11 @@ export default async function handler(req, res) {
         getFeedbackItems(),
         getSecurityEvents(),
         listActiveBans(),
+        adminListUsers(),
+        listActiveVoiceRooms(),
+        listActiveDropRooms(),
+        getDropStats(),
+        getMusicAndSoundboardStats(),
       ]);
 
       const sorted = [...items].sort((a, b) => {
@@ -211,6 +307,11 @@ export default async function handler(req, res) {
         feedbackItems,
         securityEvents,
         bans,
+        accounts,
+        voiceRooms,
+        dropOverview,
+        dropStats,
+        musicStats,
         currentIpHash: ipHash,
       });
     } catch (err) {
@@ -233,6 +334,8 @@ export default async function handler(req, res) {
           toolControls: body.toolControls,
           adminNotifications: body.adminNotifications,
           security: body.security || body.config?.security,
+          voiceControls: body.voiceControls,
+          socialLimits: body.socialLimits,
         });
         const auditLogs = await appendAuditLog({
           type: 'config',
@@ -240,6 +343,107 @@ export default async function handler(req, res) {
           ipHash,
         });
         return res.status(200).json({ ok: true, config: saved, auditLogs });
+      }
+
+      if (action === 'admin_user_action') {
+        const targetNorm = String(body.norm || '').trim().toLowerCase();
+        const subAction = String(body.subAction || '');
+        if (!targetNorm || !subAction) {
+          return res.status(400).json({ ok: false, error: 'Kullanıcı ve işlem gerekli.' });
+        }
+        const result =
+          subAction === 'delete'
+            ? await adminDeleteUser(targetNorm)
+            : await adminUpdateUser(targetNorm, subAction, body);
+        if (!result.ok) {
+          return res.status(400).json(result);
+        }
+        const auditLogs = await appendAuditLog({
+          type: 'account_admin',
+          detail: `Hesap işlemi (${subAction}): ${targetNorm}`,
+          ipHash,
+        });
+        const accounts = await adminListUsers();
+        return res.status(200).json({ ok: true, ...result, accounts, auditLogs });
+      }
+
+      if (action === 'voice_close_room') {
+        const roomCode = String(body.roomCode || '').trim().toUpperCase();
+        const redis = getRedisClient();
+        if (!redis || !roomCode) {
+          return res.status(400).json({ ok: false, error: 'Geçersiz oda kodu.' });
+        }
+        const rawPeers = await redis.get(`kora:voice:room:${roomCode}`);
+        const peers = Array.isArray(rawPeers) ? rawPeers : [];
+        await Promise.all([
+          ...peers.map((p) =>
+            pushVoiceInboxAdmin(p?.peerId, {
+              signalType: 'admin-kick',
+              reason: 'Oda yönetici tarafından kapatıldı.',
+            })
+          ),
+          redis.del(`kora:voice:room:${roomCode}`),
+          redis.del(`kora:voice:lock:${roomCode}`),
+        ]);
+        const auditLogs = await appendAuditLog({
+          type: 'voice_admin',
+          detail: `Ses odası kapatıldı: ${roomCode}`,
+          ipHash,
+        });
+        const voiceRooms = await listActiveVoiceRooms();
+        return res.status(200).json({ ok: true, voiceRooms, auditLogs });
+      }
+
+      if (action === 'voice_kick_peer') {
+        const roomCode = String(body.roomCode || '').trim().toUpperCase();
+        const peerId = String(body.peerId || '').trim();
+        const redis = getRedisClient();
+        if (!redis || !roomCode || !peerId) {
+          return res.status(400).json({ ok: false, error: 'Oda ve katılımcı gerekli.' });
+        }
+        const key = `kora:voice:room:${roomCode}`;
+        const rawPeers = await redis.get(key);
+        const peers = Array.isArray(rawPeers) ? rawPeers : [];
+        const nextPeers = peers.filter((p) => p && p.peerId !== peerId);
+        await Promise.all([
+          pushVoiceInboxAdmin(peerId, {
+            signalType: 'admin-kick',
+            reason: 'Yönetici tarafından odadan çıkarıldınız.',
+          }),
+          nextPeers.length > 0 ? redis.set(key, nextPeers, { ex: 120 }) : redis.del(key),
+        ]);
+        const auditLogs = await appendAuditLog({
+          type: 'voice_admin',
+          detail: `Odadan çıkarıldı (${roomCode}): ${peerId}`,
+          ipHash,
+        });
+        const voiceRooms = await listActiveVoiceRooms();
+        return res.status(200).json({ ok: true, voiceRooms, auditLogs });
+      }
+
+      if (action === 'voice_broadcast') {
+        const text = String(body.text || '').trim().slice(0, 240);
+        if (!text) {
+          return res.status(400).json({ ok: false, error: 'Duyuru metni boş olamaz.' });
+        }
+        const rooms = await listActiveVoiceRooms();
+        let delivered = 0;
+        for (const r of rooms) {
+          for (const p of r.peers) {
+            await pushVoiceInboxAdmin(p.peerId, {
+              signalType: 'admin-announcement',
+              text,
+              ts: Date.now(),
+            });
+            delivered += 1;
+          }
+        }
+        const auditLogs = await appendAuditLog({
+          type: 'voice_admin',
+          detail: `Tüm ses odalarına duyuru gönderildi (${rooms.length} oda, ${delivered} kişi)`,
+          ipHash,
+        });
+        return res.status(200).json({ ok: true, delivered, roomCount: rooms.length, auditLogs });
       }
 
       if (action === 'send_daily_summary') {

@@ -390,6 +390,11 @@ export default function AccountDrawer({
                               : currentToolLabel}
                         </span>
                       </div>
+                      {user.badge && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                          ✦ {user.badge}
+                        </span>
+                      )}
                       {user.friendId && (
                         <button
                           type="button"

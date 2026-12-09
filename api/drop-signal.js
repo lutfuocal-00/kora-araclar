@@ -1,4 +1,4 @@
-import { checkRateLimit, getClientIp, getRedisClient, hashIp, readJsonBody, resolveBanForRequest } from './_lib/store.js';
+import { checkRateLimit, getClientIp, getRedisClient, hashIp, readJsonBody, resolveBanForRequest, trackDropActivity } from './_lib/store.js';
 
 const NET_PREFIX = 'kora:drop:net:';
 const ROOM_PREFIX = 'kora:drop:room:';
@@ -144,6 +144,7 @@ export default async function handler(req, res) {
         if (!lockState && rList.length === 0) {
           lockState = { locked: false, hostPeerId: peerId, updatedAt: now };
           await writeRoomLock(redis, roomCode, mem, lockState);
+          trackDropActivity('sessions').catch(() => {});
         } else if (lockState && !lockState.hostPeerId && rList.length === 0) {
           lockState = { ...lockState, hostPeerId: peerId, updatedAt: now };
           await writeRoomLock(redis, roomCode, mem, lockState);
@@ -216,6 +217,9 @@ export default async function handler(req, res) {
     }
 
     if (action === 'signal') {
+      if (body?.signal?.type === 'offer') {
+        trackDropActivity('offers').catch(() => {});
+      }
       const toPeerId = typeof body.toPeerId === 'string' ? body.toPeerId.trim().slice(0, 40) : '';
       if (!toPeerId || !/^[a-zA-Z0-9_-]{6,40}$/.test(toPeerId)) {
         return res.status(400).json({ ok: false, error: 'Geçersiz hedef cihaz.' });

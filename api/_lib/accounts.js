@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { checkRateLimit, getClientIp, getRedisClient, hashIp } from './store.js';
+import { checkRateLimit, getClientIp, getRedisClient, getSiteConfig, hashIp, recordSecurityEvent } from './store.js';
 
 const USER_PREFIX = 'kora:user:';
 const ID_PREFIX = 'kora:id:';
@@ -51,6 +51,9 @@ function sanitizeUserPublic(user) {
     avatar: user.avatar || '',
     bgColor: user.bgColor || '#10b981',
     showStatus: user.showStatus !== false,
+    badge: user.badge || '',
+    banned: Boolean(user.banned),
+    suspendedUntil: Number(user.suspendedUntil || 0),
     createdAt: user.createdAt || 0,
   };
 }
@@ -89,6 +92,9 @@ async function resolveSessionUser(redis, req) {
   if (!sess?.norm) return null;
   const user = safeJsonParse(await redis.get(`${USER_PREFIX}${sess.norm}`));
   if (!user) return null;
+  if (user.banned || (user.suspendedUntil && Number(user.suspendedUntil) > Date.now())) {
+    return null;
+  }
   return { token, user };
 }
 
@@ -116,6 +122,7 @@ async function buildSocialSnapshot(redis, user) {
         norm: fUser.norm,
         avatar: fUser.avatar || '',
         bgColor: fUser.bgColor || '#10b981',
+        badge: fUser.badge || '',
         ...status,
       };
     })
@@ -242,6 +249,22 @@ export async function handleAccountRequest(req, res, body = {}) {
     if (!okPass) {
       return res.status(401).json({ ok: false, error: 'Kullanıcı adı veya şifre hatalı.' });
     }
+    if (user.banned) {
+      return res.status(403).json({
+        ok: false,
+        error: user.banReason ? `Bu hesap yasaklandı: ${user.banReason}` : 'Bu hesap yönetici tarafından yasaklandı.',
+      });
+    }
+    if (user.suspendedUntil && Number(user.suspendedUntil) > Date.now()) {
+      const mins = Math.max(1, Math.ceil((Number(user.suspendedUntil) - Date.now()) / 60000));
+      return res.status(403).json({
+        ok: false,
+        error: `Hesabınız geçici olarak askıya alındı (kalan ~${mins} dk).`,
+      });
+    }
+
+    user.lastSeenAt = Date.now();
+    await redis.set(`${USER_PREFIX}${user.norm}`, JSON.stringify(user));
 
     const token = crypto.randomBytes(32).toString('hex');
     await redis.set(
@@ -290,6 +313,11 @@ export async function handleAccountRequest(req, res, body = {}) {
   }
 
   if (action === 'presence') {
+    const now = Date.now();
+    if (!user.lastSeenAt || now - Number(user.lastSeenAt) > 60_000) {
+      user.lastSeenAt = now;
+      await redis.set(`${USER_PREFIX}${user.norm}`, JSON.stringify(user));
+    }
     if (user.showStatus !== false) {
       await redis.set(
         `${PRESENCE_PREFIX}${user.norm}`,
@@ -297,7 +325,7 @@ export async function handleAccountRequest(req, res, body = {}) {
           online: true,
           tool: String(body.tool || 'Kora Araçlar').slice(0, 40),
           roomCode: String(body.roomCode || '').slice(0, 12),
-          updatedAt: Date.now(),
+          updatedAt: now,
         }),
         { ex: PRESENCE_TTL_SEC }
       );
@@ -309,6 +337,23 @@ export async function handleAccountRequest(req, res, body = {}) {
   }
 
   if (action === 'add_friend') {
+    const cfg = await getSiteConfig();
+    const maxFriends = Number(cfg?.socialLimits?.maxFriends || 50);
+    const reqLimit = Number(cfg?.socialLimits?.friendReqPerMinute || 10);
+    const frRl = await checkRateLimit(`acct:freq:${user.norm}`, reqLimit, 60);
+    if (!frRl.allowed) {
+      await recordSecurityEvent({
+        type: 'social_spam',
+        category: 'friend_request',
+        ipHash,
+        target: user.norm,
+        detail: `Arkadaşlık isteği spam limiti aşıldı (${user.username})`,
+      });
+      return res.status(429).json({ ok: false, error: 'Çok sık arkadaşlık isteği gönderiyorsun. Biraz bekle.' });
+    }
+    if ((user.friends || []).length >= maxFriends) {
+      return res.status(400).json({ ok: false, error: `En fazla ${maxFriends} arkadaş ekleyebilirsin.` });
+    }
     const rawTarget = String(body.targetUsername || '').trim();
     let targetNorm = normalizeUsername(rawTarget);
     const idMatch = rawTarget.toUpperCase().replace(/^#/, '');
@@ -395,6 +440,19 @@ export async function handleAccountRequest(req, res, body = {}) {
   }
 
   if (action === 'invite_friend') {
+    const cfg = await getSiteConfig();
+    const invLimit = Number(cfg?.socialLimits?.invitePerMinute || 12);
+    const invRl = await checkRateLimit(`acct:inv:${user.norm}`, invLimit, 60);
+    if (!invRl.allowed) {
+      await recordSecurityEvent({
+        type: 'social_spam',
+        category: 'room_invite',
+        ipHash,
+        target: user.norm,
+        detail: `Oda davet/katılma isteği spam limiti aşıldı (${user.username})`,
+      });
+      return res.status(429).json({ ok: false, error: 'Çok sık davet gönderiyorsun. Biraz bekle.' });
+    }
     const targetNorm = normalizeUsername(body.targetNorm);
     const roomCode = String(body.roomCode || '')
       .trim()
@@ -514,6 +572,19 @@ export async function handleAccountRequest(req, res, body = {}) {
   }
 
   if (action === 'send_dm') {
+    const cfg = await getSiteConfig();
+    const dmLimit = Number(cfg?.socialLimits?.dmPerMinute || 25);
+    const dmRl = await checkRateLimit(`acct:dm:${user.norm}`, dmLimit, 60);
+    if (!dmRl.allowed) {
+      await recordSecurityEvent({
+        type: 'social_spam',
+        category: 'dm_spam',
+        ipHash,
+        target: user.norm,
+        detail: `Özel mesaj (DM) spam limiti aşıldı (${user.username})`,
+      });
+      return res.status(429).json({ ok: false, error: 'Çok hızlı mesaj gönderiyorsun. Biraz bekle.' });
+    }
     const targetNorm = normalizeUsername(body.targetNorm);
     const text = String(body.text || '').trim().slice(0, 500);
     const friends = Array.isArray(user.friends) ? user.friends : [];
@@ -554,4 +625,120 @@ export async function handleAccountRequest(req, res, body = {}) {
   }
 
   return res.status(400).json({ ok: false, error: 'Geçersiz hesap işlemi.' });
+}
+
+export async function adminListUsers() {
+  const redis = getRedisClient();
+  if (!redis) return [];
+  const keys = await redis.keys(`${USER_PREFIX}*`);
+  if (!Array.isArray(keys) || keys.length === 0) return [];
+  const now = Date.now();
+  const users = await Promise.all(
+    keys.slice(0, 200).map(async (k) => {
+      const user = safeJsonParse(await redis.get(k));
+      if (!user || !user.norm) return null;
+      const pres = safeJsonParse(await redis.get(`${PRESENCE_PREFIX}${user.norm}`));
+      const isOnline = Boolean(pres && now - (pres.updatedAt || 0) < PRESENCE_TTL_SEC * 1000);
+      return {
+        username: user.username,
+        norm: user.norm,
+        friendId: user.friendId || '',
+        avatar: user.avatar || '',
+        bgColor: user.bgColor || '#10b981',
+        showStatus: user.showStatus !== false,
+        badge: user.badge || '',
+        banned: Boolean(user.banned),
+        banReason: user.banReason || '',
+        suspendedUntil: Number(user.suspendedUntil || 0),
+        friendsCount: Array.isArray(user.friends) ? user.friends.length : 0,
+        createdAt: Number(user.createdAt || 0),
+        lastSeenAt: Number(user.lastSeenAt || user.createdAt || 0),
+        online: isOnline,
+        tool: isOnline ? pres.tool || '' : '',
+        roomCode: isOnline ? pres.roomCode || '' : '',
+      };
+    })
+  );
+  return users
+    .filter(Boolean)
+    .sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || b.lastSeenAt - a.lastSeenAt);
+}
+
+export async function adminUpdateUser(normInput, action, payload = {}) {
+  const redis = getRedisClient();
+  if (!redis) return { ok: false, error: 'Redis bağlı değil.' };
+  const norm = normalizeUsername(normInput);
+  if (!norm) return { ok: false, error: 'Geçersiz kullanıcı.' };
+  const user = safeJsonParse(await redis.get(`${USER_PREFIX}${norm}`));
+  if (!user) return { ok: false, error: 'Kullanıcı bulunamadı.' };
+
+  if (action === 'reset_avatar') {
+    user.avatar = '';
+    await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
+    return { ok: true };
+  }
+  if (action === 'reset_username') {
+    const suffix = (user.friendId || '').replace(/[^0-9]/g, '').slice(-4) || Math.floor(1000 + Math.random() * 9000);
+    user.username = `Kullanıcı-${suffix}`;
+    await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
+    return { ok: true, username: user.username };
+  }
+  if (action === 'set_badge') {
+    user.badge = String(payload.badge || '').trim().slice(0, 20);
+    await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
+    return { ok: true };
+  }
+  if (action === 'suspend') {
+    const minutes = Math.max(0, Math.min(525600, Number(payload.minutes) || 0));
+    user.suspendedUntil = minutes > 0 ? Date.now() + minutes * 60_000 : 0;
+    await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
+    if (minutes > 0) await redis.del(`${PRESENCE_PREFIX}${norm}`);
+    return { ok: true, suspendedUntil: user.suspendedUntil };
+  }
+  if (action === 'ban') {
+    user.banned = Boolean(payload.banned);
+    user.banReason = user.banned ? String(payload.reason || '').trim().slice(0, 120) : '';
+    await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
+    if (user.banned) await redis.del(`${PRESENCE_PREFIX}${norm}`);
+    return { ok: true, banned: user.banned };
+  }
+  if (action === 'reset_password') {
+    const tempPassword = `Kora-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const salt = crypto.randomBytes(16).toString('hex');
+    user.salt = salt;
+    user.passHash = hashPassword(tempPassword, salt);
+    await redis.set(`${USER_PREFIX}${norm}`, JSON.stringify(user));
+    return { ok: true, tempPassword };
+  }
+  return { ok: false, error: 'Bilinmeyen işlem.' };
+}
+
+export async function adminDeleteUser(normInput) {
+  const redis = getRedisClient();
+  if (!redis) return { ok: false, error: 'Redis bağlı değil.' };
+  const norm = normalizeUsername(normInput);
+  if (!norm) return { ok: false, error: 'Geçersiz kullanıcı.' };
+  const user = safeJsonParse(await redis.get(`${USER_PREFIX}${norm}`));
+  if (!user) return { ok: false, error: 'Kullanıcı bulunamadı.' };
+
+  const friends = Array.isArray(user.friends) ? user.friends : [];
+  await Promise.all(
+    friends.map(async (fn) => {
+      const fUser = safeJsonParse(await redis.get(`${USER_PREFIX}${fn}`));
+      if (!fUser) return;
+      fUser.friends = (Array.isArray(fUser.friends) ? fUser.friends : []).filter((x) => x !== norm);
+      fUser.friendRequests = (Array.isArray(fUser.friendRequests) ? fUser.friendRequests : []).filter((r) => r.from !== norm);
+      await redis.set(`${USER_PREFIX}${fn}`, JSON.stringify(fUser));
+    })
+  );
+
+  const delKeys = [
+    `${USER_PREFIX}${norm}`,
+    `${PRESENCE_PREFIX}${norm}`,
+    `${INVITE_PREFIX}${norm}`,
+    `${DM_ALERTS_PREFIX}${norm}`,
+  ];
+  if (user.friendId) delKeys.push(`${ID_PREFIX}${user.friendId}`);
+  await redis.del(...delKeys);
+  return { ok: true };
 }

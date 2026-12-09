@@ -1,4 +1,4 @@
-import { checkRateLimit, getClientIp, hashIp } from './_lib/store.js';
+import { checkRateLimit, getClientIp, getSiteConfig, hashIp, trackMusicSearchQuery } from './_lib/store.js';
 
 function parseDurationText(text) {
   if (!text || typeof text !== 'string') return 0;
@@ -302,10 +302,21 @@ export default async function handler(req, res) {
   }
 
   try {
+    const cfg = await getSiteConfig();
+    const vc = cfg?.voiceControls || {};
+    if (vc.musicEnabled === false) {
+      return res.status(403).json({ ok: false, error: 'Müzik çalar şu anda yönetici tarafından kapatıldı.' });
+    }
+    const allowAudius = vc.audiusEnabled !== false && source !== 'youtube';
+    const allowYoutube = vc.youtubeEnabled !== false && source !== 'audius';
+    if (!isMix && q.length >= 2) {
+      trackMusicSearchQuery(q).catch(() => {});
+    }
+
     const seedAudiusId = seed.startsWith('audius:') ? seed.slice(7) : '';
     const [audiusRes, ytRes] = await Promise.allSettled([
-      source === 'youtube' ? Promise.resolve([]) : searchAudius(q, seedAudiusId, isMix),
-      source === 'audius'
+      !allowAudius ? Promise.resolve([]) : searchAudius(q, seedAudiusId, isMix),
+      !allowYoutube
         ? Promise.resolve([])
         : seed && isMix
           ? getYouTubeMix(seed, q)
