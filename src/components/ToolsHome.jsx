@@ -242,13 +242,19 @@ export default function ToolsHome({
                 className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
                 style={{
                   background: isFav
-                    ? 'radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(251, 191, 36, 0.13), transparent 70%)'
-                    : 'radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(16, 185, 129, 0.13), transparent 70%)',
+                    ? 'radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(251, 191, 36, 0.24), transparent 68%)'
+                    : 'radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(16, 185, 129, 0.24), transparent 68%)',
                 }}
+              />
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent ${
+                  isFav ? 'via-amber-400/55' : 'via-emerald-400/45'
+                } to-transparent opacity-60 transition-opacity group-hover:opacity-100`}
               />
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 text-[var(--ink-primary)] transition-all duration-200 group-hover:scale-105 group-hover:border-emerald-400/35 sm:h-10 sm:w-10">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 text-[var(--ink-primary)] transition-all duration-200 group-hover:scale-105 group-hover:border-emerald-400/45 group-hover:bg-emerald-500/12 group-hover:text-emerald-300 sm:h-10 sm:w-10">
                     <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                   </span>
                   <div className="flex items-center gap-1">
