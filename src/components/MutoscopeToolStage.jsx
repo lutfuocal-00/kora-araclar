@@ -659,7 +659,6 @@ export default function MutoscopeToolStage({
               transition={{ type: 'spring', stiffness: 320, damping: 28 }}
               style={{
                 willChange: 'transform, opacity',
-                boxShadow: `0 28px 80px rgba(0,0,0,0.48), 0 0 42px -12px ${dynamicAccent}55, inset 0 1px 0 rgba(255,255,255,0.18)`,
               }}
               onClick={() => onSelectTool(activeTool.id)}
               role="button"
@@ -671,7 +670,7 @@ export default function MutoscopeToolStage({
                 }
               }}
               data-snow-card="drum"
-              className="group absolute z-30 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl sm:aspect-[16/10] sm:rounded-3xl sm:shadow-[0_32px_90px_rgba(0,0,0,0.5)] md:w-[78%] lg:w-[86%]"
+              className="group absolute z-30 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer sm:aspect-[16/10] md:w-[78%] lg:w-[86%]"
             >
               <div
                 onPointerMove={(e) => {
@@ -719,8 +718,9 @@ export default function MutoscopeToolStage({
                     'perspective(900px) scale(var(--sc, 1)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))',
                   transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
                   willChange: 'transform',
+                  boxShadow: `0 28px 80px rgba(0,0,0,0.48), 0 0 42px -12px ${dynamicAccent}55, inset 0 1px 0 rgba(255,255,255,0.18)`,
                 }}
-                className="relative h-full w-full"
+                className="relative h-full w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl sm:rounded-3xl sm:shadow-[0_32px_90px_rgba(0,0,0,0.5)]"
               >
                 <div
                   aria-hidden="true"
