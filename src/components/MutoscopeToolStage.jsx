@@ -673,7 +673,64 @@ export default function MutoscopeToolStage({
               data-snow-card="drum"
               className="group absolute z-30 aspect-[4/3] w-[92%] max-w-[820px] cursor-pointer overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl sm:aspect-[16/10] sm:rounded-3xl sm:shadow-[0_32px_90px_rgba(0,0,0,0.5)] md:w-[78%] lg:w-[86%]"
             >
-              <ToolDrumCard tool={activeTool} control={toolControls[activeTool.id]} dynamicAccent={dynamicAccent} />
+              <div
+                onPointerMove={(e) => {
+                  const el = e.currentTarget;
+                  const rect = el.getBoundingClientRect();
+                  const px = e.clientX - rect.left;
+                  const py = e.clientY - rect.top;
+                  const dx = px / rect.width - 0.5;
+                  const dy = py / rect.height - 0.5;
+                  el.style.setProperty('--mx', `${px}px`);
+                  el.style.setProperty('--my', `${py}px`);
+                  el.style.setProperty('--rx', `${(-dy * 12).toFixed(2)}deg`);
+                  el.style.setProperty('--ry', `${(dx * 12).toFixed(2)}deg`);
+                  el.style.setProperty('--sc', '1.015');
+                }}
+                onPointerLeave={(e) => {
+                  const el = e.currentTarget;
+                  el.style.setProperty('--rx', '0deg');
+                  el.style.setProperty('--ry', '0deg');
+                  el.style.setProperty('--sc', '1');
+                }}
+                onTouchStart={(e) => {
+                  const touch = e.touches?.[0];
+                  if (!touch) return;
+                  const el = e.currentTarget;
+                  const rect = el.getBoundingClientRect();
+                  const px = touch.clientX - rect.left;
+                  const py = touch.clientY - rect.top;
+                  const dx = px / rect.width - 0.5;
+                  const dy = py / rect.height - 0.5;
+                  el.style.setProperty('--mx', `${px}px`);
+                  el.style.setProperty('--my', `${py}px`);
+                  el.style.setProperty('--rx', `${(-dy * 10).toFixed(2)}deg`);
+                  el.style.setProperty('--ry', `${(dx * 10).toFixed(2)}deg`);
+                  el.style.setProperty('--sc', '0.985');
+                }}
+                onTouchEnd={(e) => {
+                  const el = e.currentTarget;
+                  el.style.setProperty('--rx', '0deg');
+                  el.style.setProperty('--ry', '0deg');
+                  el.style.setProperty('--sc', '1');
+                }}
+                style={{
+                  transform:
+                    'perspective(900px) scale(var(--sc, 1)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))',
+                  transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  willChange: 'transform',
+                }}
+                className="relative h-full w-full"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-20 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                  style={{
+                    background: `radial-gradient(380px circle at var(--mx, 50%) var(--my, 50%), ${dynamicAccent || '#10b981'}33, transparent 70%)`,
+                  }}
+                />
+                <ToolDrumCard tool={activeTool} control={toolControls[activeTool.id]} dynamicAccent={dynamicAccent} />
+              </div>
             </motion.div>
           </AnimatePresence>
         </div>
