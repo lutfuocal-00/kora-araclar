@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kora-araclar-v14';
+const CACHE_NAME = 'kora-araclar-v15';
 const SHARE_CACHE_NAME = 'kora-drop-share-v1';
 const PRECACHE_URLS = [
   '/',

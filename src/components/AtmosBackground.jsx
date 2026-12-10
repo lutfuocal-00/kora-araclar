@@ -204,12 +204,13 @@ export default function AtmosBackground({ themeConfig, transitionDir = 1, ecoMod
     const render = () => {
       ctx.clearRect(0, 0, width, height);
 
-      // Directional vertical color wipe (top->bottom on scroll down, bottom->top on scroll up)
+      // Directional vertical color wipe + radial aurora ripple on tool change
       if (wipeProgressRef.current < 1) {
-        wipeProgressRef.current = Math.min(1, wipeProgressRef.current + 0.032);
+        wipeProgressRef.current = Math.min(1, wipeProgressRef.current + 0.022);
       }
       const p = wipeProgressRef.current;
       const eased = 1 - Math.pow(1 - p, 3);
+      const pulse = p < 1 ? Math.sin(p * Math.PI) : 0;
       const fr = fromRgbRef.current;
       const to = toRgbRef.current;
       const dir = wipeDirRef.current;
@@ -243,9 +244,11 @@ export default function AtmosBackground({ themeConfig, transitionDir = 1, ecoMod
         ambientLayerRef.current.style.background = `linear-gradient(180deg, ${baseBg} 28%, rgba(${topC.r}, ${topC.g}, ${topC.b}, 0.16) 62%, rgba(${botC.r}, ${botC.g}, ${botC.b}, 0.24) 100%)`;
       }
       if (bloomLayerRef.current) {
-        const aTop = lightMode ? 0.12 : 0.19;
-        const aBot = lightMode ? 0.14 : 0.22;
-        bloomLayerRef.current.style.background = `radial-gradient(ellipse 80% 55% at 50% 35%, rgba(${topC.r}, ${topC.g}, ${topC.b}, ${aTop}) 0%, transparent 70%), radial-gradient(ellipse 80% 55% at 50% 70%, rgba(${botC.r}, ${botC.g}, ${botC.b}, ${aBot}) 0%, transparent 70%)`;
+        const aTop = (lightMode ? 0.12 : 0.2) + pulse * 0.08;
+        const aBot = (lightMode ? 0.14 : 0.24) + pulse * 0.08;
+        const rippleSize = Math.round(20 + eased * 75);
+        const rippleAlpha = (pulse * (lightMode ? 0.14 : 0.26)).toFixed(3);
+        bloomLayerRef.current.style.background = `radial-gradient(circle at 50% 48%, rgba(${to.r}, ${to.g}, ${to.b}, ${rippleAlpha}) 0%, transparent ${rippleSize}%), radial-gradient(ellipse 80% 55% at 50% 35%, rgba(${topC.r}, ${topC.g}, ${topC.b}, ${aTop.toFixed(3)}) 0%, transparent 70%), radial-gradient(ellipse 80% 55% at 50% 70%, rgba(${botC.r}, ${botC.g}, ${botC.b}, ${aBot.toFixed(3)}) 0%, transparent 70%)`;
       }
 
       if (Math.abs(spinVelRef.current) > 0.0002) {
@@ -270,7 +273,7 @@ export default function AtmosBackground({ themeConfig, transitionDir = 1, ecoMod
 
       // Left & Right side-margin interactive 3D dotted spheres (desktop only to keep mobile smooth)
       if (width >= 1024) {
-        const sphereRadius = Math.min(width * 0.115, 150);
+        const sphereRadius = Math.min(width * 0.115, 150) * (1 + pulse * 0.08);
         const cy = height * 0.5;
 
         drawInteractiveSphere(leftSphere, width * 0.11, cy, sphereRadius, angle, particleColor);
