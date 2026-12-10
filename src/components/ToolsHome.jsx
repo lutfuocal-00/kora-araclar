@@ -120,9 +120,13 @@ export default function ToolsHome({
     <section className="relative z-10 mx-auto max-w-6xl px-4 pt-24 pb-24 sm:px-6 sm:pt-32 lg:pb-16">
       {/* Hero */}
       <div className="max-w-3xl">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1 text-[11px] text-[var(--ink-muted)]">
+        <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/25 bg-[var(--bg-secondary)]/90 px-3 py-1 text-[11px] text-[var(--ink-muted)] shadow-[0_0_24px_-8px_rgba(16,185,129,0.45)]">
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+          </span>
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          Sunucusuz · Ücretsiz
+          <span>Sunucusuz · Ücretsiz</span>
         </div>
 
         <h1 className="mt-3 text-2xl leading-[1.1] font-semibold tracking-tight text-[var(--ink-primary)] sm:mt-4 sm:text-4xl">
@@ -160,7 +164,7 @@ export default function ToolsHome({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Araç ara..."
-              className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)] py-2.5 pr-4 pl-11 text-sm text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none sm:py-3"
+              className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 py-2.5 pr-4 pl-11 text-sm text-[var(--ink-primary)] placeholder-[var(--ink-muted)] transition-all focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/20 focus:outline-none sm:py-3"
             />
           </div>
         </div>
@@ -171,20 +175,30 @@ export default function ToolsHome({
             { id: 'security', label: 'Güvenlik' },
             { id: 'daily', label: 'Günlük & Dosya' },
             { id: 'other', label: 'Tasarım & Ağ' },
-          ].map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setCat(c.id)}
-              className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                cat === c.id
-                  ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
+          ].map((c) => {
+            const isActive = cat === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCat(c.id)}
+                className={`relative cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  isActive
+                    ? 'border-transparent text-[var(--bg-primary)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 text-[var(--ink-muted)] hover:border-[var(--ink-primary)]/25 hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="tools-cat-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-[var(--ink-primary)] shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{c.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -199,9 +213,16 @@ export default function ToolsHome({
               key={tool.id}
               role="button"
               tabIndex={0}
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: Math.min(idx, 5) * 0.025 }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.985 }}
+              transition={{ duration: 0.24, delay: Math.min(idx, 7) * 0.028, ease: [0.22, 1, 0.36, 1] }}
+              onMouseMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+                e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
+              }}
               onClick={() => onSelectTool(tool.id)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -212,12 +233,22 @@ export default function ToolsHome({
               className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-colors sm:p-6 ${
                 isFav
                   ? 'border-amber-400/40 bg-[var(--bg-secondary)]/95 hover:border-amber-400/70'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 hover:border-[var(--ink-primary)]/35 hover:bg-[var(--bg-secondary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 hover:border-emerald-400/35 hover:bg-[var(--bg-secondary)]'
               }`}
             >
-              <div>
+              {/* React Bits-style Spotlight Glow (CSS vars, zero re-renders) */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                style={{
+                  background: isFav
+                    ? 'radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(251, 191, 36, 0.13), transparent 70%)'
+                    : 'radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(16, 185, 129, 0.13), transparent 70%)',
+                }}
+              />
+              <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 text-[var(--ink-primary)] sm:h-10 sm:w-10">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 text-[var(--ink-primary)] transition-all duration-200 group-hover:scale-105 group-hover:border-emerald-400/35 sm:h-10 sm:w-10">
                     <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                   </span>
                   <div className="flex items-center gap-1">
@@ -258,7 +289,7 @@ export default function ToolsHome({
                 </p>
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[11px] font-medium text-[var(--ink-primary)] sm:mt-5 sm:pt-3 sm:text-xs">
+              <div className="relative z-10 mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[11px] font-medium text-[var(--ink-primary)] sm:mt-5 sm:pt-3 sm:text-xs">
                 <span>Aç</span>
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 sm:h-4 sm:w-4" />
               </div>
