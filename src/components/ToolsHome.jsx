@@ -220,7 +220,7 @@ export default function ToolsHome({
               <div
                 role="button"
                 tabIndex={0}
-                onMouseMove={(e) => {
+                onPointerMove={(e) => {
                   const el = e.currentTarget;
                   const rect = el.getBoundingClientRect();
                   const px = e.clientX - rect.left;
@@ -229,15 +229,39 @@ export default function ToolsHome({
                   const dy = py / rect.height - 0.5;
                   el.style.setProperty('--mx', `${px}px`);
                   el.style.setProperty('--my', `${py}px`);
-                  el.style.setProperty('--rx', `${(-dy * 16).toFixed(2)}deg`);
-                  el.style.setProperty('--ry', `${(dx * 16).toFixed(2)}deg`);
+                  el.style.setProperty('--rx', `${(-dy * 18).toFixed(2)}deg`);
+                  el.style.setProperty('--ry', `${(dx * 18).toFixed(2)}deg`);
                   el.style.setProperty('--tz', '-4px');
+                  el.style.setProperty('--sc', '1.02');
                 }}
-                onMouseLeave={(e) => {
+                onPointerLeave={(e) => {
                   const el = e.currentTarget;
                   el.style.setProperty('--rx', '0deg');
                   el.style.setProperty('--ry', '0deg');
                   el.style.setProperty('--tz', '0px');
+                  el.style.setProperty('--sc', '1');
+                }}
+                onTouchStart={(e) => {
+                  const touch = e.touches?.[0];
+                  if (!touch) return;
+                  const el = e.currentTarget;
+                  const rect = el.getBoundingClientRect();
+                  const px = touch.clientX - rect.left;
+                  const py = touch.clientY - rect.top;
+                  const dx = px / rect.width - 0.5;
+                  const dy = py / rect.height - 0.5;
+                  el.style.setProperty('--mx', `${px}px`);
+                  el.style.setProperty('--my', `${py}px`);
+                  el.style.setProperty('--rx', `${(-dy * 14).toFixed(2)}deg`);
+                  el.style.setProperty('--ry', `${(dx * 14).toFixed(2)}deg`);
+                  el.style.setProperty('--sc', '0.98');
+                }}
+                onTouchEnd={(e) => {
+                  const el = e.currentTarget;
+                  el.style.setProperty('--rx', '0deg');
+                  el.style.setProperty('--ry', '0deg');
+                  el.style.setProperty('--tz', '0px');
+                  el.style.setProperty('--sc', '1');
                 }}
                 onClick={() => onSelectTool(tool.id)}
                 onKeyDown={(e) => {
@@ -248,9 +272,9 @@ export default function ToolsHome({
                 }}
                 style={{
                   transform:
-                    'perspective(900px) translateY(var(--tz, 0px)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))',
+                    'perspective(750px) translateY(var(--tz, 0px)) scale(var(--sc, 1)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))',
                   transition:
-                    'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, background-color 200ms ease',
+                    'transform 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, background-color 200ms ease',
                   willChange: 'transform',
                 }}
                 className={`group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left sm:p-6 ${
