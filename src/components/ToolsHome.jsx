@@ -211,31 +211,54 @@ export default function ToolsHome({
           return (
             <motion.div
               key={tool.id}
-              role="button"
-              tabIndex={0}
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.985 }}
+              whileTap={{ scale: 0.975 }}
               transition={{ duration: 0.24, delay: Math.min(idx, 7) * 0.028, ease: [0.22, 1, 0.36, 1] }}
-              onMouseMove={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-                e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
-              }}
-              onClick={() => onSelectTool(tool.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelectTool(tool.id);
-                }
-              }}
-              className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-colors sm:p-6 ${
-                isFav
-                  ? 'border-amber-400/40 bg-[var(--bg-secondary)]/95 hover:border-amber-400/70'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 hover:border-emerald-400/35 hover:bg-[var(--bg-secondary)]'
-              }`}
+              className="h-full"
             >
+              <div
+                role="button"
+                tabIndex={0}
+                onMouseMove={(e) => {
+                  const el = e.currentTarget;
+                  const rect = el.getBoundingClientRect();
+                  const px = e.clientX - rect.left;
+                  const py = e.clientY - rect.top;
+                  const dx = px / rect.width - 0.5;
+                  const dy = py / rect.height - 0.5;
+                  el.style.setProperty('--mx', `${px}px`);
+                  el.style.setProperty('--my', `${py}px`);
+                  el.style.setProperty('--rx', `${(-dy * 16).toFixed(2)}deg`);
+                  el.style.setProperty('--ry', `${(dx * 16).toFixed(2)}deg`);
+                  el.style.setProperty('--tz', '-4px');
+                }}
+                onMouseLeave={(e) => {
+                  const el = e.currentTarget;
+                  el.style.setProperty('--rx', '0deg');
+                  el.style.setProperty('--ry', '0deg');
+                  el.style.setProperty('--tz', '0px');
+                }}
+                onClick={() => onSelectTool(tool.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectTool(tool.id);
+                  }
+                }}
+                style={{
+                  transform:
+                    'perspective(900px) translateY(var(--tz, 0px)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))',
+                  transition:
+                    'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, background-color 200ms ease',
+                  willChange: 'transform',
+                }}
+                className={`group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left sm:p-6 ${
+                  isFav
+                    ? 'border-amber-400/40 bg-[var(--bg-secondary)]/95 hover:border-amber-400/70'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 hover:border-emerald-400/40 hover:bg-[var(--bg-secondary)]'
+                }`}
+              >
               {/* React Bits-style Spotlight Glow (CSS vars, zero re-renders) */}
               <div
                 aria-hidden="true"
@@ -298,6 +321,7 @@ export default function ToolsHome({
               <div className="relative z-10 mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[11px] font-medium text-[var(--ink-primary)] sm:mt-5 sm:pt-3 sm:text-xs">
                 <span>Aç</span>
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 sm:h-4 sm:w-4" />
+              </div>
               </div>
             </motion.div>
           );
