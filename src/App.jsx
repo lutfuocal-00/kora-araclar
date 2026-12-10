@@ -45,7 +45,7 @@ const THEME_STORAGE_KEY = 'kora-araclar-theme-v1';
 const DRUM_TOOLS_STORAGE_KEY = 'kora-drum-tools-v1';
 const RECENT_TOOLS_STORAGE_KEY = 'kora-recent-tools-v1';
 const SITE_ORIGIN = 'https://kora-araclar.vercel.app';
-const DEFAULT_TITLE = 'Kora Araçlar — Reklamsız Siber Güvenlik ve Günlük Web Araçları';
+const DEFAULT_TITLE = 'Kora Araçlar — Reklamsız Siber Güvenlik & Web Araçları';
 const DEFAULT_DESC =
   'Siber Şef (CyberChef), Hash & JWT çözücü, şüpheli URL inceleme, EXIF silici, QR kod oluşturucu, görsel sıkıştırıcı, renk paleti ve internet hız testi. Ücretsiz, reklamsız ve tamamen tarayıcı içi.';
 
