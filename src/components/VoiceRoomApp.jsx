@@ -171,14 +171,43 @@ function parseYouTubeId(input = '') {
 
 function preferHighQualityOpusSdp(desc) {
   if (!desc?.sdp) return desc;
-  const sdp = desc.sdp.replace(/a=fmtp:111 ([^\r\n]+)/g, (_full, params) => {
-    let next = params;
-    if (!next.includes('stereo=')) next += ';stereo=1';
-    if (!next.includes('sprop-stereo=')) next += ';sprop-stereo=1';
-    if (!next.includes('maxaveragebitrate=')) next += ';maxaveragebitrate=128000';
-    return `a=fmtp:111 ${next}`;
+  const opusMatch = desc.sdp.match(/a=rtpmap:(\d+)\s+opus\/48000/i);
+  const pt = opusMatch ? opusMatch[1] : '111';
+  const fmtpRe = new RegExp(`a=fmtp:${pt} ([^\\r\\n]+)`, 'g');
+  const sdp = desc.sdp.replace(fmtpRe, (_full, params) => {
+    const parts = params
+      .split(';')
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith('stereo=') && !s.startsWith('sprop-stereo=') && !s.startsWith('maxaveragebitrate=') && !s.startsWith('usedtx='));
+    if (!parts.some((p) => p.startsWith('useinbandfec='))) parts.push('useinbandfec=1');
+    if (!parts.some((p) => p.startsWith('maxplaybackrate='))) parts.push('maxplaybackrate=48000');
+    if (!parts.some((p) => p.startsWith('sprop-maxcapturerate='))) parts.push('sprop-maxcapturerate=48000');
+    parts.push('maxaveragebitrate=96000');
+    parts.push('usedtx=0');
+    return `a=fmtp:${pt} ${parts.join(';')}`;
   });
   return { type: desc.type, sdp };
+}
+
+function applyVoiceSenderQuality(sender, track) {
+  if (track && 'contentHint' in track) {
+    try {
+      track.contentHint = 'speech';
+    } catch {
+      // ignore
+    }
+  }
+  if (!sender?.getParameters || !sender?.setParameters) return;
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    params.encodings[0].maxBitrate = 96000;
+    sender.setParameters(params).catch(() => {});
+  } catch {
+    // ignore
+  }
 }
 
 async function playSoundboardEffect(id, customDataUrl = '', volume = 0.8) {
@@ -1047,12 +1076,12 @@ export default function VoiceRoomApp({ embedded = false }) {
   // Apply mic track enabled, DSP noise reduction filters & GainNode live
   useEffect(() => {
     const nrFactor = noiseSuppression ? noiseReductionLevel / 100 : 0;
-    const hpFreq = nrFactor > 0 ? 110 + nrFactor * 110 : 10;
+    const hpFreq = nrFactor > 0 ? 55 + nrFactor * 40 : 10;
     if (hpFilterRef.current) hpFilterRef.current.frequency.value = hpFreq;
     if (hpFilter2Ref.current) hpFilter2Ref.current.frequency.value = hpFreq;
-    if (humNotchRef.current) humNotchRef.current.gain.value = nrFactor > 0 ? -18 * nrFactor : 0;
+    if (humNotchRef.current) humNotchRef.current.gain.value = nrFactor > 0 ? -4 * nrFactor : 0;
     if (lpFilterRef.current) {
-      lpFilterRef.current.frequency.value = nrFactor > 0 ? 12000 - nrFactor * 5500 : 20000;
+      lpFilterRef.current.frequency.value = nrFactor > 0 ? 18500 - nrFactor * 3500 : 20000;
     }
     if (gainNodeRef.current) {
       gainNodeRef.current.gain.value = effectiveMicLive ? micGainPct / 100 : 0;
@@ -1074,10 +1103,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     if (procTrack) procTrack.enabled = effectiveMicLive || isHostMusicLive;
 
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
     const dspReady = (isForeground || isHostMusicLive) && ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const customFilterWanted =
-      noiseSuppression && noiseReductionLevel > 0 && (!isMobile || noiseReductionLevel !== 65);
+    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
     const useDsp = (customFilterWanted || micGainPct !== 100 || isHostMusicLive) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
@@ -1113,10 +1140,8 @@ export default function VoiceRoomApp({ embedded = false }) {
     );
     if (procTrack) procTrack.enabled = Boolean(stateRef.current?.muted ? isHostMusicLive : true);
     const isForeground = typeof document === 'undefined' || document.visibilityState === 'visible';
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
     const dspReady = (isForeground || isHostMusicLive) && ctx?.state === 'running' && procTrack?.readyState === 'live';
-    const customFilterWanted =
-      noiseSuppression && noiseReductionLevel > 0 && (!isMobile || noiseReductionLevel !== 65);
+    const customFilterWanted = noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
     const useDsp = (customFilterWanted || micGainPct !== 100 || isHostMusicLive) && dspReady;
     const preferredTrack = useDsp ? procTrack || rawTrack : rawTrack || procTrack;
     if (preferredTrack) {
@@ -1314,9 +1339,11 @@ export default function VoiceRoomApp({ embedded = false }) {
         );
       if (audioSender) {
         pc._koraMicSender = audioSender;
-        audioSender.replaceTrack(track).catch(() => {});
+        audioSender.replaceTrack(track).then(() => applyVoiceSenderQuality(audioSender, track)).catch(() => {});
       } else {
-        pc._koraMicSender = pc.addTrack(track, stream);
+        const created = pc.addTrack(track, stream);
+        pc._koraMicSender = created;
+        applyVoiceSenderQuality(created, track);
       }
     });
   }, []);
@@ -1344,6 +1371,9 @@ export default function VoiceRoomApp({ embedded = false }) {
           noiseSuppression: opts.noiseSuppression,
           echoCancellation: opts.echoCancellation,
           autoGainControl: opts.autoGainControl,
+          sampleRate: { ideal: 48000 },
+          sampleSize: { ideal: 16 },
+          channelCount: { ideal: 1 },
           ...(overrideDeviceId ? { deviceId: { exact: overrideDeviceId } } : {}),
         };
 
@@ -1376,7 +1406,12 @@ export default function VoiceRoomApp({ embedded = false }) {
           }
         }
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        const ctx = new AudioCtx({ latencyHint: 'interactive' });
+        let ctx;
+        try {
+          ctx = new AudioCtx({ latencyHint: 'interactive', sampleRate: 48000 });
+        } catch {
+          ctx = new AudioCtx({ latencyHint: 'interactive' });
+        }
         ctx.onstatechange = () => {
           if (ctx.state === 'suspended' && stateRef.current?.inRoom && !stateRef.current?.muted) {
             ctx.resume().catch(() => {});
@@ -1388,7 +1423,7 @@ export default function VoiceRoomApp({ embedded = false }) {
         }
         const source = ctx.createMediaStreamSource(raw);
         const nrFactor = opts.noiseSuppression ? noiseReductionLevel / 100 : 0;
-        const hpFreq = nrFactor > 0 ? 110 + nrFactor * 110 : 10;
+        const hpFreq = nrFactor > 0 ? 55 + nrFactor * 40 : 10;
         const hpFilter = ctx.createBiquadFilter();
         hpFilter.type = 'highpass';
         hpFilter.frequency.value = hpFreq;
@@ -1399,21 +1434,21 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         const humNotch = ctx.createBiquadFilter();
         humNotch.type = 'lowshelf';
-        humNotch.frequency.value = 220;
-        humNotch.gain.value = nrFactor > 0 ? -18 * nrFactor : 0;
+        humNotch.frequency.value = 160;
+        humNotch.gain.value = nrFactor > 0 ? -4 * nrFactor : 0;
 
         const lpFilter = ctx.createBiquadFilter();
         lpFilter.type = 'lowpass';
-        lpFilter.frequency.value = nrFactor > 0 ? 12000 - nrFactor * 5500 : 20000;
+        lpFilter.frequency.value = nrFactor > 0 ? 18500 - nrFactor * 3500 : 20000;
 
         const gainNode = ctx.createGain();
         gainNode.gain.value = !muted && !deafened ? micGainPct / 100 : 0;
         const micCompressor = ctx.createDynamicsCompressor();
-        micCompressor.threshold.value = -12;
-        micCompressor.knee.value = 18;
-        micCompressor.ratio.value = 4;
-        micCompressor.attack.value = 0.005;
-        micCompressor.release.value = 0.15;
+        micCompressor.threshold.value = -16;
+        micCompressor.knee.value = 24;
+        micCompressor.ratio.value = 2.5;
+        micCompressor.attack.value = 0.006;
+        micCompressor.release.value = 0.18;
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         const dest = ctx.createMediaStreamDestination();
@@ -1444,10 +1479,8 @@ export default function VoiceRoomApp({ embedded = false }) {
 
         setMicPermission('granted');
         setMuted(false);
-        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
         const dspReady = ctx.state === 'running';
-        const customFilterWanted =
-          opts.noiseSuppression && noiseReductionLevel > 0 && (!isMobile || noiseReductionLevel !== 65);
+        const customFilterWanted = opts.noiseSuppression && noiseReductionLevel > 0 && noiseReductionLevel !== 65;
         const useDsp = (customFilterWanted || micGainPct !== 100) && dspReady;
         attachLocalTrackToPeers(useDsp ? dest.stream : raw);
         document.querySelectorAll('audio').forEach((el) => {
@@ -1832,8 +1865,10 @@ export default function VoiceRoomApp({ embedded = false }) {
       const localTrack = localStream?.getAudioTracks()?.[0];
       if (localTrack) {
         pc._koraMicSender = pc.addTrack(localTrack, localStream);
+        applyVoiceSenderQuality(pc._koraMicSender, localTrack);
       } else {
         pc._koraMicSender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender;
+        applyVoiceSenderQuality(pc._koraMicSender, null);
       }
       if (localScreenStreamRef.current) {
         localScreenStreamRef.current.getTracks().forEach((stTrack) => {
