@@ -140,7 +140,7 @@ async function resolveSoundCloudStreamByQuery(query) {
         if (!r.ok) continue;
         const j = await r.json();
         if (j?.url && !j.url.includes('/preview/')) {
-          const entry = { url: j.url, contentType: 'audio/mpeg', ts: Date.now() };
+          const entry = { url: j.url, contentType: 'audio/mpeg', isHls: Boolean(t.isHls), ts: Date.now() };
           streamCache.set(cacheKey, entry);
           return entry;
         }
