@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
+import { getLocalizedTool, useLanguage } from '../utils/i18n.jsx';
 
 export default function CommandPaletteModal({
   open,
@@ -9,6 +10,7 @@ export default function CommandPaletteModal({
   tools = TOOLS_LIST,
   onSelectView,
 }) {
+  const { lang, L } = useLanguage();
   const inputRef = useRef(null);
   const lastLoggedRef = useRef('');
   const [query, setQuery] = useState('');
@@ -43,21 +45,22 @@ export default function CommandPaletteModal({
   }, [open, onClose]);
 
   const results = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase('tr-TR');
+    const q = query.trim().toLowerCase();
+    const localized = tools.map((t) => getLocalizedTool(t, lang));
     const base = [
-      { id: 'drum', name: '3D Vitrin', tag: 'Ana Ekran', category: 'GÖRÜNÜM' },
-      { id: 'all', name: `Tüm Araçlar (${tools.length})`, tag: 'Izgara', category: 'GÖRÜNÜM' },
-      ...tools,
+      { id: 'drum', name: L('3D Vitrin', '3D Showcase'), tag: L('Ana Ekran', 'Home'), category: L('GÖRÜNÜM', 'VIEW') },
+      { id: 'all', name: `${L('Tüm Araçlar', 'All Tools')} (${tools.length})`, tag: L('Izgara', 'Grid'), category: L('GÖRÜNÜM', 'VIEW') },
+      ...localized,
     ];
     if (!q) return base;
     return base.filter(
       (item) =>
-        item.name.toLocaleLowerCase('tr-TR').includes(q) ||
-        (item.short || '').toLocaleLowerCase('tr-TR').includes(q) ||
-        (item.tag || '').toLocaleLowerCase('tr-TR').includes(q) ||
-        (item.desc || '').toLocaleLowerCase('tr-TR').includes(q)
+        item.name.toLowerCase().includes(q) ||
+        (item.short || '').toLowerCase().includes(q) ||
+        (item.tag || '').toLowerCase().includes(q) ||
+        (item.desc || '').toLowerCase().includes(q)
     );
-  }, [query, tools]);
+  }, [query, tools, lang, L]);
 
   const pickFirst = (e) => {
     if (e.key === 'Enter' && results.length > 0) {
@@ -93,13 +96,13 @@ export default function CommandPaletteModal({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={pickFirst}
-                placeholder="Araç ara... (PDF, Döviz, Şifre, QR, EXIF)"
+                placeholder={L('Araç ara... (PDF, Döviz, Şifre, QR, EXIF)', 'Search tools... (PDF, Currency, Password, QR, EXIF)')}
                 className="flex-1 bg-transparent text-sm text-[var(--ink-primary)] placeholder-[var(--ink-muted)] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Aramayı kapat"
+                aria-label={L('Aramayı kapat', 'Close search')}
                 className="cursor-pointer rounded-full p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               >
                 <X className="h-4 w-4" />
@@ -109,7 +112,7 @@ export default function CommandPaletteModal({
             <div className="max-h-80 overflow-y-auto p-2">
               {results.length === 0 ? (
                 <p className="py-8 text-center text-xs text-[var(--ink-muted)]">
-                  Eşleşen araç bulunamadı.
+                  {L('Eşleşen araç bulunamadı.', 'No matching tools found.')}
                 </p>
               ) : (
                 results.map((item) => (

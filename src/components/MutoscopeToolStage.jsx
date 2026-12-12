@@ -24,6 +24,7 @@ import {
   Headphones,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
+import { getLocalizedTool, useLanguage } from '../utils/i18n.jsx';
 
 const TOOL_ICONS = {
   cyberchef: ShieldAlert,
@@ -368,6 +369,7 @@ function ToolMiniPreview({ toolId, accent }) {
 }
 
 function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent = true }) {
+  const { L } = useLanguage();
   const Icon = TOOL_ICONS[tool.id] || ShieldAlert;
   const accent = dynamicAccent && tool.accent ? tool.accent : 'var(--horizon-color, #1153FA)';
   const isMaintenance = control.visibility === 'maintenance';
@@ -412,7 +414,7 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
           )}
           {isMaintenance && (
             <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[9px] font-semibold text-amber-300">
-              BAKIMDA
+              {L('BAKIMDA', 'MAINTENANCE')}
             </span>
           )}
         </div>
@@ -444,7 +446,7 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
             }}
             className="mt-4 inline-flex items-center gap-1.5 rounded-full border px-5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] transition-all duration-200 group-hover:px-6 sm:mt-5 sm:px-6 sm:py-2 sm:text-xs sm:group-hover:px-7"
           >
-            <span>Aracı Aç</span>
+            <span>{L('Aracı Aç', 'Open Tool')}</span>
             <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
           </span>
         </div>
@@ -457,7 +459,7 @@ function ToolDrumCard({ tool, control = {}, isBackground = false, dynamicAccent 
       {/* Subtle Footer Meta */}
       <div className="relative z-10 flex items-center justify-between text-[10px] text-[var(--ink-muted)]">
         <span className="font-mono-tech uppercase opacity-75">{tool.category}</span>
-        <span className="opacity-75">Tarayıcı İçi · Ücretsiz</span>
+        <span className="opacity-75">{L('Tarayıcı İçi · Ücretsiz', 'In-Browser · Free')}</span>
       </div>
     </div>
   );
@@ -498,7 +500,9 @@ export default function MutoscopeToolStage({
 
   const yOffset = isMobile ? 145 : 225;
 
-  const list = tools.length > 0 ? tools : TOOLS_LIST;
+  const { lang, L } = useLanguage();
+  const rawList = tools.length > 0 ? tools : TOOLS_LIST;
+  const list = rawList.map((t) => getLocalizedTool(t, lang));
   const total = list.length;
   const wrapIndex = (i) => ((i % total) + total) % total;
 
@@ -835,14 +839,14 @@ export default function MutoscopeToolStage({
 
         <div className="hidden items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 sm:flex">
           <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-            Yön tuşları veya fare tekerleği ile gez · Ctrl+K ile ara
+            {L('Yön tuşları veya fare tekerleği ile gez · Ctrl+K ile ara', 'Navigate with arrow keys or scroll wheel · Ctrl+K to search')}
           </p>
           <button
             type="button"
             onClick={() => stepDrum(1)}
             className="font-mono flex cursor-pointer items-center gap-1 text-[11px] text-[var(--ink-primary)]"
           >
-            <span>Sonraki</span>
+            <span>{L('Sonraki', 'Next')}</span>
             <ChevronDown className="h-3.5 w-3.5" />
           </button>
         </div>

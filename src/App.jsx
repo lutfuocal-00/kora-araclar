@@ -9,6 +9,7 @@ import MutoscopeToolStage from './components/MutoscopeToolStage';
 import PwaBottomBar from './components/PwaBottomBar';
 import ToastHost from './components/ToastHost';
 import { accountGetMe, accountPost, getAccountToken } from './utils/accountClient';
+import { getLocalizedTool, useLanguage } from './utils/i18n.jsx';
 
 const AccountDrawer = lazy(() => import('./components/AccountDrawer'));
 
@@ -125,6 +126,7 @@ const TOOL_COMPONENTS = {
 };
 
 export default function App() {
+  const { lang, L } = useLanguage();
   const [themeConfig, setThemeConfig] = useState(loadSavedTheme);
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [sealOpen, setSealOpen] = useState(false);
@@ -529,17 +531,23 @@ export default function App() {
 
   useEffect(() => {
     if (typeof document === 'undefined' || activeView === 'admin') return;
-    let title = DEFAULT_TITLE;
-    let desc = DEFAULT_DESC;
+    let title = lang === 'en' ? 'Kora Tools — Ad-Free Cybersecurity & Web Tools' : DEFAULT_TITLE;
+    let desc =
+      lang === 'en'
+        ? 'CyberChef, Hash & JWT decoder, suspicious URL analyzer, EXIF cleaner, QR generator, image compressor, color palette, and speed test. Free, ad-free, and 100% in-browser.'
+        : DEFAULT_DESC;
     let path = '/';
     if (currentMeta) {
-      title = `${currentMeta.name} — Kora Araçlar`;
-      desc = `${currentMeta.desc} Reklamsız, ücretsiz ve tamamen tarayıcı içi.`;
+      const locMeta = getLocalizedTool(currentMeta, lang);
+      title = `${locMeta.name} — ${L('Kora Araçlar', 'Kora Tools')}`;
+      desc = `${locMeta.desc} ${L('Reklamsız, ücretsiz ve tamamen tarayıcı içi.', 'Ad-free, free, and 100% in-browser.')}`;
       path = currentMeta.slug;
     } else if (activeView === 'all') {
-      title = 'Tüm Araçlar — Kora Araçlar';
+      title = L('Tüm Araçlar — Kora Araçlar', 'All Tools — Kora Tools');
       desc =
-        'PDF Birleştir/Sayfa Sil, AES-256 Dosya Kasası, Şifreli Not, QR Kod, EXIF Silici, Parola Sızıntı Kontrolü, Canlı Döviz & Altın, Siber Şef ve Hız Testi araçlarının tamamı.';
+        lang === 'en'
+          ? 'PDF Merge/Split, AES-256 File Vault, Secret Note, QR Code, EXIF Cleaner, Password Breach Check, Live Currency & Gold, CyberChef, and Speed Test.'
+          : 'PDF Birleştir/Sayfa Sil, AES-256 Dosya Kasası, Şifreli Not, QR Kod, EXIF Silici, Parola Sızıntı Kontrolü, Canlı Döviz & Altın, Siber Şef ve Hız Testi araçlarının tamamı.';
       path = '/araclar';
     }
     document.title = title;

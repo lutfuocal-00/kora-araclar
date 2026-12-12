@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
+import { getLocalizedTool, useLanguage } from '../utils/i18n.jsx';
 
 const DOCK_STORAGE_KEY = 'kora-dock-items-v2';
 const DEFAULT_DOCK_IDS = ['drum', 'all', 'drop'];
@@ -75,6 +76,7 @@ export default function PwaBottomBar({
   onCloseCustomize,
   theme = 'dark',
 }) {
+  const { lang, L } = useLanguage();
   const [dockIds, setDockIds] = useState(loadDockIds);
   const [customizing, setCustomizing] = useState(false);
   const isCustomizingOpen = customizing || customizeOpen;
@@ -90,12 +92,12 @@ export default function PwaBottomBar({
 
   const allOptions = useMemo(
     () => [
-      { id: 'drum', label: 'Vitrin' },
-      { id: 'all', label: 'Tümü' },
-      ...tools.map((t) => ({ id: t.id, label: t.short })),
-      { id: 'suggest', label: 'Öner' },
+      { id: 'drum', label: L('Vitrin', 'Showcase') },
+      { id: 'all', label: L('Tümü', 'All') },
+      ...tools.map((t) => ({ id: t.id, label: getLocalizedTool(t, lang).short })),
+      { id: 'suggest', label: L('Öner', 'Suggest') },
     ],
-    [tools]
+    [tools, lang, L]
   );
 
   const dockItems = useMemo(() => {

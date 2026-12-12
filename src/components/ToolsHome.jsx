@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { TOOLS_LIST } from './StudioHeader';
 import { showToast } from '../utils/toast';
+import { getLocalizedTool, useLanguage } from '../utils/i18n.jsx';
 
 const TOOL_ICONS = {
   cyberchef: ShieldAlert,
@@ -53,6 +54,7 @@ export default function ToolsHome({
   onOpenSuggestions,
   onOpenPrivacy,
 }) {
+  const { lang, L } = useLanguage();
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('all'); // 'all' | 'security' | 'daily' | 'other'
   const [favoriteIds, setFavoriteIds] = useState(() => {
@@ -75,7 +77,12 @@ export default function ToolsHome({
       } catch {
         // ignore
       }
-      showToast(exists ? `${tool.short} favorilerden çıkarıldı` : `${tool.short} favorilere sabitlendi`, 'info');
+      showToast(
+        exists
+          ? L(`${tool.short} favorilerden çıkarıldı`, `${tool.short} removed from favorites`)
+          : L(`${tool.short} favorilere sabitlendi`, `${tool.short} pinned to favorites`),
+        'info'
+      );
       return next;
     });
   };
@@ -94,20 +101,23 @@ export default function ToolsHome({
     return () => clearTimeout(t);
   }, [query]);
 
+  const localizedTools = tools.map((t) => getLocalizedTool(t, lang));
+
   const recentTools = recentToolIds
-    .map((id) => tools.find((t) => t.id === id))
+    .map((id) => localizedTools.find((t) => t.id === id))
     .filter(Boolean);
 
-  const filtered = tools
+  const filtered = localizedTools
     .filter((t) => {
+      const qLower = query.toLowerCase();
       const matchesQuery =
-        t.name.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR')) ||
-        t.desc.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR')) ||
-        t.tag.toLocaleLowerCase('tr-TR').includes(query.toLocaleLowerCase('tr-TR'));
+        t.name.toLowerCase().includes(qLower) ||
+        t.desc.toLowerCase().includes(qLower) ||
+        t.tag.toLowerCase().includes(qLower);
       if (!matchesQuery) return false;
-      if (cat === 'security') return t.category.includes('GÜVENLİK');
-      if (cat === 'daily') return t.category.includes('GÜNLÜK');
-      if (cat === 'other') return !t.category.includes('GÜVENLİK') && !t.category.includes('GÜNLÜK');
+      if (cat === 'security') return t.category.includes('GÜVENLİK') || t.category.includes('SECURITY') || t.category.includes('PRIVACY');
+      if (cat === 'daily') return t.category.includes('GÜNLÜK') || t.category.includes('DAILY') || t.category.includes('FINANCE');
+      if (cat === 'other') return !t.category.includes('GÜVENLİK') && !t.category.includes('GÜNLÜK') && !t.category.includes('SECURITY') && !t.category.includes('PRIVACY') && !t.category.includes('DAILY') && !t.category.includes('FINANCE');
       return true;
     })
     .sort((a, b) => {
@@ -126,17 +136,17 @@ export default function ToolsHome({
             <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
           </span>
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          <span>Sunucusuz · Ücretsiz</span>
+          <span>{L('Sunucusuz · Ücretsiz', 'Serverless · Free')}</span>
         </div>
 
         <h1 className="mt-3 text-2xl leading-[1.1] font-semibold tracking-tight text-[var(--ink-primary)] sm:mt-4 sm:text-4xl">
-          Araçlar
+          {L('Araçlar', 'Tools')}
         </h1>
 
         {recentTools.length > 0 && !query && (
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-              Son kullandıkların:
+              {L('Son kullandıkların:', 'Recently used:')}
             </span>
             {recentTools.map((rt) => {
               const RIcon = TOOL_ICONS[rt.id];
@@ -163,7 +173,7 @@ export default function ToolsHome({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Araç ara..."
+              placeholder={L('Araç ara...', 'Search tools...')}
               className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 py-2.5 pr-4 pl-11 text-sm text-[var(--ink-primary)] placeholder-[var(--ink-muted)] transition-all focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/20 focus:outline-none sm:py-3"
             />
           </div>
@@ -171,10 +181,10 @@ export default function ToolsHome({
 
         <div className="mt-4 flex flex-wrap gap-1.5">
           {[
-            { id: 'all', label: `Tümü (${tools.length})` },
-            { id: 'security', label: 'Güvenlik' },
-            { id: 'daily', label: 'Günlük & Dosya' },
-            { id: 'other', label: 'Tasarım & Ağ' },
+            { id: 'all', label: `${L('Tümü', 'All')} (${tools.length})` },
+            { id: 'security', label: L('Güvenlik', 'Security') },
+            { id: 'daily', label: L('Günlük & Dosya', 'Daily & Files') },
+            { id: 'other', label: L('Tasarım & Ağ', 'Design & Network') },
           ].map((c) => {
             const isActive = cat === c.id;
             return (
@@ -307,7 +317,7 @@ export default function ToolsHome({
                   <div className="flex items-center gap-1">
                     {ctrl.visibility === 'maintenance' && (
                       <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                        Bakımda
+                        {L('Bakımda', 'Maintenance')}
                       </span>
                     )}
                     {ctrl.badge && (
@@ -321,8 +331,8 @@ export default function ToolsHome({
                     <button
                       type="button"
                       onClick={(e) => toggleFavorite(e, tool)}
-                      aria-label={isFav ? 'Favorilerden çıkar' : 'Favorilere sabitle'}
-                      title={isFav ? 'Favorilerden çıkar' : 'Favorilere sabitle'}
+                      aria-label={isFav ? L('Favorilerden çıkar', 'Remove from favorites') : L('Favorilere sabitle', 'Pin to favorites')}
+                      title={isFav ? L('Favorilerden çıkar', 'Remove from favorites') : L('Favorilere sabitle', 'Pin to favorites')}
                       className={`cursor-pointer rounded-full p-1.5 transition-colors ${
                         isFav
                           ? 'text-amber-400 hover:bg-amber-400/15'
@@ -343,7 +353,7 @@ export default function ToolsHome({
               </div>
 
               <div className="relative z-10 mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[11px] font-medium text-[var(--ink-primary)] sm:mt-5 sm:pt-3 sm:text-xs">
-                <span>Aç</span>
+                <span>{L('Aç', 'Open')}</span>
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 sm:h-4 sm:w-4" />
               </div>
               </div>
@@ -355,45 +365,45 @@ export default function ToolsHome({
       {/* Compact Collapsible FAQ (SEO preserved, zero visual clutter) */}
       <details className="mt-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-4">
         <summary className="cursor-pointer list-none text-xs font-semibold text-[var(--ink-muted)] select-none hover:text-[var(--ink-primary)]">
-          Sık Sorulan Sorular &amp; Gizlilik Bilgisi ▾
+          {L('Sık Sorulan Sorular & Gizlilik Bilgisi ▾', 'FAQ & Privacy Info ▾')}
         </summary>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 p-3.5">
             <h3 className="text-xs font-semibold text-[var(--ink-primary)]">
-              Dosyalarım sunucuya yükleniyor mu?
+              {L('Dosyalarım sunucuya yükleniyor mu?', 'Are my files uploaded to a server?')}
             </h3>
             <p className="mt-1 text-[11px] leading-relaxed text-[var(--ink-muted)]">
-              Hayır. Tüm araçlar tarayıcınızda çalışır; verileriniz cihazınızdan çıkmaz.
+              {L('Hayır. Tüm araçlar tarayıcınızda çalışır; verileriniz cihazınızdan çıkmaz.', 'No. All tools run locally in your browser; your data never leaves your device.')}
             </p>
           </div>
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 p-3.5">
             <h3 className="text-xs font-semibold text-[var(--ink-primary)]">
-              Ücretli mi veya üyelik gerekiyor mu?
+              {L('Ücretli mi veya üyelik gerekiyor mu?', 'Is it paid or does it require sign-up?')}
             </h3>
             <p className="mt-1 text-[11px] leading-relaxed text-[var(--ink-muted)]">
-              Tamamen ücretsiz, reklamsız ve kayıt gerektirmez.
+              {L('Tamamen ücretsiz, reklamsız ve kayıt gerektirmez.', 'Completely free, ad-free, and requires no registration.')}
             </p>
           </div>
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/50 p-3.5">
             <h3 className="text-xs font-semibold text-[var(--ink-primary)]">
-              Telefona uygulama gibi kurulur mu?
+              {L('Telefona uygulama gibi kurulur mu?', 'Can it be installed like a phone app?')}
             </h3>
             <p className="mt-1 text-[11px] leading-relaxed text-[var(--ink-muted)]">
-              Evet. Chrome veya Safari menüsünden &ldquo;Ana Ekrana Ekle&rdquo; ile kurulur.
+              {L('Evet. Chrome veya Safari menüsünden "Ana Ekrana Ekle" ile kurulur.', 'Yes. Install it via "Add to Home Screen" in Chrome or Safari.')}
             </p>
           </div>
         </div>
       </details>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-5 text-xs text-[var(--ink-muted)]">
-          <span>© {new Date().getFullYear()} Kora Araçlar · Ücretsiz &amp; Reklamsız</span>
+          <span>© {new Date().getFullYear()} {L('Kora Araçlar · Ücretsiz & Reklamsız', 'Kora Tools · Free & Ad-Free')}</span>
           {onOpenPrivacy && (
             <button
               type="button"
               onClick={onOpenPrivacy}
               className="cursor-pointer underline decoration-[var(--border-subtle)] underline-offset-4 transition-colors hover:text-[var(--ink-primary)]"
             >
-              Gizlilik, KVKK Aydınlatma &amp; Koşullar
+              {L('Gizlilik, KVKK Aydınlatma & Koşullar', 'Privacy Policy & Terms')}
             </button>
           )}
         </div>

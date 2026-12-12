@@ -10,6 +10,7 @@ import '@fontsource/caveat/600.css';
 import '@fontsource/caveat/700.css';
 import './index.css';
 import App from './App.jsx';
+import { LanguageProvider } from './utils/i18n.jsx';
 
 // Polyfills for older iOS Safari (iOS 15/16 - iPhone 7 / 8 Plus)
 if (typeof Promise !== 'undefined' && typeof Promise.withResolvers !== 'function') {
@@ -95,7 +96,9 @@ class AppErrorBoundary extends Component {
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <AppErrorBoundary>
-      <App />
+      <LanguageProvider>
+        <App />
+      </LanguageProvider>
     </AppErrorBoundary>
   </StrictMode>
 );

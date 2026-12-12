@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Menu, Search } from 'lucide-react';
+import { ArrowLeft, Globe, Menu, Search } from 'lucide-react';
+import { getLocalizedTool, useLanguage } from '../utils/i18n.jsx';
 
 export const TOOLS_LIST = [
   {
@@ -178,7 +179,9 @@ export default function StudioHeader({
   specialBadge = '',
   specialAccent = null,
 }) {
-  const pillAccent = activeTool?.accent || accentColor;
+  const { lang, toggleLang, L } = useLanguage();
+  const displayTool = getLocalizedTool(activeTool, lang);
+  const pillAccent = displayTool?.accent || accentColor;
 
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5 sm:pt-5">
@@ -220,7 +223,7 @@ export default function StudioHeader({
                 exit={{ opacity: 0, x: -10, scale: 0.9 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                 onClick={() => onSelectView('drum')}
-                aria-label="3D Vitrine Dön"
+                aria-label={L('3D Vitrine Dön', 'Back to 3D Showcase')}
                 className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors sm:px-3.5 ${
                   theme === 'dark'
                     ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
@@ -228,7 +231,7 @@ export default function StudioHeader({
                 }`}
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Vitrin</span>
+                <span className="hidden sm:inline">{L('Vitrin', 'Showcase')}</span>
               </motion.button>
             ) : (
               <motion.button
@@ -247,7 +250,7 @@ export default function StudioHeader({
                       : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
                 }`}
               >
-                Tümü
+                {L('Tümü', 'All')}
               </motion.button>
             )}
           </AnimatePresence>
@@ -272,10 +275,10 @@ export default function StudioHeader({
                 className="h-2 w-2 shrink-0 rounded-full"
               />
               <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:text-base">
-                {activeTool.short || activeTool.name}
+                {displayTool.short || displayTool.name}
               </span>
               <span className="font-mono-tech hidden rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[9px] text-[var(--ink-muted)] sm:inline-block">
-                {activeTool.tag}
+                {displayTool.tag}
               </span>
             </motion.div>
           ) : (
@@ -295,7 +298,7 @@ export default function StudioHeader({
                 className="h-7 w-7 shrink-0 object-contain drop-shadow-[0_0_10px_rgba(255,255,255,0.22)] sm:h-8 sm:w-8"
               />
               <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:text-base">
-                Kora Araçlar
+                {L('Kora Araçlar', 'Kora Tools')}
               </span>
               {specialBadge && (
                 <span
@@ -319,12 +322,26 @@ export default function StudioHeader({
 
         {/* Right: Search (always) + Settings (desktop only, since mobile has Settings in bottom bar) */}
         <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={toggleLang}
+            aria-label={L('Dili Değiştir (TR/EN)', 'Switch Language (TR/EN)')}
+            title={L('Switch to English', 'Türkçeye Geç')}
+            className={`inline-flex h-9 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold tracking-wide transition-colors ${
+              theme === 'dark'
+                ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
+                : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5 opacity-80" />
+            <span>{lang.toUpperCase()}</span>
+          </button>
           {onOpenSearch && (
             <button
               type="button"
               onClick={onOpenSearch}
-              aria-label="Ara (Ctrl+K)"
-              title="Ara (Ctrl+K)"
+              aria-label={L('Ara (Ctrl+K)', 'Search (Ctrl+K)')}
+              title={L('Ara (Ctrl+K)', 'Search (Ctrl+K)')}
               className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors ${
                 theme === 'dark'
                   ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
@@ -337,8 +354,8 @@ export default function StudioHeader({
           <button
             type="button"
             onClick={onOpenMenu || onOpenSettings}
-            aria-label="Hesap ve Menü"
-            title="Hesap ve Menü"
+            aria-label={L('Hesap ve Menü', 'Account & Menu')}
+            title={L('Hesap ve Menü', 'Account & Menu')}
             className={`relative flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full border transition-colors ${
               accountUser ? 'px-2 sm:px-2.5' : 'w-9'
             } ${

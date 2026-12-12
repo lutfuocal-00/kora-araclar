@@ -8,9 +8,12 @@ import '@fontsource/geist-mono/400.css';
 import '@fontsource/geist-mono/500.css';
 import './index.css';
 import VoiceRoomApp from './components/VoiceRoomApp';
+import { LanguageProvider } from './utils/i18n.jsx';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <VoiceRoomApp />
+    <LanguageProvider>
+      <VoiceRoomApp />
+    </LanguageProvider>
   </StrictMode>
 );
