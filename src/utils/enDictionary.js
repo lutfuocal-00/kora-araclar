@@ -1,5 +1,17 @@
 // Tüm araçlar ve modallar için kapsamlı TR -> EN UI sözlüğü
 export const EN_PHRASES = {
+  'CANLI BAĞLANTI ÖLÇÜMÜ · CLOUDFLARE EDGE': 'LIVE CONNECTION TEST · CLOUDFLARE EDGE',
+  'Birleştirmek için PDF seçin veya sürükleyin': 'Select or drag PDFs to merge',
+  'PDF-lib · Dosyalar cihazınızda işlenir, sunucuya yüklenmez': 'PDF-lib · Processed locally on your device, never uploaded',
+  'Sayfa Sil': 'Remove Pages',
+  '1. Gönderilecekler': '1. Files to Send',
+  'Sürükle bırak · Ctrl+V ile yapıştır': 'Drag & drop · Paste with Ctrl+V',
+  'Ses & Titreşim Açık': 'Sound & Vibration On',
+  'Ses & Titreşim Kapalı': 'Sound & Vibration Off',
+  "Aynı Wi-Fi'da cihaz aranıyor": 'Searching for devices on the same Wi-Fi',
+  'Ana araç çubuğu': 'Main toolbar',
+  'Uygulama alt menüsü': 'App bottom navigation',
+  'Uygulama Ayarları': 'App Settings',
   // Genel / Ortak
   'Kapat': 'Close',
   'Kaydet': 'Save',
