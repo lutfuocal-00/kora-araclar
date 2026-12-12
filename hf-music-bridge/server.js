@@ -92,6 +92,7 @@ async function searchSoundCloud(query) {
         durationSec: Math.round((t.duration || 0) / 1000),
         thumbnail: (t.artwork_url || t.user?.avatar_url || '').replace('-large', '-t500x500'),
         transcodingUrl: chosen?.url || '',
+        trackAuth: t.track_authorization || '',
         isHls: !prog && Boolean(hlsMp3),
       };
     })
@@ -134,7 +135,9 @@ async function resolveSoundCloudStreamByQuery(query) {
     for (const t of sorted.slice(0, 4)) {
       try {
         const sep = t.transcodingUrl.includes('?') ? '&' : '?';
-        const r = await fetch(`${t.transcodingUrl}${sep}client_id=${clientId}`, {
+        const authParam = t.trackAuth ? `&track_authorization=${encodeURIComponent(t.trackAuth)}` : '';
+        const r = await fetch(`${t.transcodingUrl}${sep}client_id=${clientId}${authParam}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
           signal: AbortSignal.timeout(4000),
         });
         if (!r.ok) continue;
@@ -219,14 +222,26 @@ async function resolveAudio(videoId, fallbackQuery = '') {
     return cached;
   }
 
-  // 1. Hızlı saf Node InnerTube (~400ms)
-  const ytDirect = await resolveYouTubeInnerTube(videoId);
+  // Paralel çözümleme: SoundCloud (~0.7s) + InnerTube (~0.5s) aynı anda çalışır
+  const [scRes, ytRes] = await Promise.allSettled([
+    fallbackQuery ? resolveSoundCloudStreamByQuery(fallbackQuery) : Promise.resolve(null),
+    resolveYouTubeInnerTube(videoId),
+  ]);
+
+  const sc = scRes.status === 'fulfilled' ? scRes.value : null;
+  const ytDirect = ytRes.status === 'fulfilled' ? ytRes.value : null;
+
+  // Render sunucularında YouTube googlevideo genelde 403 döndürdüğü için SoundCloud varsa önceliklendir
+  if (sc) {
+    streamCache.set(videoId, sc);
+    return sc;
+  }
   if (ytDirect) {
     streamCache.set(videoId, ytDirect);
     return ytDirect;
   }
 
-  // 2. Tek hızlı yt-dlp denemesi (varsa cookies ile, max 6s)
+  // Yedek: yt-dlp (yalnızca ilk ikisi de boş dönerse)
   try {
     const cookieArgs = fs.existsSync(COOKIES_PATH) ? ['--cookies', COOKIES_PATH] : [];
     const { stdout } = await execFileAsync(
@@ -241,16 +256,7 @@ async function resolveAudio(videoId, fallbackQuery = '') {
       return entry;
     }
   } catch {
-    // YouTube veri merkezi IP'sini engellediyse SoundCloud yedeğine geç
-  }
-
-  // 3. SoundCloud yedeği (Bot koruması yok, <600ms!)
-  if (fallbackQuery) {
-    const sc = await resolveSoundCloudStreamByQuery(fallbackQuery);
-    if (sc) {
-      streamCache.set(videoId, sc);
-      return sc;
-    }
+    // ignore
   }
 
   throw new Error('Ses akışı çözülemedi');
