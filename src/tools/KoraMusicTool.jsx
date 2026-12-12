@@ -181,11 +181,12 @@ export default function KoraMusicTool({ theme = 'dark' }) {
     let cancelled = false;
     setLyricsData({ synced: [], plain: [], loading: true });
     const params = new URLSearchParams({
+      mode: 'lyrics',
       title: currentTrack.title || '',
       artist: currentTrack.artist || '',
       duration: String(currentTrack.durationSec || duration || 0),
     });
-    fetch(`/api/music-lyrics?${params.toString()}`)
+    fetch(`/api/music-search?${params.toString()}`)
       .then((r) => r.json())
       .then((json) => {
         if (cancelled) return;
