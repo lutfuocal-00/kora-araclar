@@ -80,10 +80,13 @@ async function searchSoundCloud(query) {
     .filter((t) => t?.id && Array.isArray(t?.media?.transcodings))
     .map((t) => {
       const prog = t.media.transcodings.find((tr) => tr.format?.protocol === 'progressive');
+      const hlsMp4 = t.media.transcodings.find(
+        (tr) => tr.format?.protocol === 'hls' && tr.format?.mime_type?.includes('mp4')
+      );
       const hlsMp3 = t.media.transcodings.find(
         (tr) => tr.format?.protocol === 'hls' && tr.format?.mime_type?.includes('mpeg')
       );
-      const chosen = prog || hlsMp3;
+      const chosen = prog || hlsMp4 || hlsMp3;
       return {
         id: `sc:${t.id}`,
         source: 'soundcloud',
@@ -93,7 +96,8 @@ async function searchSoundCloud(query) {
         thumbnail: (t.artwork_url || t.user?.avatar_url || '').replace('-large', '-t500x500'),
         transcodingUrl: chosen?.url || '',
         trackAuth: t.track_authorization || '',
-        isHls: !prog && Boolean(hlsMp3),
+        contentType: prog || !hlsMp4 ? 'audio/mpeg' : 'audio/mp4',
+        isHls: !prog && Boolean(hlsMp4 || hlsMp3),
       };
     })
     .filter((t) => t.transcodingUrl);
@@ -143,7 +147,12 @@ async function resolveSoundCloudStreamByQuery(query) {
         if (!r.ok) continue;
         const j = await r.json();
         if (j?.url && !j.url.includes('/preview/')) {
-          const entry = { url: j.url, contentType: 'audio/mpeg', isHls: Boolean(t.isHls), ts: Date.now() };
+          const entry = {
+            url: j.url,
+            contentType: t.contentType || 'audio/mpeg',
+            isHls: Boolean(t.isHls),
+            ts: Date.now(),
+          };
           streamCache.set(cacheKey, entry);
           return entry;
         }
@@ -279,6 +288,9 @@ async function pipeHlsPlaylist(m3u8Url, req, res) {
     return res.status(plRes.status).json({ ok: false, error: 'HLS listesi alınamadı' });
   }
   const text = await plRes.text();
+  const mapMatch = text.match(/#EXT-X-MAP:URI="([^"]+)"/);
+  const initUrl = mapMatch ? (mapMatch[1].startsWith('http') ? mapMatch[1] : new URL(mapMatch[1], m3u8Url).toString()) : '';
+
   const segments = text
     .split('\n')
     .map((l) => l.trim())
@@ -289,7 +301,7 @@ async function pipeHlsPlaylist(m3u8Url, req, res) {
     return res.status(502).json({ ok: false, error: 'HLS parçaları boş' });
   }
 
-  res.setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Content-Type', initUrl ? 'audio/mp4' : 'audio/mpeg');
   res.setHeader('Cache-Control', 'public, max-age=1800');
   res.status(200);
   if (req.method === 'HEAD') return res.end();
@@ -299,7 +311,8 @@ async function pipeHlsPlaylist(m3u8Url, req, res) {
     aborted = true;
   });
 
-  for (const segUrl of segments) {
+  const orderedUrls = initUrl ? [initUrl, ...segments] : segments;
+  for (const segUrl of orderedUrls) {
     if (aborted || res.writableEnded) break;
     try {
       const segRes = await fetch(segUrl, { signal: AbortSignal.timeout(10000) });
