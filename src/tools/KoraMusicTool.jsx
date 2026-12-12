@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
@@ -235,7 +236,8 @@ export default function KoraMusicTool({ theme = 'dark' }) {
       if (track.source === 'audius' && track.streamUrl) return track.streamUrl;
       if ((track.source === 'youtube' || track.source === 'bridge') && bridgeUrl) {
         const vid = track.videoId || String(track.id).replace(/^yt:/, '');
-        return `${bridgeUrl}/stream?id=${encodeURIComponent(vid)}`;
+        const cleanQ = `${track.title || ''} ${String(track.artist || '').replace(/\s*-\s*Topic$/i, '')}`.trim();
+        return `${bridgeUrl}/stream?id=${encodeURIComponent(vid)}&q=${encodeURIComponent(cleanQ)}`;
       }
       if (track.streamUrl) return track.streamUrl;
       return '';
@@ -354,32 +356,28 @@ export default function KoraMusicTool({ theme = 'dark' }) {
     if (!silent) setActiveTab('discover');
 
     try {
-      // Öncelik: Eğer Hugging Face Ses Köprüsü bağlıysa ondan direkt ara
-      if (bridgeUrl) {
-        try {
-          const bRes = await fetch(`${bridgeUrl}/search?q=${encodeURIComponent(q)}`, {
-            signal: AbortSignal.timeout(9000),
-          });
-          if (bRes.ok) {
-            const bJson = await bRes.json();
-            if (Array.isArray(bJson?.results) && bJson.results.length > 0) {
-              setResults(bJson.results);
-              setSearching(false);
-              return;
-            }
-          }
-        } catch {
-          // Köprü erişilemezse Kora API yedeğine düş
-        }
-      }
-
+      // Hızlı arama: doğrudan /api/music-search (~250ms)
       const res = await fetch(`/api/music-search?q=${encodeURIComponent(q)}`);
       const json = await res.json();
       const combined = [
         ...(Array.isArray(json?.youtube) ? json.youtube : []),
         ...(Array.isArray(json?.audius) ? json.audius : []),
       ];
-      setResults(combined);
+      if (combined.length > 0) {
+        setResults(combined);
+        setSearching(false);
+        return;
+      }
+
+      if (bridgeUrl) {
+        const bRes = await fetch(`${bridgeUrl}/search?q=${encodeURIComponent(q)}`, {
+          signal: AbortSignal.timeout(7000),
+        });
+        if (bRes.ok) {
+          const bJson = await bRes.json();
+          if (Array.isArray(bJson?.results)) setResults(bJson.results);
+        }
+      }
     } catch {
       if (!silent) toast.error('Arama sırasında bağlantı hatası oluştu.');
     } finally {
@@ -533,7 +531,7 @@ export default function KoraMusicTool({ theme = 'dark' }) {
               </span>
             </div>
             <p className={`text-xs ${isDark ? 'text-white/60' : 'text-black/60'}`}>
-              Tam ekran BitChord deneyimi, canlı karaoke sözler ve mobilde kilit ekranında kesintisiz çalma.
+              Tam ekran oynatıcı, canlı senkronize şarkı sözleri ve mobilde kilit ekranında reklamsız müzik.
             </p>
           </div>
         </div>
@@ -566,6 +564,110 @@ export default function KoraMusicTool({ theme = 'dark' }) {
           </button>
         </div>
       </div>
+
+      {/* Şu An Çalıyor Kartı (Her zaman görünür + Tam Ekran butonu) */}
+      {currentTrack && (
+        <div
+          style={{
+            background: `linear-gradient(135deg, ${ambientColors[0]}dd 0%, ${ambientColors[1]}ee 100%)`,
+          }}
+          className="relative overflow-hidden rounded-3xl border border-white/15 p-5 text-white shadow-2xl"
+        >
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div
+              onClick={() => setIsFullscreen(true)}
+              className="group relative h-28 w-28 shrink-0 cursor-pointer overflow-hidden rounded-2xl bg-black/40 shadow-xl ring-1 ring-white/20 sm:h-32 sm:w-32"
+            >
+              {currentTrack.thumbnail ? (
+                <img src={currentTrack.thumbnail} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-emerald-400">
+                  <Disc3 className={`h-10 w-10 ${isPlaying ? 'animate-spin' : ''}`} />
+                </div>
+              )}
+              <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition group-hover:opacity-100">
+                <Maximize2 className="h-6 w-6 text-white" />
+              </div>
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="truncate text-lg font-extrabold sm:text-xl">{currentTrack.title}</div>
+                  <div className="truncate text-xs font-medium text-white/70">{currentTrack.artist}</div>
+                  {currentLyricText && (
+                    <div className="mt-1 truncate text-xs font-semibold text-emerald-300">
+                      ♪ {currentLyricText}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFsPanel('lyrics');
+                      setIsFullscreen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/25"
+                  >
+                    <MessageSquareQuote className="h-3.5 w-3.5" />
+                    Sözler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFsPanel('player');
+                      setIsFullscreen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black shadow transition hover:scale-105"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                    Tam Ekran
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <input
+                  type="range"
+                  min={0}
+                  max={duration || 100}
+                  step={0.1}
+                  value={Math.min(currentTime, duration || 100)}
+                  onChange={(e) => seekTo(Number(e.target.value))}
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/25 accent-white"
+                />
+                <div className="flex items-center justify-between text-[11px] text-white/65">
+                  <span>{formatTime(currentTime)}</span>
+                  <div className="flex items-center gap-3">
+                    <button type="button" onClick={handlePrev} className="hover:text-white">
+                      <SkipBack className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={togglePlay}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black shadow transition hover:scale-105"
+                    >
+                      {isLoadingAudio ? (
+                        <Disc3 className="h-4 w-4 animate-spin" />
+                      ) : isPlaying ? (
+                        <Pause className="h-4 w-4 fill-current" />
+                      ) : (
+                        <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                      )}
+                    </button>
+                    <button type="button" onClick={handleNext} className="hover:text-white">
+                      <SkipForward className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <span>{formatTime(duration)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Arama Çubuğu & Hızlı Türler */}
       <div
@@ -834,11 +936,11 @@ export default function KoraMusicTool({ theme = 'dark' }) {
         </div>
       )}
 
-      {/* ================================================================
-          BITCHORD TARZI TAM EKRAN OYNATICI + CANLI KARAOKE SÖZLER
-         ================================================================ */}
-      <AnimatePresence>
-        {isFullscreen && currentTrack && (
+      {/* Tam Ekran Oynatıcı + Canlı Karaoke Sözler (Portal ile tam viewport) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {isFullscreen && currentTrack && (
           <motion.div
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1159,7 +1261,9 @@ export default function KoraMusicTool({ theme = 'dark' }) {
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* Hugging Face Ses Köprüsü Kurulum Modalı */}
       <AnimatePresence>

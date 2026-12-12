@@ -8,11 +8,12 @@ const execFileAsync = promisify(execFile);
 const app = express();
 const PORT = process.env.PORT || 7860;
 
-// Bellek önbelleği: çözülen ses URL'lerini 90 dakika saklar (aynı şarkı 0 ms'de başlar)
 const streamCache = new Map();
 const CACHE_TTL_MS = 90 * 60 * 1000;
 
-// İsteğe bağlı: Hugging Face Secrets içine YT_COOKIES eklersen bot koruması hiç çıkmaz
+let cachedScClientId = '';
+let scClientIdTs = 0;
+
 const COOKIES_PATH = '/tmp/yt_cookies.txt';
 if (process.env.YT_COOKIES) {
   fs.writeFileSync(COOKIES_PATH, process.env.YT_COOKIES, 'utf8');
@@ -20,7 +21,7 @@ if (process.env.YT_COOKIES) {
 
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
   if (req.method === 'OPTIONS') return res.status(204).end();
@@ -35,93 +36,215 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, uptime: process.uptime() });
 });
 
-function buildCookieArgs() {
-  return fs.existsSync(COOKIES_PATH) ? ['--cookies', COOKIES_PATH] : [];
+// SoundCloud public client_id otomatik alıcı (12 saat önbellekli)
+async function getSoundCloudClientId() {
+  if (cachedScClientId && Date.now() - scClientIdTs < 12 * 3600 * 1000) {
+    return cachedScClientId;
+  }
+  try {
+    const homeRes = await fetch('https://soundcloud.com', {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      signal: AbortSignal.timeout(5000),
+    });
+    const html = await homeRes.text();
+    const scripts = [...html.matchAll(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"']+\.js/g)].map((m) => m[0]);
+    for (const sUrl of scripts.slice(-5).reverse()) {
+      try {
+        const jsRes = await fetch(sUrl, { signal: AbortSignal.timeout(4000) });
+        const js = await jsRes.text();
+        const m = js.match(/client_id\s*:\s*["']([a-zA-Z0-9]{20,40})["']/);
+        if (m) {
+          cachedScClientId = m[1];
+          scClientIdTs = Date.now();
+          return cachedScClientId;
+        }
+      } catch {
+        // try next script
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return '';
 }
 
-async function resolveAudioUrl(videoId) {
+async function searchSoundCloud(query) {
+  const clientId = await getSoundCloudClientId();
+  if (!clientId) return [];
+  const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${clientId}&limit=10`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) return [];
+  const json = await res.json();
+  const list = Array.isArray(json?.collection) ? json.collection : [];
+  return list
+    .filter((t) => t?.id && Array.isArray(t?.media?.transcodings))
+    .map((t) => {
+      const prog = t.media.transcodings.find((tr) => tr.format?.protocol === 'progressive');
+      return {
+        id: `sc:${t.id}`,
+        source: 'soundcloud',
+        title: t.title || 'Müzik',
+        artist: t.user?.username || 'SoundCloud',
+        durationSec: Math.round((t.duration || 0) / 1000),
+        thumbnail: (t.artwork_url || t.user?.avatar_url || '').replace('-large', '-t500x500'),
+        transcodingUrl: prog?.url || '',
+      };
+    })
+    .filter((t) => t.transcodingUrl);
+}
+
+async function resolveSoundCloudStreamByQuery(query) {
+  const cacheKey = `scq:${query.toLowerCase()}`;
+  const cached = streamCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached;
+
+  const clientId = await getSoundCloudClientId();
+  if (!clientId) return null;
+  const tracks = await searchSoundCloud(query);
+  for (const t of tracks.slice(0, 3)) {
+    try {
+      const sep = t.transcodingUrl.includes('?') ? '&' : '?';
+      const r = await fetch(`${t.transcodingUrl}${sep}client_id=${clientId}`, {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j?.url) {
+        const entry = { url: j.url, contentType: 'audio/mpeg', ts: Date.now() };
+        streamCache.set(cacheKey, entry);
+        return entry;
+      }
+    } catch {
+      // try next
+    }
+  }
+  return null;
+}
+
+// Hızlı YouTube InnerTube Player API (Node fetch, Python yok -> ~400ms)
+async function resolveYouTubeInnerTube(videoId) {
+  const clients = [
+    {
+      name: 'ANDROID_VR',
+      context: {
+        client: {
+          clientName: 'ANDROID_VR',
+          clientVersion: '1.60.19',
+          androidSdkVersion: 32,
+          userAgent: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+        },
+      },
+    },
+    {
+      name: 'IOS',
+      context: {
+        client: {
+          clientName: 'IOS',
+          clientVersion: '19.45.4',
+          deviceModel: 'iPhone16,2',
+          osVersion: '18.1.0.22B83',
+          userAgent: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)',
+        },
+      },
+    },
+  ];
+
+  for (const c of clients) {
+    try {
+      const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': c.context.client.userAgent,
+        },
+        body: JSON.stringify({
+          videoId,
+          context: c.context,
+          contentCheckOk: true,
+          racyCheckOk: true,
+        }),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const formats = data?.streamingData?.adaptiveFormats || [];
+      const audioFormats = formats
+        .filter((f) => f?.mimeType?.startsWith('audio/') && f?.url)
+        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+      const best = audioFormats.find((f) => f.mimeType.includes('mp4')) || audioFormats[0];
+      if (best?.url) {
+        return { url: best.url, contentType: best.mimeType.split(';')[0] || 'audio/mp4', ts: Date.now() };
+      }
+    } catch {
+      // try next client
+    }
+  }
+  return null;
+}
+
+async function resolveAudio(videoId, fallbackQuery = '') {
   const cached = streamCache.get(videoId);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
     return cached;
   }
 
-  const url = `https://www.youtube.com/watch?v=${videoId}`;
-  const profiles = [
-    ['--extractor-args', 'youtube:player_client=android_vr'],
-    ['--extractor-args', 'youtube:player_client=ios'],
-    ['--extractor-args', 'youtube:player_client=tv_embedded'],
-    [],
-  ];
+  // 1. Hızlı saf Node InnerTube (~400ms)
+  const ytDirect = await resolveYouTubeInnerTube(videoId);
+  if (ytDirect) {
+    streamCache.set(videoId, ytDirect);
+    return ytDirect;
+  }
 
-  let lastErr = null;
-  for (const extra of profiles) {
-    try {
-      const args = [
-        '--no-playlist',
-        '--no-warnings',
-        '-f',
-        'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio',
-        '-g',
-        ...buildCookieArgs(),
-        ...extra,
-        url,
-      ];
-      const { stdout } = await execFileAsync('yt-dlp', args, { timeout: 14000 });
-      const directUrl = stdout.trim().split('\n')[0]?.trim();
-      if (directUrl && directUrl.startsWith('http')) {
-        const entry = { url: directUrl, ts: Date.now() };
-        streamCache.set(videoId, entry);
-        return entry;
-      }
-    } catch (err) {
-      lastErr = err;
+  // 2. Tek hızlı yt-dlp denemesi (varsa cookies ile, max 6s)
+  try {
+    const cookieArgs = fs.existsSync(COOKIES_PATH) ? ['--cookies', COOKIES_PATH] : [];
+    const { stdout } = await execFileAsync(
+      'yt-dlp',
+      ['--no-playlist', '--no-warnings', '--socket-timeout', '5', '-f', 'bestaudio[ext=m4a]/bestaudio', '-g', ...cookieArgs, `https://www.youtube.com/watch?v=${videoId}`],
+      { timeout: 6500 }
+    );
+    const directUrl = stdout.trim().split('\n')[0]?.trim();
+    if (directUrl && directUrl.startsWith('http')) {
+      const entry = { url: directUrl, contentType: 'audio/mp4', ts: Date.now() };
+      streamCache.set(videoId, entry);
+      return entry;
+    }
+  } catch {
+    // YouTube veri merkezi IP'sini engellediyse SoundCloud yedeğine geç
+  }
+
+  // 3. SoundCloud yedeği (Bot koruması yok, <600ms!)
+  if (fallbackQuery) {
+    const sc = await resolveSoundCloudStreamByQuery(fallbackQuery);
+    if (sc) {
+      streamCache.set(videoId, sc);
+      return sc;
     }
   }
-  throw lastErr || new Error('Ses akışı çözülemedi');
+
+  throw new Error('Ses akışı çözülemedi');
 }
 
-// Hızlı arama
 app.get('/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.status(400).json({ ok: false, error: 'Arama sorgusu boş' });
-
   try {
-    const args = [
-      '--flat-playlist',
-      '--dump-single-json',
-      '--no-warnings',
-      ...buildCookieArgs(),
-      `ytsearch12:${q}`,
-    ];
-    const { stdout } = await execFileAsync('yt-dlp', args, { timeout: 12000, maxBuffer: 4 * 1024 * 1024 });
-    const parsed = JSON.parse(stdout);
-    const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
-    const results = entries
-      .filter((e) => e?.id)
-      .map((e) => ({
-        id: `yt:${e.id}`,
-        videoId: e.id,
-        source: 'bridge',
-        title: e.title || 'Bilinmeyen Parça',
-        artist: e.uploader || e.channel || 'Müzik',
-        durationSec: Number(e.duration) || 0,
-        thumbnail: e.thumbnails?.slice(-1)[0]?.url || `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg`,
-      }));
+    const results = await searchSoundCloud(q);
     res.json({ ok: true, results });
   } catch (err) {
     res.status(502).json({ ok: false, error: err?.message || 'Arama başarısız' });
   }
 });
 
-// Doğrudan HTTP Range destekli ses akışı (<audio> için %100 reklamsız & kilit ekranı uyumlu)
 app.get('/stream', async (req, res) => {
   const videoId = String(req.query.id || '').trim();
-  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-    return res.status(400).json({ ok: false, error: 'Geçersiz video ID' });
+  const fallbackQuery = String(req.query.q || '').trim();
+  if (!/^[a-zA-Z0-9_-]{4,32}$/.test(videoId)) {
+    return res.status(400).json({ ok: false, error: 'Geçersiz parça ID' });
   }
 
   try {
-    const { url } = await resolveAudioUrl(videoId);
+    const resolved = await resolveAudio(videoId, fallbackQuery);
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
     };
@@ -129,27 +252,29 @@ app.get('/stream', async (req, res) => {
       headers.Range = req.headers.range;
     }
 
-    const upstream = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+    const upstream = await fetch(resolved.url, {
+      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+      headers,
+      signal: AbortSignal.timeout(18000),
+    });
     if (!upstream.ok && upstream.status !== 206) {
       streamCache.delete(videoId);
       return res.status(upstream.status).json({ ok: false, error: 'Akış alınamadı' });
     }
 
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'audio/mp4');
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || resolved.contentType || 'audio/mp4');
     res.setHeader('Cache-Control', 'public, max-age=1800');
-    const acceptRanges = upstream.headers.get('accept-ranges') || 'bytes';
-    res.setHeader('Accept-Ranges', acceptRanges);
+    res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
     const contentRange = upstream.headers.get('content-range');
     if (contentRange) res.setHeader('Content-Range', contentRange);
     const contentLength = upstream.headers.get('content-length');
     if (contentLength) res.setHeader('Content-Length', contentLength);
 
     res.status(upstream.status);
-    if (upstream.body) {
-      Readable.fromWeb(upstream.body).pipe(res);
-    } else {
-      res.end();
+    if (req.method === 'HEAD' || !upstream.body) {
+      return res.end();
     }
+    Readable.fromWeb(upstream.body).pipe(res);
   } catch (err) {
     if (!res.headersSent) {
       res.status(502).json({ ok: false, error: err?.message || 'Ses akışı hatası' });
