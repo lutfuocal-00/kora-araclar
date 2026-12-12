@@ -114,6 +114,7 @@ export default function KoraMusicTool({ theme = 'dark' }) {
   const lyricsScrollRef = useRef(null);
   const audioRef = useRef(null);
   const fileInputRef = useRef(null);
+  const lastStartedTrackIdRef = useRef('');
 
   const currentTrack = currentIdx >= 0 && currentIdx < queue.length ? queue[currentIdx] : null;
 
@@ -247,36 +248,47 @@ export default function KoraMusicTool({ theme = 'dark' }) {
     [bridgeUrl]
   );
 
-  // Şarkı çalma efekti
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
-
-    const src = resolveStreamSrc(currentTrack);
-    if (!src) {
-      setIsPlaying(false);
-      setIsLoadingAudio(false);
-      toast.info('Bu parça için Ses Köprüsü (Hugging Face) URL’si gerekli. Ayarlardan 1 dakikada bağlayabilirsin.');
-      setShowBridgeModal(true);
-      return;
-    }
-
-    setIsLoadingAudio(true);
-    setCurrentTime(0);
-    setDuration(currentTrack.durationSec || 0);
-    audio.src = src;
-    audio.volume = muted ? 0 : volume;
-    audio
-      .play()
-      .then(() => {
-        setIsPlaying(true);
-        setIsLoadingAudio(false);
-      })
-      .catch(() => {
+  const startTrackPlayback = useCallback(
+    (track) => {
+      const audio = audioRef.current;
+      if (!audio || !track) return;
+      const src = resolveStreamSrc(track);
+      if (!src) {
         setIsPlaying(false);
         setIsLoadingAudio(false);
-      });
-  }, [currentTrack?.id, resolveStreamSrc]);
+        toast.info('Bu parça için Ses Köprüsü URL’si gerekli.');
+        setShowBridgeModal(true);
+        return;
+      }
+      lastStartedTrackIdRef.current = track.id;
+      setIsLoadingAudio(true);
+      setCurrentTime(0);
+      setDuration(track.durationSec || 0);
+      audio.src = src;
+      audio.volume = muted ? 0 : volume;
+      audio.load();
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            setIsPlaying(true);
+            setIsLoadingAudio(false);
+          })
+          .catch(() => {
+            setIsPlaying(false);
+            setIsLoadingAudio(false);
+          });
+      }
+    },
+    [resolveStreamSrc, muted, volume]
+  );
+
+  // Şarkı çalma efekti (yalnızca tıklama dışı değişimlerde tetiklenir)
+  useEffect(() => {
+    if (!currentTrack) return;
+    if (lastStartedTrackIdRef.current === currentTrack.id) return;
+    startTrackPlayback(currentTrack);
+  }, [currentTrack?.id, startTrackPlayback]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -388,6 +400,7 @@ export default function KoraMusicTool({ theme = 'dark' }) {
   }
 
   function playTrackNow(track, listToQueue = null) {
+    startTrackPlayback(track);
     if (listToQueue && listToQueue.length > 0) {
       const idx = listToQueue.findIndex((t) => t.id === track.id);
       setQueue(listToQueue);
@@ -979,16 +992,16 @@ export default function KoraMusicTool({ theme = 'dark' }) {
             style={{
               background: `radial-gradient(circle at 22% 35%, ${ambientColors[0]} 0%, ${ambientColors[1]} 52%, #07090d 100%)`,
             }}
-            className="fixed inset-0 z-50 flex flex-col overflow-y-auto px-5 py-6 text-white sm:px-10 sm:py-8"
+            className="fixed inset-0 z-50 flex h-[100dvh] flex-col justify-between overflow-hidden px-4 py-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] text-white sm:px-10 sm:py-8"
           >
-            {/* Üst Kapatma / Küçültme Çubuğu (Videodaki gibi) */}
-            <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
-              <div className="w-10" />
+            {/* Üst Kapatma / Küçültme Çubuğu */}
+            <div className="mx-auto flex w-full max-w-6xl shrink-0 items-center justify-between">
+              <div className="w-8" />
               <button
                 type="button"
                 onClick={() => setIsFullscreen(false)}
                 title="Tam Ekrandan Çık"
-                className="group flex h-8 w-20 items-center justify-center"
+                className="group flex h-7 w-20 items-center justify-center"
               >
                 <span className="h-1.5 w-12 rounded-full bg-white/30 transition group-hover:w-16 group-hover:bg-white/60" />
               </button>
@@ -1001,14 +1014,14 @@ export default function KoraMusicTool({ theme = 'dark' }) {
               </button>
             </div>
 
-            {/* Ana 2 Sütunlu BitChord Düzeni */}
-            <div className="mx-auto my-auto grid w-full max-w-5xl grid-cols-1 items-center gap-8 py-4 md:grid-cols-2 md:gap-14">
-              {/* Sol Sütun: Büyük Albüm Kapağı + Alt Kontroller */}
+            {/* Ana 2 Sütunlu Düzen (Mobilde tek ekrana tam sığar) */}
+            <div className="mx-auto my-auto grid w-full max-w-5xl grid-cols-1 items-center gap-3 py-1 md:grid-cols-2 md:gap-14 md:py-4">
+              {/* Sol Sütun: Albüm Kapağı + Alt Kontroller */}
               <div className="flex flex-col items-center">
                 <motion.div
                   animate={{ scale: isPlaying ? 1 : 0.96 }}
                   transition={{ type: 'spring', stiffness: 220, damping: 24 }}
-                  className="aspect-square w-full max-w-[340px] overflow-hidden rounded-3xl bg-black/40 shadow-[0_30px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/15 sm:max-w-[410px]"
+                  className="aspect-square w-[44vw] max-w-[195px] overflow-hidden rounded-2xl bg-black/40 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/15 sm:max-w-[260px] md:w-full md:max-w-[400px] md:rounded-3xl"
                 >
                   {currentTrack.thumbnail ? (
                     <img
@@ -1024,44 +1037,45 @@ export default function KoraMusicTool({ theme = 'dark' }) {
                 </motion.div>
 
                 {/* Alt İkon Barı (Sözler / Çıkış / Sıra) */}
-                <div className="mt-7 flex items-center gap-5">
+                <div className="mt-3 flex items-center gap-3 md:mt-7 md:gap-5">
                   <button
                     type="button"
                     onClick={() => setFsPanel((p) => (p === 'lyrics' ? 'player' : 'lyrics'))}
                     title="Şarkı Sözleri"
-                    className={`rounded-2xl p-3 transition ${
+                    className={`rounded-xl p-2.5 transition md:rounded-2xl md:p-3 ${
                       fsPanel === 'lyrics'
                         ? 'bg-white text-black shadow-lg'
                         : 'bg-white/10 text-white/75 hover:bg-white/20 hover:text-white'
                     }`}
                   >
-                    <MessageSquareQuote className="h-5 w-5" />
+                    <MessageSquareQuote className="h-4 w-4 md:h-5 md:w-5" />
                   </button>
 
-                  <div className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold text-white/85 backdrop-blur">
+                  <div className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/85 backdrop-blur md:px-4 md:py-2 md:text-xs">
                     <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                    Arka Plan & Kilit Ekranı Hazır
+                    <span className="hidden sm:inline">Arka Plan & Kilit Ekranı Hazır</span>
+                    <span className="sm:hidden">Kilit Ekranı Hazır</span>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => setFsPanel((p) => (p === 'queue' ? 'player' : 'queue'))}
                     title="Çalma Sırası"
-                    className={`rounded-2xl p-3 transition ${
+                    className={`rounded-xl p-2.5 transition md:rounded-2xl md:p-3 ${
                       fsPanel === 'queue'
                         ? 'bg-white text-black shadow-lg'
                         : 'bg-white/10 text-white/75 hover:bg-white/20 hover:text-white'
                     }`}
                   >
-                    <ListMusic className="h-5 w-5" />
+                    <ListMusic className="h-4 w-4 md:h-5 md:w-5" />
                   </button>
                 </div>
               </div>
 
               {/* Sağ Sütun: Oynatıcı / Canlı Sözler / Sıra */}
-              <div className="flex min-h-[380px] flex-col justify-center">
+              <div className="flex min-h-0 flex-col justify-center md:min-h-[380px]">
                 {fsPanel === 'lyrics' ? (
-                  <div className="flex h-[430px] flex-col">
+                  <div className="flex h-[36dvh] flex-col md:h-[430px]">
                     <div className="mb-3 flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-widest text-white/50">
                         Canlı Sözler
@@ -1113,7 +1127,7 @@ export default function KoraMusicTool({ theme = 'dark' }) {
                     </div>
                   </div>
                 ) : fsPanel === 'queue' ? (
-                  <div className="flex h-[430px] flex-col">
+                  <div className="flex h-[36dvh] flex-col md:h-[430px]">
                     <div className="mb-3 flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-widest text-white/50">
                         Çalma Sırası ({queue.length})
@@ -1150,13 +1164,13 @@ export default function KoraMusicTool({ theme = 'dark' }) {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-6">
-                    <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-3 md:space-y-6">
+                    <div className="flex items-start justify-between gap-3 md:gap-4">
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold uppercase tracking-wider text-white/55">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-white/55 md:text-xs">
                           Şu An Çalıyor
                         </div>
-                        <h2 className="mt-1 truncate text-2xl font-extrabold tracking-tight sm:text-3xl">
+                        <h2 className="mt-0.5 truncate text-xl font-extrabold tracking-tight md:mt-1 md:text-3xl">
                           {currentTrack.title}
                         </h2>
                         <p className="truncate text-base font-medium text-white/70">
