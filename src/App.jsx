@@ -37,6 +37,7 @@ const PasswordBreachTool = lazy(() => import('./tools/PasswordBreachTool'));
 const FileVaultTool = lazy(() => import('./tools/FileVaultTool'));
 const CurrencyGoldTool = lazy(() => import('./tools/CurrencyGoldTool'));
 const KoraDropTool = lazy(() => import('./tools/KoraDropTool'));
+const KoraMusicTool = lazy(() => import('./tools/KoraMusicTool'));
 const VoiceRoomApp = lazy(() => import('./components/VoiceRoomApp'));
 const SnowOverlay = lazy(() => import('./components/SnowOverlay'));
 
@@ -121,6 +122,7 @@ const TOOL_COMPONENTS = {
   color: ColorTool,
   speedtest: SpeedTestTool,
   drop: KoraDropTool,
+  muzik: KoraMusicTool,
   ses: VoiceRoomApp,
 };
 
