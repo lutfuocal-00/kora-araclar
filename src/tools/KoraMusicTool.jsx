@@ -494,8 +494,36 @@ export default function KoraMusicTool({ theme = 'dark' }) {
         ref={audioRef}
         playsInline
         preload="auto"
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || currentTrack?.durationSec || 0)}
+        onTimeUpdate={(e) => {
+          const ct = e.currentTarget.currentTime || 0;
+          setCurrentTime(ct);
+          const rawDur = e.currentTarget.duration;
+          const trackDur = currentTrack?.durationSec || 0;
+          const bestDur = Math.max(
+            trackDur,
+            Number.isFinite(rawDur) && (trackDur === 0 || rawDur >= trackDur * 0.7) ? rawDur : 0,
+            ct
+          );
+          if (bestDur > 0) setDuration(bestDur);
+        }}
+        onLoadedMetadata={(e) => {
+          const rawDur = e.currentTarget.duration;
+          const trackDur = currentTrack?.durationSec || 0;
+          const bestDur = Math.max(
+            trackDur,
+            Number.isFinite(rawDur) && (trackDur === 0 || rawDur >= trackDur * 0.7) ? rawDur : 0
+          );
+          setDuration(bestDur);
+        }}
+        onDurationChange={(e) => {
+          const rawDur = e.currentTarget.duration;
+          const trackDur = currentTrack?.durationSec || 0;
+          const bestDur = Math.max(
+            trackDur,
+            Number.isFinite(rawDur) && (trackDur === 0 || rawDur >= trackDur * 0.7) ? rawDur : 0
+          );
+          if (bestDur > 0) setDuration(bestDur);
+        }}
         onEnded={handleNext}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
