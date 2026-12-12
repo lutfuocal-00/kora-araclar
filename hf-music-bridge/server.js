@@ -101,7 +101,9 @@ async function resolveSoundCloudStreamByQuery(query) {
   const clientId = await getSoundCloudClientId();
   if (!clientId) return null;
   const tracks = await searchSoundCloud(query);
-  for (const t of tracks.slice(0, 3)) {
+  // 30 sn önizlemeler yerine tam şarkıları (45sn+) öne al
+  const sorted = [...tracks].sort((a, b) => (b.durationSec >= 45 ? 1 : 0) - (a.durationSec >= 45 ? 1 : 0));
+  for (const t of sorted.slice(0, 4)) {
     try {
       const sep = t.transcodingUrl.includes('?') ? '&' : '?';
       const r = await fetch(`${t.transcodingUrl}${sep}client_id=${clientId}`, {
@@ -109,7 +111,7 @@ async function resolveSoundCloudStreamByQuery(query) {
       });
       if (!r.ok) continue;
       const j = await r.json();
-      if (j?.url) {
+      if (j?.url && !j.url.includes('/preview/')) {
         const entry = { url: j.url, contentType: 'audio/mpeg', ts: Date.now() };
         streamCache.set(cacheKey, entry);
         return entry;
@@ -244,7 +246,7 @@ app.get('/stream', async (req, res) => {
   }
 
   try {
-    const resolved = await resolveAudio(videoId, fallbackQuery);
+    let resolved = await resolveAudio(videoId, fallbackQuery);
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
     };
@@ -252,11 +254,27 @@ app.get('/stream', async (req, res) => {
       headers.Range = req.headers.range;
     }
 
-    const upstream = await fetch(resolved.url, {
+    let upstream = await fetch(resolved.url, {
       method: req.method === 'HEAD' ? 'HEAD' : 'GET',
       headers,
       signal: AbortSignal.timeout(18000),
     });
+
+    // YouTube googlevideo 403 döndürürse otomatik SoundCloud yedeğine düş ve önbelleğe al
+    if (!upstream.ok && upstream.status !== 206 && fallbackQuery) {
+      streamCache.delete(videoId);
+      const scFallback = await resolveSoundCloudStreamByQuery(fallbackQuery);
+      if (scFallback) {
+        resolved = scFallback;
+        streamCache.set(videoId, scFallback);
+        upstream = await fetch(resolved.url, {
+          method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+          headers,
+          signal: AbortSignal.timeout(18000),
+        });
+      }
+    }
+
     if (!upstream.ok && upstream.status !== 206) {
       streamCache.delete(videoId);
       return res.status(upstream.status).json({ ok: false, error: 'Akış alınamadı' });
