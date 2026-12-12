@@ -34,7 +34,11 @@ const toast = {
 
 const BRIDGE_STORAGE_KEY = 'kora_music_bridge_url_v1';
 const FAVORITES_STORAGE_KEY = 'kora_music_favorites_v1';
-const DEFAULT_BRIDGE_URL = (import.meta.env.VITE_MUSIC_BRIDGE_URL || '').trim().replace(/\/+$/, '');
+const DEFAULT_BRIDGE_URL = (
+  import.meta.env.VITE_MUSIC_BRIDGE_URL || 'https://kora-music-bridge.onrender.com'
+)
+  .trim()
+  .replace(/\/+$/, '');
 
 const QUICK_GENRES = [
   'Türkçe Pop',
@@ -112,8 +116,11 @@ export default function KoraMusicTool({ theme = 'dark' }) {
 
   const currentTrack = currentIdx >= 0 && currentIdx < queue.length ? queue[currentIdx] : null;
 
-  // Başlangıçta popüler parçaları getir
+  // Başlangıçta köprüyü sessizce uyandır ve popüler parçaları getir
   useEffect(() => {
+    if (bridgeUrl) {
+      fetch(`${bridgeUrl}/health`, { signal: AbortSignal.timeout(8000) }).catch(() => {});
+    }
     handleSearch('Türkçe Hit Müzik', true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
