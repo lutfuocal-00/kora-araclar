@@ -153,16 +153,6 @@ export const TOOLS_LIST = [
     desc: 'Aynı Wi-Fi veya 4 haneli kodla fotoğraf, 4K video ve dosyaları sunucuya yüklemeden orijinal kalitede cihazdan cihaza gönderin.',
   },
   {
-    id: 'muzik',
-    slug: '/kora-muzik',
-    name: 'Kora Müzik (Reklamsız & Canlı Sözler)',
-    short: 'Kora Müzik',
-    category: 'GÜNLÜK ARAÇ',
-    tag: 'Tam Ekran / Karaoke',
-    accent: '#10B981',
-    desc: 'Reklamsız müzik dinleyin, canlı senkronize şarkı sözlerini tam ekranda takip edin ve mobilde kilit ekranında kesintisiz çalın.',
-  },
-  {
     id: 'ses',
     slug: '/ses',
     name: 'Kora Ses (Anlık Sesli Oda & Sohbet)',
