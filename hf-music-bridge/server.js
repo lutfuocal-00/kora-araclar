@@ -93,31 +93,55 @@ async function searchSoundCloud(query) {
     .filter((t) => t.transcodingUrl);
 }
 
+function cleanSearchQuery(q) {
+  return String(q || '')
+    .replace(/\(official.*?\)/gi, '')
+    .replace(/\[official.*?\]/gi, '')
+    .replace(/\(audio.*?\)/gi, '')
+    .replace(/\(lyrics.*?\)/gi, '')
+    .replace(/official\s*(music\s*)?video/gi, '')
+    .replace(/\s*-\s*Topic$/gi, '')
+    .replace(/[|•]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function resolveSoundCloudStreamByQuery(query) {
-  const cacheKey = `scq:${query.toLowerCase()}`;
+  const cleaned = cleanSearchQuery(query);
+  if (!cleaned) return null;
+  const cacheKey = `scq:${cleaned.toLowerCase()}`;
   const cached = streamCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached;
 
   const clientId = await getSoundCloudClientId();
   if (!clientId) return null;
-  const tracks = await searchSoundCloud(query);
-  // 30 sn önizlemeler yerine tam şarkıları (45sn+) öne al
-  const sorted = [...tracks].sort((a, b) => (b.durationSec >= 45 ? 1 : 0) - (a.durationSec >= 45 ? 1 : 0));
-  for (const t of sorted.slice(0, 4)) {
-    try {
-      const sep = t.transcodingUrl.includes('?') ? '&' : '?';
-      const r = await fetch(`${t.transcodingUrl}${sep}client_id=${clientId}`, {
-        signal: AbortSignal.timeout(4000),
-      });
-      if (!r.ok) continue;
-      const j = await r.json();
-      if (j?.url && !j.url.includes('/preview/')) {
-        const entry = { url: j.url, contentType: 'audio/mpeg', ts: Date.now() };
-        streamCache.set(cacheKey, entry);
-        return entry;
+
+  // Tam sorgu bulamazsa ilk 3 kelimeyle (örn. "Müslüm Gürses Affet") tekrar dene
+  const queriesToTry = [cleaned];
+  const words = cleaned.split(' ').filter((w) => w !== '-');
+  if (words.length > 3) {
+    queriesToTry.push(words.slice(0, 3).join(' '));
+  }
+
+  for (const qTry of queriesToTry) {
+    const tracks = await searchSoundCloud(qTry);
+    const sorted = [...tracks].sort((a, b) => (b.durationSec >= 45 ? 1 : 0) - (a.durationSec >= 45 ? 1 : 0));
+    for (const t of sorted.slice(0, 4)) {
+      try {
+        const sep = t.transcodingUrl.includes('?') ? '&' : '?';
+        const r = await fetch(`${t.transcodingUrl}${sep}client_id=${clientId}`, {
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (j?.url && !j.url.includes('/preview/')) {
+          const entry = { url: j.url, contentType: 'audio/mpeg', ts: Date.now() };
+          streamCache.set(cacheKey, entry);
+          return entry;
+        }
+      } catch {
+        // try next
       }
-    } catch {
-      // try next
     }
   }
   return null;

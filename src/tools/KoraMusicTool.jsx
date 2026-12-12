@@ -236,7 +236,9 @@ export default function KoraMusicTool({ theme = 'dark' }) {
       if (track.source === 'audius' && track.streamUrl) return track.streamUrl;
       if ((track.source === 'youtube' || track.source === 'bridge') && bridgeUrl) {
         const vid = track.videoId || String(track.id).replace(/^yt:/, '');
-        const cleanQ = `${track.title || ''} ${String(track.artist || '').replace(/\s*-\s*Topic$/i, '')}`.trim();
+        const titleClean = String(track.title || '').replace(/\(.*?\)|\[.*?\]/g, '').trim();
+        const artistClean = String(track.artist || '').replace(/\s*-\s*Topic$/i, '').trim();
+        const cleanQ = titleClean.includes(' - ') ? titleClean : `${titleClean} ${artistClean}`.trim();
         return `${bridgeUrl}/stream?id=${encodeURIComponent(vid)}&q=${encodeURIComponent(cleanQ)}`;
       }
       if (track.streamUrl) return track.streamUrl;
