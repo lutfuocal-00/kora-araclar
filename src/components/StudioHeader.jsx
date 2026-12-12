@@ -211,7 +211,7 @@ export default function StudioHeader({
             : 'border-black/10 bg-white/70 shadow-[0_12px_36px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.85)]'
         }`}
       >
-        {/* Left: Back to Vitrin when inside a tool, otherwise Tümü pill on desktop */}
+        {/* Left: Back to Vitrin / All + TR/EN Language toggle */}
         <div className="flex items-center justify-start gap-1.5">
           <AnimatePresence mode="popLayout" initial={false}>
             {activeTool ? (
@@ -224,7 +224,7 @@ export default function StudioHeader({
                 transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                 onClick={() => onSelectView('drum')}
                 aria-label={L('3D Vitrine Dön', 'Back to 3D Showcase')}
-                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors sm:px-3.5 ${
+                className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors sm:px-3.5 ${
                   theme === 'dark'
                     ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
                     : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
@@ -242,7 +242,7 @@ export default function StudioHeader({
                 exit={{ opacity: 0, x: -10, scale: 0.9 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                 onClick={() => onSelectView(activeView === 'all' ? 'drum' : 'all')}
-                className={`hidden h-9 cursor-pointer items-center rounded-full border px-4 text-xs font-medium transition-colors lg:inline-flex ${
+                className={`hidden h-9 shrink-0 cursor-pointer items-center rounded-full border px-4 text-xs font-medium transition-colors lg:inline-flex ${
                   activeView === 'all'
                     ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-primary)]'
                     : theme === 'dark'
@@ -254,6 +254,20 @@ export default function StudioHeader({
               </motion.button>
             )}
           </AnimatePresence>
+          <button
+            type="button"
+            onClick={toggleLang}
+            aria-label={L('Dili Değiştir (TR/EN)', 'Switch Language (TR/EN)')}
+            title={L('Switch to English', 'Türkçeye Geç')}
+            className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold tracking-wide transition-colors ${
+              theme === 'dark'
+                ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
+                : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5 opacity-80" />
+            <span>{lang.toUpperCase()}</span>
+          </button>
         </div>
 
         {/* Center: Dynamic Island Tool Title or Kora Araçlar Brand */}
@@ -320,22 +334,8 @@ export default function StudioHeader({
           )}
         </AnimatePresence>
 
-        {/* Right: Search (always) + Settings (desktop only, since mobile has Settings in bottom bar) */}
+        {/* Right: Search (always) + Settings */}
         <div className="flex items-center justify-end gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={toggleLang}
-            aria-label={L('Dili Değiştir (TR/EN)', 'Switch Language (TR/EN)')}
-            title={L('Switch to English', 'Türkçeye Geç')}
-            className={`inline-flex h-9 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold tracking-wide transition-colors ${
-              theme === 'dark'
-                ? 'border-white/15 bg-white/10 text-white hover:bg-white/20'
-                : 'border-black/10 bg-black/5 text-[#121212] hover:bg-black/10'
-            }`}
-          >
-            <Globe className="h-3.5 w-3.5 opacity-80" />
-            <span>{lang.toUpperCase()}</span>
-          </button>
           {onOpenSearch && (
             <button
               type="button"

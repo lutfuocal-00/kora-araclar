@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { EN_PHRASES, translateDynamicEn } from './enDictionary.js';
 
 const LANG_STORAGE_KEY = 'kora-lang-v1';
 
@@ -145,135 +146,6 @@ export function getLocalizedTool(tool, lang) {
   return en ? { ...tool, ...en } : tool;
 }
 
-// Tüm araç ve modallar için kapsamlı TR -> EN UI sözlüğü
-const EN_PHRASES = {
-  'YENİ': 'NEW',
-  '● Hazır': '● Ready',
-  'Cihaz İçi': 'On-Device',
-  'Anında': 'Instant',
-  'Telefon': 'Phone',
-  // Genel / Modallar
-  'Kapat': 'Close',
-  'Kaydet': 'Save',
-  'İptal': 'Cancel',
-  'Sil': 'Delete',
-  'Kopyala': 'Copy',
-  'Kopyalandı': 'Copied',
-  'İndir': 'Download',
-  'Temizle': 'Clear',
-  'Gönder': 'Send',
-  'Yenile': 'Refresh',
-  'Geri': 'Back',
-  'İleri': 'Forward',
-  'Ara': 'Search',
-  'Sıfırla': 'Reset',
-  'Uygula': 'Apply',
-  'Hazır': 'Ready',
-  'Yükleniyor...': 'Loading...',
-  'Bekle...': 'Please wait...',
-  'Açık': 'On',
-  'Kapalı': 'Off',
-  'Evet': 'Yes',
-  'Hayır': 'No',
-  'Tamam': 'OK',
-  'Anladım': 'Got it',
-  'Tarayıcı İçi': 'In-Browser',
-  'Ücretsiz': 'Free',
-  'Reklamsız': 'Ad-Free',
-  'Hata / Fikir Bildir': 'Report Bug / Idea',
-  'Araç Öner': 'Suggest Tool',
-  'Kora Mührü': 'Kora Seal',
-  'Renkler & Tema': 'Colors & Theme',
-
-  // Hesap & Arkadaşlar (AccountDrawer)
-  'Giriş Yap': 'Sign In',
-  'Hesap Oluştur': 'Create Account',
-  'Çıkış Yap': 'Sign Out',
-  'Kullanıcı Adı': 'Username',
-  'Şifre': 'Password',
-  'Profil': 'Profile',
-  'Arkadaşlar': 'Friends',
-  'Arkadaş Ekle': 'Add Friend',
-  'Arkadaşlık İstekleri': 'Friend Requests',
-  'Özel ID Kopyala': 'Copy Friend ID',
-  'Mesaj Gönder': 'Send Message',
-  'Sese Davet Et': 'Invite to Voice',
-  'Profil Fotoğrafı': 'Profile Photo',
-  'Arka Plan Rengi': 'Background Color',
-  'Durumumu Gizle': 'Hide My Status',
-  'Çevrimiçi': 'Online',
-  'Seste': 'In Voice',
-  'Şifreyi Güncelle': 'Update Password',
-  'Eski Şifre': 'Current Password',
-  'Yeni Şifre': 'New Password',
-  'Giriş yapmak isteğe bağlıdır; tüm araçları ve ses odalarını misafir olarak da kullanabilirsin.':
-    'Signing in is optional; you can use all tools and voice rooms as a guest.',
-
-  // Kora Drop
-  'Sunucusuz · DTLS': 'Serverless · DTLS',
-  '1. GÖNDERİLECEKLER': '1. FILES TO SEND',
-  '2. CİHAZ SEÇ': '2. SELECT DEVICE',
-  'Galeri (Foto / Video)': 'Gallery (Photo / Video)',
-  'Dosya Seç': 'Choose Files',
-  'Hızlı metin / link...': 'Quick text / link...',
-  'Farklı Ağda mısın? Oda Kodu / Link': 'Different Network? Room Code / Link',
-  'Arkadaş Davet Et': 'Invite Friend',
-  'Orijinal Kalite': 'Original Quality',
-  'Cihaz Aranıyor...': 'Searching for Devices...',
-
-  // Kora Ses
-  'Yeni Oda Kur': 'Create New Room',
-  'Odaya Katıl': 'Join Room',
-  'Oda Kodu': 'Room Code',
-  'Adın': 'Your Name',
-  'Mikrofon İzni Ver': 'Enable Microphone',
-  'Mikrofonu Aç': 'Unmute Mic',
-  'Mikrofonu Kapat': 'Mute Mic',
-  'Kulaklık': 'Deafen',
-  'Bas-Konuş (Boşluk)': 'Push-to-Talk (Space)',
-  'Görüntü': 'Video',
-  'Ekran': 'Screen',
-  'Efekt': 'Effects',
-  'Müzik': 'Music',
-  'Popup': 'Popup',
-  'Çık': 'Leave',
-  'Ses & Oda': 'Audio & Room',
-  'Ses Tahtası': 'Soundboard',
-  '+ Ses Ekle': '+ Add Sound',
-  'Anlık Sohbet': 'Live Chat',
-  'Mesaj veya link yaz...': 'Type a message or link...',
-  'Davet': 'Invite',
-  'Gürültü Azalt': 'Noise Suppression',
-  'Yankı Önle': 'Echo Cancellation',
-  'Oto Denge': 'Auto Gain',
-  'Genel Çıkış Ses': 'Master Output Volume',
-  'Mikrofon Kazancı': 'Mic Gain',
-
-  // Araçlar içi ortak başlıklar & butonlar
-  'Girdi': 'Input',
-  'Çıktı': 'Output',
-  'İşlem': 'Process',
-  'Analiz Et': 'Analyze',
-  'Oluştur': 'Generate',
-  'Şifrele': 'Encrypt',
-  'Çöz': 'Decrypt',
-  'Sıkıştır': 'Compress',
-  'Birleştir': 'Merge',
-  'Böl': 'Split',
-  'Testi Başlat': 'Start Test',
-  'İndirme': 'Download',
-  'Yükleme': 'Upload',
-  'Gecikme (Ping)': 'Latency (Ping)',
-  'Parola Üret': 'Generate Password',
-  'Sızıntı Kontrolü': 'Breach Check',
-  'Meta Verileri Temizle': 'Clean Metadata',
-  'Dosya Seç veya Sürükle': 'Select or Drop File',
-  'Fotoğraf Seç': 'Select Photo',
-  'PDF Seç': 'Select PDF',
-  'QR Kod Oluştur': 'Generate QR Code',
-  'Döviz & Altın': 'Currency & Gold',
-};
-
 const origTextMap = new WeakMap();
 const origAttrMap = new WeakMap();
 const translatedTextNodes = new WeakSet();
@@ -285,7 +157,7 @@ function translateTextValue(raw, lang) {
   const trimmed = raw.trim();
   if (!trimmed) return raw;
   if (lang === 'en') {
-    const mapped = EN_PHRASES[trimmed];
+    const mapped = EN_PHRASES[trimmed] || translateDynamicEn(trimmed);
     if (mapped) {
       return raw.replace(trimmed, mapped);
     }
