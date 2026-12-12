@@ -560,7 +560,7 @@ export default function App() {
     setMeta('meta[property="og:description"]', 'content', desc);
     setMeta('meta[property="og:url"]', 'content', `${SITE_ORIGIN}${path}`);
     setMeta('link[rel="canonical"]', 'href', `${SITE_ORIGIN}${path}`);
-  }, [activeView, currentMeta]);
+  }, [activeView, currentMeta, lang, L]);
   const currentControl = siteConfig.toolControls?.[activeView] || {};
   const ActiveToolComponent =
     currentMeta && currentControl.visibility !== 'hidden'

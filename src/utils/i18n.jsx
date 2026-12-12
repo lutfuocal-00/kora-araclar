@@ -147,6 +147,11 @@ export function getLocalizedTool(tool, lang) {
 
 // Tüm araç ve modallar için kapsamlı TR -> EN UI sözlüğü
 const EN_PHRASES = {
+  'YENİ': 'NEW',
+  '● Hazır': '● Ready',
+  'Cihaz İçi': 'On-Device',
+  'Anında': 'Instant',
+  'Telefon': 'Phone',
   // Genel / Modallar
   'Kapat': 'Close',
   'Kaydet': 'Save',
@@ -271,6 +276,8 @@ const EN_PHRASES = {
 
 const origTextMap = new WeakMap();
 const origAttrMap = new WeakMap();
+const translatedTextNodes = new WeakSet();
+const translatedAttrEls = new WeakSet();
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT']);
 
 function translateTextValue(raw, lang) {
@@ -293,16 +300,19 @@ function applyDomTranslation(root, lang) {
   while (node) {
     const parent = node.parentElement;
     if (parent && !SKIP_TAGS.has(parent.tagName) && !parent.closest('[data-no-translate]')) {
-      if (!origTextMap.has(node)) {
-        origTextMap.set(node, node.nodeValue);
-      }
-      const orig = origTextMap.get(node);
       if (lang === 'tr') {
-        if (node.nodeValue !== orig) node.nodeValue = orig;
+        if (translatedTextNodes.has(node) && origTextMap.has(node)) {
+          const orig = origTextMap.get(node);
+          if (node.nodeValue !== orig) node.nodeValue = orig;
+          translatedTextNodes.delete(node);
+        }
       } else {
-        const nextVal = translateTextValue(orig, 'en');
-        if (nextVal !== orig && node.nodeValue !== nextVal) {
+        const cur = node.nodeValue;
+        const nextVal = translateTextValue(cur, 'en');
+        if (nextVal !== cur) {
+          if (!origTextMap.has(node)) origTextMap.set(node, cur);
           node.nodeValue = nextVal;
+          translatedTextNodes.add(node);
         }
       }
     }
@@ -312,24 +322,37 @@ function applyDomTranslation(root, lang) {
   const els = root.querySelectorAll ? root.querySelectorAll('[placeholder],[title],[aria-label]') : [];
   for (const el of els) {
     if (el.closest('[data-no-translate]')) continue;
-    if (!origAttrMap.has(el)) {
-      origAttrMap.set(el, {
-        placeholder: el.getAttribute('placeholder'),
-        title: el.getAttribute('title'),
-        ariaLabel: el.getAttribute('aria-label'),
-      });
-    }
-    const orig = origAttrMap.get(el);
-    for (const [key, attr] of [
-      ['placeholder', 'placeholder'],
-      ['title', 'title'],
-      ['ariaLabel', 'aria-label'],
-    ]) {
-      const base = orig[key];
-      if (!base) continue;
-      const target = lang === 'tr' ? base : translateTextValue(base, 'en');
-      if (el.getAttribute(attr) !== target) {
-        el.setAttribute(attr, target);
+    if (lang === 'tr') {
+      if (translatedAttrEls.has(el) && origAttrMap.has(el)) {
+        const orig = origAttrMap.get(el);
+        for (const [key, attr] of [
+          ['placeholder', 'placeholder'],
+          ['title', 'title'],
+          ['ariaLabel', 'aria-label'],
+        ]) {
+          if (orig[key] && el.getAttribute(attr) !== orig[key]) {
+            el.setAttribute(attr, orig[key]);
+          }
+        }
+        translatedAttrEls.delete(el);
+      }
+    } else {
+      for (const [key, attr] of [
+        ['placeholder', 'placeholder'],
+        ['title', 'title'],
+        ['ariaLabel', 'aria-label'],
+      ]) {
+        const cur = el.getAttribute(attr);
+        if (!cur) continue;
+        const nextVal = translateTextValue(cur, 'en');
+        if (nextVal !== cur) {
+          const prevOrig = origAttrMap.get(el) || {};
+          if (!prevOrig[key]) {
+            origAttrMap.set(el, { ...prevOrig, [key]: cur });
+          }
+          el.setAttribute(attr, nextVal);
+          translatedAttrEls.add(el);
+        }
       }
     }
   }
