@@ -71,7 +71,7 @@ async function getSoundCloudClientId() {
 async function searchSoundCloud(query) {
   const clientId = await getSoundCloudClientId();
   if (!clientId) return [];
-  const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${clientId}&limit=10`;
+  const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${clientId}&limit=12`;
   const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
   if (!res.ok) return [];
   const json = await res.json();
@@ -80,6 +80,10 @@ async function searchSoundCloud(query) {
     .filter((t) => t?.id && Array.isArray(t?.media?.transcodings))
     .map((t) => {
       const prog = t.media.transcodings.find((tr) => tr.format?.protocol === 'progressive');
+      const hlsMp3 = t.media.transcodings.find(
+        (tr) => tr.format?.protocol === 'hls' && tr.format?.mime_type?.includes('mpeg')
+      );
+      const chosen = prog || hlsMp3;
       return {
         id: `sc:${t.id}`,
         source: 'soundcloud',
@@ -87,7 +91,8 @@ async function searchSoundCloud(query) {
         artist: t.user?.username || 'SoundCloud',
         durationSec: Math.round((t.duration || 0) / 1000),
         thumbnail: (t.artwork_url || t.user?.avatar_url || '').replace('-large', '-t500x500'),
-        transcodingUrl: prog?.url || '',
+        transcodingUrl: chosen?.url || '',
+        isHls: !prog && Boolean(hlsMp3),
       };
     })
     .filter((t) => t.transcodingUrl);
@@ -262,6 +267,47 @@ app.get('/search', async (req, res) => {
   }
 });
 
+async function pipeHlsPlaylist(m3u8Url, req, res) {
+  const plRes = await fetch(m3u8Url, { signal: AbortSignal.timeout(8000) });
+  if (!plRes.ok) {
+    return res.status(plRes.status).json({ ok: false, error: 'HLS listesi alınamadı' });
+  }
+  const text = await plRes.text();
+  const segments = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'))
+    .map((l) => (l.startsWith('http') ? l : new URL(l, m3u8Url).toString()));
+
+  if (!segments.length) {
+    return res.status(502).json({ ok: false, error: 'HLS parçaları boş' });
+  }
+
+  res.setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Cache-Control', 'public, max-age=1800');
+  res.status(200);
+  if (req.method === 'HEAD') return res.end();
+
+  let aborted = false;
+  req.on('close', () => {
+    aborted = true;
+  });
+
+  for (const segUrl of segments) {
+    if (aborted || res.writableEnded) break;
+    try {
+      const segRes = await fetch(segUrl, { signal: AbortSignal.timeout(10000) });
+      if (!segRes.ok || !segRes.body) continue;
+      const buf = Buffer.from(await segRes.arrayBuffer());
+      if (aborted || res.writableEnded) break;
+      res.write(buf);
+    } catch {
+      break;
+    }
+  }
+  if (!res.writableEnded) res.end();
+}
+
 app.get('/stream', async (req, res) => {
   const videoId = String(req.query.id || '').trim();
   const fallbackQuery = String(req.query.q || '').trim();
@@ -271,6 +317,10 @@ app.get('/stream', async (req, res) => {
 
   try {
     let resolved = await resolveAudio(videoId, fallbackQuery);
+    if (resolved.isHls) {
+      return await pipeHlsPlaylist(resolved.url, req, res);
+    }
+
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
     };
@@ -291,6 +341,9 @@ app.get('/stream', async (req, res) => {
       if (scFallback) {
         resolved = scFallback;
         streamCache.set(videoId, scFallback);
+        if (resolved.isHls) {
+          return await pipeHlsPlaylist(resolved.url, req, res);
+        }
         upstream = await fetch(resolved.url, {
           method: req.method === 'HEAD' ? 'HEAD' : 'GET',
           headers,
