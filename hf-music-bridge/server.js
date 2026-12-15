@@ -1,8 +1,10 @@
 import express from 'express';
+import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Readable } from 'node:stream';
 import fs from 'node:fs';
+import { WebSocketServer } from 'ws';
 
 const execFileAsync = promisify(execFile);
 const app = express();
@@ -398,6 +400,68 @@ app.get('/stream', async (req, res) => {
   }
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Kora Müzik Ses Köprüsü çalışıyor: http://0.0.0.0:${PORT}`);
+const server = http.createServer(app);
+const dropWss = new WebSocketServer({ server, path: '/drop-ws', maxPayload: 1024 * 1024 });
+const dropSockets = new Map();
+
+dropWss.on('connection', (ws, req) => {
+  const url = new URL(req.url || '/', 'http://localhost');
+  const peerId = String(url.searchParams.get('peerId') || '').trim().slice(0, 40);
+  if (!peerId || !/^[a-zA-Z0-9_-]{6,40}$/.test(peerId)) {
+    ws.close(1008, 'Invalid peerId');
+    return;
+  }
+  dropSockets.set(peerId, ws);
+  ws.isAlive = true;
+  ws.activeTarget = '';
+
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
+  ws.on('message', (data, isBinary) => {
+    if (!isBinary) {
+      let msg;
+      try {
+        msg = JSON.parse(data.toString('utf8'));
+      } catch {
+        return;
+      }
+      if (msg?.type === 'ping') return;
+      const to = typeof msg?.toPeerId === 'string' ? msg.toPeerId.trim() : ws.activeTarget;
+      if (to) ws.activeTarget = to;
+      const targetWs = dropSockets.get(to);
+      if (targetWs && targetWs.readyState === 1) {
+        targetWs.activeTarget = peerId;
+        targetWs.send(JSON.stringify({ ...msg, fromPeerId: peerId }), { binary: false });
+      }
+    } else if (ws.activeTarget) {
+      const targetWs = dropSockets.get(ws.activeTarget);
+      if (targetWs && targetWs.readyState === 1) {
+        targetWs.send(data, { binary: true });
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    if (dropSockets.get(peerId) === ws) {
+      dropSockets.delete(peerId);
+    }
+  });
+});
+
+setInterval(() => {
+  for (const [pid, ws] of dropSockets.entries()) {
+    if (!ws.isAlive) {
+      ws.terminate();
+      dropSockets.delete(pid);
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 20000);
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Kora Köprüsü çalışıyor (HTTP + Drop WS): http://0.0.0.0:${PORT}`);
 });
