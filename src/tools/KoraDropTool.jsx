@@ -176,6 +176,46 @@ const ICE_CONFIG = {
 
 const CHUNK_SIZE = 16 * 1024;
 const READ_BLOCK_SIZE = 4 * 1024 * 1024;
+const RELAY_WS_URL = 'wss://kora-music-bridge.onrender.com/drop-ws';
+
+function createRelayChannelAdapter(ws, targetPeerId) {
+  const listeners = new Map();
+  const adapter = {
+    binaryType: 'arraybuffer',
+    isRelay: true,
+    get readyState() {
+      return ws && ws.readyState === WebSocket.OPEN ? 'open' : 'closed';
+    },
+    get bufferedAmount() {
+      return ws ? ws.bufferedAmount : 0;
+    },
+    send(data) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (typeof data === 'string') {
+        try {
+          const parsed = JSON.parse(data);
+          ws.send(JSON.stringify({ ...parsed, toPeerId: targetPeerId }));
+        } catch {
+          ws.send(data);
+        }
+      } else {
+        ws.send(data);
+      }
+    },
+    close() {},
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    _emit(type, ev) {
+      listeners.get(type)?.forEach((fn) => fn(ev));
+    },
+  };
+  return adapter;
+}
 
 export default function KoraDropTool() {
   const [identity] = useState(detectDeviceIdentity);
@@ -253,6 +293,9 @@ export default function KoraDropTool() {
   const pcMapRef = useRef(new Map());
   const pendingIceRef = useRef(new Map());
   const dcRef = useRef(null);
+  const relayWsRef = useRef(null);
+  const relayChannelsRef = useRef(new Map());
+  const relayFallbackTimerRef = useRef(null);
   const wakeLockRef = useRef(null);
   const transferStartedAtRef = useRef(0);
   const transferCancelRef = useRef(false);
@@ -972,6 +1015,69 @@ export default function KoraDropTool() {
     };
   }, [createPeerConnection, identity.device, identity.peerId, postSignal]);
 
+  // WebSocket aktarım köprüsü (aynı Wi-Fi / strict NAT P2P'yi engellerse otomatik devreye girer)
+  useEffect(() => {
+    let alive = true;
+    let retryTimer = null;
+    let activeRelayPeer = '';
+
+    const connect = () => {
+      if (!alive) return;
+      try {
+        const ws = new WebSocket(`${RELAY_WS_URL}?peerId=${encodeURIComponent(identity.peerId)}`);
+        ws.binaryType = 'arraybuffer';
+        relayWsRef.current = ws;
+
+        ws.onmessage = (ev) => {
+          if (typeof ev.data === 'string') {
+            let msg;
+            try {
+              msg = JSON.parse(ev.data);
+            } catch {
+              return;
+            }
+            const fromId = msg?.fromPeerId;
+            if (!fromId) return;
+            activeRelayPeer = fromId;
+            let ch = relayChannelsRef.current.get(fromId);
+            if (!ch) {
+              ch = createRelayChannelAdapter(ws, fromId);
+              relayChannelsRef.current.set(fromId, ch);
+              setupDataChannel(ch, fromId, msg.peerName || 'Cihaz', false);
+            }
+            ch.onmessage?.({ data: ev.data });
+          } else if (activeRelayPeer) {
+            const ch = relayChannelsRef.current.get(activeRelayPeer);
+            ch?.onmessage?.({ data: ev.data });
+          }
+        };
+
+        ws.onclose = () => {
+          if (relayWsRef.current === ws) relayWsRef.current = null;
+          relayChannelsRef.current.clear();
+          if (alive) retryTimer = setTimeout(connect, 3500);
+        };
+        ws.onerror = () => {
+          ws.close();
+        };
+      } catch {
+        if (alive) retryTimer = setTimeout(connect, 5000);
+      }
+    };
+
+    connect();
+    return () => {
+      alive = false;
+      clearTimeout(retryTimer);
+      clearTimeout(relayFallbackTimerRef.current);
+      try {
+        relayWsRef.current?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [identity.peerId, setupDataChannel]);
+
   // Generate QR code data URL when QR modal is open
   useEffect(() => {
     if (!showQrModal || !roomCode) {
@@ -1098,6 +1204,23 @@ export default function KoraDropTool() {
         },
       });
       triggerFastPollRef.current?.();
+
+      // WebRTC 3.5 saniyede açılmazsa (aynı Wi-Fi mDNS/hairpinning engeli) otomatik WSS köprüsüne geç
+      clearTimeout(relayFallbackTimerRef.current);
+      relayFallbackTimerRef.current = setTimeout(() => {
+        const curPc = pcMapRef.current.get(peer.peerId);
+        const curDc = dcRef.current;
+        if (curDc && curDc.readyState === 'open' && !curDc.isRelay) return;
+        if (curPc && curPc.connectionState === 'connected') return;
+        const ws = relayWsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          closeActivePeer(peer.peerId);
+          const relayDc = createRelayChannelAdapter(ws, peer.peerId);
+          relayChannelsRef.current.set(peer.peerId, relayDc);
+          setupDataChannel(relayDc, peer.peerId, peer.name, true);
+          relayDc.onopen?.();
+        }
+      }, 3500);
     } catch {
       setErrorMsg('P2P bağlantısı başlatılamadı.');
     }
