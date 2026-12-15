@@ -160,6 +160,16 @@ const ICE_CONFIG = {
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    {
+      urls: [
+        'turn:a.relay.metered.ca:80',
+        'turn:a.relay.metered.ca:80?transport=tcp',
+        'turn:a.relay.metered.ca:443',
+        'turns:a.relay.metered.ca:443?transport=tcp',
+      ],
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
   ],
   iceCandidatePoolSize: 4,
 };
@@ -721,8 +731,14 @@ export default function KoraDropTool() {
         }
       };
 
-      const handlePeerFailed = () => {
+      let handshakeTimer = null;
+      const clearTimers = () => {
         clearTimeout(iceFlushTimer);
+        clearTimeout(handshakeTimer);
+      };
+
+      const handlePeerFailed = () => {
+        clearTimers();
         if (pendingAcceptPeerRef.current === targetPeerId) {
           pendingAcceptPeerRef.current = null;
         }
@@ -734,24 +750,49 @@ export default function KoraDropTool() {
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') {
+        if (pc.connectionState === 'connected') {
+          clearTimeout(handshakeTimer);
+        } else if (pc.connectionState === 'failed') {
           handlePeerFailed();
         }
       };
 
       pc.oniceconnectionstatechange = () => {
-        if (pc.iceConnectionState === 'failed') {
+        if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          clearTimeout(handshakeTimer);
+        } else if (pc.iceConnectionState === 'failed') {
           handlePeerFailed();
         }
       };
 
       pc.ondatachannel = (ev) => {
+        clearTimeout(handshakeTimer);
         setupDataChannel(ev.channel, targetPeerId, targetPeerName, false);
       };
 
       if (isInitiator) {
         const dc = pc.createDataChannel('kora-drop', { ordered: true });
         setupDataChannel(dc, targetPeerId, targetPeerName, true);
+        // Aynı Wi-Fi'da mDNS/hairpinning takılırsa 7 sn sonra ICE restart ile TURN üzerinden bağlan
+        handshakeTimer = setTimeout(async () => {
+          if (dc.readyState === 'open' || pc.connectionState === 'connected' || pc.connectionState === 'closed') return;
+          try {
+            const offer = await pc.createOffer({ iceRestart: true });
+            await pc.setLocalDescription(offer);
+            await postSignal({
+              action: 'signal',
+              peerId: identity.peerId,
+              fromName: displayNameRef.current,
+              fromDevice: identity.device,
+              toPeerId: targetPeerId,
+              signalType: 'offer',
+              payload: { sdp: offer },
+            });
+            triggerFastPollRef.current?.();
+          } catch {
+            // ignore restart error
+          }
+        }, 7000);
       }
 
       return pc;
@@ -1082,6 +1123,7 @@ export default function KoraDropTool() {
     } else {
       pendingAcceptPeerRef.current = targetPeerId;
       setStatusMsg('Bağlantı kuruluyor, indirme başlayacak...');
+      triggerFastPollRef.current?.();
     }
     setTimeout(() => {
       if (progressRef.current) {
