@@ -103,13 +103,21 @@ export default async function handler(req, res) {
     if (action === 'announce' || action === 'poll') {
       const name = typeof body.name === 'string' ? body.name.trim().slice(0, 32) : 'Cihaz';
       const device = typeof body.device === 'string' ? body.device.trim().slice(0, 32) : 'Tarayıcı';
+      const discoverNearby = Boolean(body.discoverNearby) && !roomCode;
       const now = Date.now();
       const selfEntry = { peerId, name, device, seenAt: now };
 
       const netKey = `${NET_PREFIX}${ipHash}`;
       const netList = await readBucket(redis, netKey, mem.nets);
-      const nextNet = [selfEntry, ...netList.filter((p) => p.peerId !== peerId)].slice(0, 20);
-      await writeBucket(redis, netKey, mem.nets, nextNet);
+      let nearbyPeers = [];
+      if (discoverNearby) {
+        const nextNet = [selfEntry, ...netList.filter((p) => p.peerId !== peerId)].slice(0, 20);
+        await writeBucket(redis, netKey, mem.nets, nextNet);
+        nearbyPeers = nextNet.filter((p) => p.peerId !== peerId);
+      } else if (netList.some((p) => p.peerId === peerId)) {
+        const cleanedNet = netList.filter((p) => p.peerId !== peerId);
+        await writeBucket(redis, netKey, mem.nets, cleanedNet);
+      }
 
       let roomPeers = [];
       let roomLocked = false;
@@ -174,7 +182,7 @@ export default async function handler(req, res) {
 
       return res.status(200).json({
         ok: true,
-        nearbyPeers: nextNet.filter((p) => p.peerId !== peerId),
+        nearbyPeers,
         roomPeers,
         roomLocked,
         isRoomHost,

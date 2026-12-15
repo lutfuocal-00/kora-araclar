@@ -215,6 +215,9 @@ export default function KoraDropTool() {
   const galleryInputRef = useRef(null);
   const [nearbyPeers, setNearbyPeers] = useState([]);
   const [roomPeers, setRoomPeers] = useState([]);
+  const [discoverNearby, setDiscoverNearby] = useState(false);
+  const discoverNearbyRef = useRef(discoverNearby);
+  discoverNearbyRef.current = discoverNearby;
   const [selectedPeer, setSelectedPeer] = useState(null);
 
   const [queuedFiles, setQueuedFiles] = useState([]);
@@ -828,6 +831,7 @@ export default function KoraDropTool() {
           name: displayNameRef.current,
           device: identity.device,
           roomCode: roomCodeRef.current,
+          discoverNearby: discoverNearbyRef.current && !roomCodeRef.current,
         });
         if (!active) return;
         if (data?.roomLocked && !data?.ok) {
@@ -1300,12 +1304,11 @@ export default function KoraDropTool() {
     }
   };
 
-  const combinedPeers = [
-    ...nearbyPeers.map((p) => ({ ...p, via: 'Aynı Wi-Fi' })),
-    ...roomPeers
-      .filter((rp) => !nearbyPeers.some((np) => np.peerId === rp.peerId))
-      .map((p) => ({ ...p, via: `Oda #${roomCode}` })),
-  ];
+  const combinedPeers = roomCode
+    ? roomPeers.map((p) => ({ ...p, via: `Oda #${roomCode}` }))
+    : discoverNearby
+      ? nearbyPeers.map((p) => ({ ...p, via: 'Aynı Wi-Fi' }))
+      : [];
 
   return (
     <div className="space-y-5">
@@ -1630,6 +1633,26 @@ export default function KoraDropTool() {
               <Wifi className="h-3.5 w-3.5 text-emerald-400" />
               <span>2. Cihaz Seç</span>
             </h2>
+            {!roomCode && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !discoverNearby;
+                  setDiscoverNearby(next);
+                  discoverNearbyRef.current = next;
+                  if (!next) setNearbyPeers([]);
+                  triggerFastPollRef.current?.();
+                }}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                  discoverNearby
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/15 bg-white/5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Wifi className="h-2.5 w-2.5" />
+                {discoverNearby ? "Aynı Wi-Fi: Açık" : "Aynı Wi-Fi: Gizli"}
+              </button>
+            )}
             {roomCode && (
               <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <span className="font-mono-tech rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-sky-200">
