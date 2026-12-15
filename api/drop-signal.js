@@ -166,14 +166,14 @@ export default async function handler(req, res) {
         roomPeers = nextRoom.filter((p) => p.peerId !== peerId);
       }
 
-      // Pop inbox signals for this peer
-      const inboxKey = `${INBOX_PREFIX}${peerId}`;
+      // Atomik sinyal okuma: lrange + ltrim (arada gelen yeni sinyaller asla silinmez!)
+      const inboxKey = `${INBOX_PREFIX}list:${peerId}`;
       let signals = [];
       if (redis) {
-        const rawSig = await redis.get(inboxKey);
+        const rawSig = await redis.lrange(inboxKey, 0, -1);
         if (Array.isArray(rawSig) && rawSig.length > 0) {
-          signals = rawSig;
-          await redis.del(inboxKey);
+          signals = rawSig.map((item) => (typeof item === 'string' ? JSON.parse(item) : item));
+          await redis.ltrim(inboxKey, rawSig.length, -1);
         }
       } else {
         signals = mem.inboxes.get(inboxKey) || [];
@@ -240,14 +240,14 @@ export default async function handler(req, res) {
         payload: body.payload ?? null,
         at: Date.now(),
       };
-      const inboxKey = `${INBOX_PREFIX}${toPeerId}`;
+      const inboxKey = `${INBOX_PREFIX}list:${toPeerId}`;
       if (redis) {
-        const existing = await redis.get(inboxKey);
-        const list = Array.isArray(existing) ? existing : [];
-        await redis.set(inboxKey, [...list, msg].slice(-30), { ex: 60 });
+        await redis.rpush(inboxKey, JSON.stringify(msg));
+        await redis.ltrim(inboxKey, -40, -1);
+        await redis.expire(inboxKey, 60);
       } else {
         const list = mem.inboxes.get(inboxKey) || [];
-        mem.inboxes.set(inboxKey, [...list, msg].slice(-30));
+        mem.inboxes.set(inboxKey, [...list, msg].slice(-40));
       }
       return res.status(200).json({ ok: true });
     }

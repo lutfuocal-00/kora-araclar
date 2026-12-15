@@ -776,9 +776,10 @@ export default function KoraDropTool() {
       if (isInitiator) {
         const dc = pc.createDataChannel('kora-drop', { ordered: true });
         setupDataChannel(dc, targetPeerId, targetPeerName, true);
-        // Aynı Wi-Fi'da mDNS/hairpinning takılırsa 7 sn sonra ICE restart ile TURN üzerinden bağlan
+        // Yalnızca bağlantı gerçekten koptuysa/başarısızsa 9 sn sonra ICE restart dene
         handshakeTimer = setTimeout(async () => {
           if (dc.readyState === 'open' || pc.connectionState === 'connected' || pc.connectionState === 'closed') return;
+          if (pc.iceConnectionState !== 'disconnected' && pc.iceConnectionState !== 'failed') return;
           try {
             const offer = await pc.createOffer({ iceRestart: true });
             await pc.setLocalDescription(offer);
@@ -795,7 +796,7 @@ export default function KoraDropTool() {
           } catch {
             // ignore restart error
           }
-        }, 7000);
+        }, 9000);
       }
 
       return pc;
@@ -875,7 +876,11 @@ export default function KoraDropTool() {
                 });
               }
 
-              const pc = createPeerConnection(sig.fromPeerId, sig.fromName, false);
+              const existingPc = pcMapRef.current.get(sig.fromPeerId);
+              const pc =
+                !offerMeta && existingPc && existingPc.connectionState !== 'closed' && existingPc.connectionState !== 'failed'
+                  ? existingPc
+                  : createPeerConnection(sig.fromPeerId, sig.fromName, false);
               await pc.setRemoteDescription(new RTCSessionDescription(sdp));
               const queuedIce = pendingIceRef.current.get(sig.fromPeerId) || [];
               pendingIceRef.current.delete(sig.fromPeerId);
