@@ -136,7 +136,7 @@ export default function ToolFeedbackModal({ open, onClose, tool }) {
                 maxLength={100}
                 value={contact}
                 onChange={(e) => setContact(e.target.value)}
-                placeholder="İsteğe bağlı: E-posta veya kullanıcı adın"
+                placeholder="İsteğe bağlı: Kullanıcı adın"
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 px-3 py-2 text-xs text-[var(--ink-primary)] placeholder-[var(--ink-muted)]/70 focus:border-[var(--ink-primary)] focus:outline-none"
               />
               <p className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
