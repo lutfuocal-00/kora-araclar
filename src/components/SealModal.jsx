@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 
@@ -12,6 +12,8 @@ function clamp01(v) {
 
 export default function SealModal({ open, onClose, themeConfig }) {
   const [drawTime, setDrawTime] = useState(0);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const horizon = themeConfig?.horizonColor || '#1153FA';
   const ink = themeConfig?.inkColor || '#F4F4F3';
@@ -37,14 +39,14 @@ export default function SealModal({ open, onClose, themeConfig }) {
     rafId = requestAnimationFrame(tick);
 
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current?.();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const p1 = easeInOutSine(clamp01(drawTime / 0.48));
   const dotScale = easeInOutSine(clamp01((drawTime - 0.36) / 0.10));
