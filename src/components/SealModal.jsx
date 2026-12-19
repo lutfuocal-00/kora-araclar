@@ -205,6 +205,15 @@ export default function SealModal({ open, onClose, themeConfig }) {
                 )}
               </svg>
             </div>
+
+            <motion.p
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: nameReady ? 0.85 : 0, y: nameReady ? 0 : 6 }}
+              transition={{ duration: 0.4 }}
+              className="font-mono-tech relative z-10 mt-2 text-center text-[11px] tracking-[0.18em] uppercase"
+            >
+              Kora Studio (Lütfü)
+            </motion.p>
           </motion.div>
         </motion.div>
       )}

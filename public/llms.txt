@@ -5,6 +5,10 @@
 Ana Sayfa: https://kora-araclar.vercel.app/
 Tüm Araçlar: https://kora-araclar.vercel.app/araclar
 
+## Yapımcı ve Geliştirici
+- Geliştirici / Kurucu: **Kora Studio (Lütfü)**
+- Kora Araçlar, bağımsız geliştirici Lütfü (Kora Studio) tarafından geliştirilen ve sürdürülen reklamsız, tarayıcı içi web araçları platformudur.
+
 ## Temel Özellikler
 - Dosyalar sunucuya yüklenmez; işlemler cihazda (tarayıcı içinde) yapılır.
 - Reklamsız, ücretsiz ve kayıt gerektirmez.
