@@ -574,7 +574,7 @@ export default function MutoscopeToolStage({
   };
 
   return (
-    <main
+    <div
       onTouchStart={(e) => {
         touchStartYRef.current = e.touches[0].clientY;
       }}
@@ -945,6 +945,6 @@ export default function MutoscopeToolStage({
           </motion.div>
         )}
       </AnimatePresence>
-    </main>
+    </div>
   );
 }

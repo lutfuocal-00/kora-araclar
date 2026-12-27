@@ -347,8 +347,8 @@ export default function ToolsHome({
                 <h2 className="mt-3.5 text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:mt-4 sm:text-base">
                   {tool.short}
                 </h2>
-                <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
-                  {tool.tag}
+                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                  {tool.desc}
                 </p>
               </div>
 

@@ -11,6 +11,7 @@ import {
   LineChart,
 } from 'lucide-react';
 import { PeakChart } from '../components/ui/PeakChart';
+import { useLanguage } from '../utils/i18n.jsx';
 
 function fmtTry(num, digits = 2) {
   return Number(num || 0).toLocaleString('tr-TR', {
@@ -20,6 +21,7 @@ function fmtTry(num, digits = 2) {
 }
 
 export default function CurrencyGoldTool({ themeAccent = '#f59e0b' }) {
+  const { L } = useLanguage();
   const [data, setData] = useState({
     currencies: [],
     metals: [],
@@ -604,7 +606,7 @@ export default function CurrencyGoldTool({ themeAccent = '#f59e0b' }) {
               className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-white/10"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Kalem Ekle</span>
+              <span>{L('Kalem Ekle', 'Add Item')}</span>
             </button>
           </div>
 
