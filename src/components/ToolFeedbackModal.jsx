@@ -58,8 +58,11 @@ export default function ToolFeedbackModal({ open, onClose, tool }) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hata Bildir / Fikir Ver"
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
         >
           <motion.div
             initial={{ opacity: 0, y: 14, scale: 0.97 }}

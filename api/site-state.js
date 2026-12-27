@@ -43,6 +43,25 @@ export default async function handler(req, res) {
     if (String(req.query?.scope || '') === 'account') {
       return handleAccountRequest(req, res);
     }
+    if (String(req.query?.scope || '') === 'rdap') {
+      const domain = String(req.query?.domain || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]$/.test(domain) || domain.includes('..') || !domain.includes('.')) {
+        return res.status(400).json({ ok: false, error: 'Geçersiz domain' });
+      }
+      try {
+        const rdapRes = await fetch(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
+          headers: { Accept: 'application/rdap+json, application/json' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!rdapRes.ok) {
+          return res.status(200).json({ ok: false, status: rdapRes.status });
+        }
+        const data = await rdapRes.json();
+        return res.status(200).json({ ok: true, data });
+      } catch {
+        return res.status(200).json({ ok: false });
+      }
+    }
     try {
       const ipHash = hashIp(getClientIp(req));
       const [config, ban] = await Promise.all([getSiteConfig(), resolveBanForRequest(req, res, ipHash)]);

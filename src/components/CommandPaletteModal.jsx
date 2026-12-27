@@ -80,7 +80,7 @@ export default function CommandPaletteModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-4 pt-20 backdrop-blur-md sm:pt-28"
+          className="fixed inset-0 z-[140] flex items-start justify-center bg-black/65 px-4 pt-20 backdrop-blur-md sm:pt-28"
         >
           <motion.div
             initial={{ opacity: 0, y: -10, scale: 0.98 }}
