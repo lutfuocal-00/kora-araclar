@@ -171,9 +171,9 @@ export default function PhishingUrlTool() {
         fetchDns(hostname, 'A'),
         fetchDns(rootDomain, 'MX'),
         fetchDns(rootDomain, 'TXT'),
-        fetch(`/api/site-state?scope=rdap&domain=${encodeURIComponent(rootDomain)}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((json) => (json?.ok ? json.data : null)),
+        fetch(`https://rdap.org/domain/${encodeURIComponent(rootDomain)}`).then((r) =>
+          r.ok ? r.json() : null
+        ),
       ]);
 
       const aRecords =
