@@ -13,6 +13,8 @@ export default function CommandPaletteModal({
   const { lang, L } = useLanguage();
   const inputRef = useRef(null);
   const lastLoggedRef = useRef('');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [query, setQuery] = useState('');
 
   useEffect(() => {
@@ -35,14 +37,14 @@ export default function CommandPaletteModal({
     setQuery('');
     const t = setTimeout(() => inputRef.current?.focus(), 40);
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current?.();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       clearTimeout(t);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
