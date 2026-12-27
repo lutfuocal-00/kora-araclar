@@ -50,7 +50,11 @@ export default async function handler(req, res) {
       }
       try {
         const rdapRes = await fetch(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
-          headers: { Accept: 'application/rdap+json, application/json' },
+          headers: {
+            Accept: 'application/rdap+json, application/json',
+            'User-Agent': 'KoraAraclar/1.0 (+https://kora-araclar.vercel.app)',
+          },
+          redirect: 'follow',
           signal: AbortSignal.timeout(8000),
         });
         if (!rdapRes.ok) {
@@ -58,8 +62,8 @@ export default async function handler(req, res) {
         }
         const data = await rdapRes.json();
         return res.status(200).json({ ok: true, data });
-      } catch {
-        return res.status(200).json({ ok: false });
+      } catch (err) {
+        return res.status(200).json({ ok: false, error: err?.message || 'RDAP fetch failed' });
       }
     }
     try {
